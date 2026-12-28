@@ -1625,10 +1625,12 @@
   transition: width var(--ui-dur) var(--ui-ease);
 }
 .lp-ui:not(.lp-mobile) .lp-initiative__list:is([data-count="1"], [data-count="2"], [data-count="3"]) .lp-init {
-  width: 188px;
+  width: clamp(148px, 14cqw, 204px);
+  --init-name-pad: 8px;
 }
 .lp-ui:not(.lp-mobile) .lp-initiative__list:is([data-count="4"], [data-count="5"], [data-count="6"]) .lp-init {
-  width: 112px;
+  width: clamp(96px, 8.5cqw, 124px);
+  --init-name-pad: 6px;
 }
 .lp-ui:not(.lp-mobile) .lp-initiative__list {
   --initiative-pip: 12px;
@@ -1900,9 +1902,13 @@
 }
 .lp-init__name {
   max-width: 100%;
-  margin-top: 2px;
+  margin-top: 3px;
+  padding: 1px var(--init-name-pad, 3px);
+  border-radius: 999px;
+  background: var(--ui-float-pill-bg);
+  color: var(--ui-float-pill-ink);
   font-size: 13px;
-  color: var(--ui-text-dim);
+  font-weight: 500;
   text-align: center;
   white-space: nowrap;
   overflow: hidden;
@@ -1913,9 +1919,7 @@
 .lp-init.is-inspected .lp-init__name,
 .lp-init.is-hovered .lp-init__name,
 .lp-init:hover .lp-init__name {
-  color: var(--ui-text-strong);
   font-weight: 700;
-  overflow: hidden;
 }
 
 /* ─── Ресурсы хода ──────────────────────────────────────────────────────── */

@@ -357,6 +357,7 @@ describe('CombatBanner & adjusted roll log', () => {
       expect(tracker.attacksThisTurn.get(fighterId)).toBe(1);
       expect(onImpact).toHaveLength(1);
       expect(onImpact[0]?.id).toBe('banner:life:102');
+      expect(tEn(onImpact[0]?.title)).toBe(`${tEn(onImpact[0]?.actorName)} is down`);
 
       // Replacing your own concentration spell (end + start in same batch) must NOT show "lost concentration" on impact!
       const replaceConcBatch: GameEvent[] = [

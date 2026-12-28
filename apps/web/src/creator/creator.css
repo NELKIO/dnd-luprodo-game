@@ -833,25 +833,25 @@
   gap: 4px;
 }
 .cc-magic-tools .cc-seg {
-  display: flex;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  min-width: 0;
-  max-width: 100%;
+  flex-wrap: wrap;
+  gap: 3px;
 }
 .cc-magic-tools select {
-  flex: 0 0 105px;
-  width: 105px;
-  padding: 4px;
-  font-size: 12px;
+  flex: 0 0 8.5em;
+  padding: 4px 30px 4px 6px;
+  font-size: 14px;
 }
 .cc-magic-tools :where(.cc-seg) button {
   flex: 1 0 auto;
-  padding: 5px;
-  min-width: 29px;
+  padding: 4px;
+  min-width: 27px;
+  max-width: 52px;
 }
 .cc[data-magic] .cc-tabpanel {
-  scroll-padding-top: 112px;
+  scroll-padding-top: 68px;
+}
+.cc[data-magic] .cc-tabpanel:has(.cc-magic-tools .cc-seg) {
+  scroll-padding-top: 152px;
 }
 .cc-circle summary {
   padding: 10px 6px;
@@ -878,7 +878,7 @@
 }
 .cc-boons {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
   gap: 5px;
 }
 .cc-apex .lp-icon {
@@ -997,6 +997,7 @@
   flex-wrap: wrap;
 }
 .cc-boons .cc-card {
+  overflow-wrap: break-word;
   flex-direction: row;
   align-items: center;
   gap: 7px;

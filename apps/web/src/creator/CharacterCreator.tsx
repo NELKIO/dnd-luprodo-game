@@ -2555,15 +2555,16 @@ function SkillsTab({ t, draft, preview, update }: TabProps & { preview: Preview 
   const prepared = opts.preparedSpells;
   const spellDescription = (id: string) =>
     plainRich(t, content.actions[id]?.description ?? content.reactions[id]?.description);
+  const filterableSpells = [
+    ...cantrips,
+    ...spells,
+    ...opts.arcanumChoices.flatMap((c) => c.options),
+    ...discoveries,
+    ...opts.preparationOptions,
+  ];
   const schools = [
     ...new Set(
-      [
-        ...cantrips,
-        ...spells,
-        ...opts.arcanumChoices.flatMap((c) => c.options),
-        ...discoveries,
-        ...opts.preparationOptions,
-      ]
+      filterableSpells
         .map((id) => content.actions[id]?.spell?.school)
         .filter((id): id is string => !!id && t.has(`rules.school.${id}`)),
     ),
@@ -2592,7 +2593,7 @@ function SkillsTab({ t, draft, preview, update }: TabProps & { preview: Preview 
             placeholder={t.lang === 'ru' ? 'Заклинания и черты…' : 'Spells and feats…'}
             onChange={(e) => setSearch(e.currentTarget.value)}
           />
-          {opts.spellcastingAbility && (
+          {filterableSpells.some((id) => content.actions[id]?.spell?.concentration) && (
             <button
               className="cc-chip"
               type="button"
@@ -2619,7 +2620,7 @@ function SkillsTab({ t, draft, preview, update }: TabProps & { preview: Preview 
             </button>
           )}
         </div>
-        {opts.spellcastingAbility && (
+        {filterableSpells.length > 0 && (
           <fieldset className="cc-seg" aria-label={spellTitle}>
             {!!schools.length && (
               <select
@@ -2645,10 +2646,12 @@ function SkillsTab({ t, draft, preview, update }: TabProps & { preview: Preview 
                 type="button"
                 key={n}
                 data-creator-circle-filter={n}
+                title={n === -1 ? t('ui.creator.cantrips') : undefined}
+                aria-label={n === -1 ? t('ui.creator.cantrips') : undefined}
                 aria-pressed={circleFilter === n}
                 onClick={() => setCircleFilter(n)}
               >
-                {n === 0 ? t('ui.creator.all') : n === -1 ? t('ui.creator.cantrips') : roman(n)}
+                {n === 0 ? t('ui.creator.all') : n === -1 ? '0' : roman(n)}
               </button>
             ))}
           </fieldset>
@@ -3454,11 +3457,7 @@ function BuildAdvice({
           <div key={group} data-group={group}>
             <strong>{t(`ui.build.${group}`)}</strong>
             {hints.map(({ code }) => (
-              <p key={code}>
-                {code === 'spellMastery' || code === 'missingNinth'
-                  ? creatorLabel(t, code === 'spellMastery' ? 'masteryHint' : code)
-                  : t(`ui.build.${code}`, params)}
-              </p>
+              <p key={code}>{t(`ui.build.${code}`, params)}</p>
             ))}
           </div>
         );

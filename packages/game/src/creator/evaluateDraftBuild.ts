@@ -1,9 +1,32 @@
 import type { Ability, ContentBundle } from '@luprodo/rules';
 import { type CharacterDraft, computeCharacterPreview } from './builder';
 
+export const BUILD_HINT_CODES = [
+  'primary',
+  'lowPrimary',
+  'lowCon',
+  'armor',
+  'lowAc',
+  'armorStrength',
+  'missingNinth',
+  'missingSubclass',
+  'signatureSpells',
+  'spellMastery',
+  'concentrationAdvantage',
+  'concentrationRisk',
+  'concentrationSave',
+  'heavyStrike',
+  'missingHeavyWeapon',
+  'missingBow',
+  'marksman',
+  'shieldDuelist',
+  'blast',
+  'scout',
+] as const;
+
 export interface BuildHint {
   /** Stable identifier for UI localization; message is a standalone tabletop tip. */
-  code: string;
+  code: (typeof BUILD_HINT_CODES)[number];
   message: string;
 }
 export interface DraftBuildEvaluation {

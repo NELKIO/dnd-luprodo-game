@@ -83,10 +83,6 @@ const labels = {
   silver: ['СМ', 'SP'],
   copper: ['ММ', 'CP'],
   spellMastery: ['Мастерство заклинаний', 'Spell Mastery'],
-  missingNinth: [
-    'Есть ячейка IX круга, но нет подготовленного заклинания этого круга.',
-    'You have a circle IX slot but no prepared spell of that circle.',
-  ],
   masteryHint: [
     'Выберите из книги по одному заклинанию I и II круга со временем накладывания «Действие». Они всегда подготовлены и не требуют ячейки на базовом круге.',
     'Choose one action spell each of circles I and II from your book. Both are always prepared and cost no slot at their base circle.',

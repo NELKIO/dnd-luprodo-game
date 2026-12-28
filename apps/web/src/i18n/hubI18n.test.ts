@@ -1,3 +1,4 @@
+import { BUILD_HINT_CODES } from '@luprodo/game';
 import { describe, expect, it } from 'vitest';
 import en from './hub.en.json';
 import ru from './hub.ru.json';
@@ -11,6 +12,14 @@ describe('hub i18n parity', () => {
     const ruKeys = Object.keys(ru).sort();
     const enKeys = Object.keys(en).sort();
     expect(ruKeys).toEqual(enKeys);
+  });
+
+  it('translates every evaluateDraftBuild hint in both languages', () => {
+    for (const code of BUILD_HINT_CODES) {
+      const key = `ui.build.${code}` as const;
+      expect(ru[key]?.trim(), `missing RU ${key}`).toBeTruthy();
+      expect(en[key]?.trim(), `missing EN ${key}`).toBeTruthy();
+    }
   });
 
   it('has non-empty strings and matching interpolation placeholders', () => {

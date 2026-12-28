@@ -387,9 +387,13 @@ export function GameUI(props: GameUIProps) {
     (x: Omit<Toast, 'id' | 'at'>) => {
       toastSeq.current += 1;
       const toast: Toast = { ...x, id: toastSeq.current, at: Date.now() };
-      store.update((s) => ({ ...s, toasts: [...s.toasts.slice(-5), toast] }));
+      const text = t(toast.text);
+      store.update((s) => {
+        const remaining = s.toasts.filter((item) => t(item.text) !== text);
+        return { ...s, toasts: [...remaining.slice(-5), toast] };
+      });
     },
-    [store],
+    [store, t],
   );
   const dismissToast = useCallback(
     (id: number) => store.update((s) => ({ ...s, toasts: s.toasts.filter((x) => x.id !== id) })),
