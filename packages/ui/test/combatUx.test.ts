@@ -1,11 +1,19 @@
 import { createMockSession, type GameSession, type HoverInfoVM, type InputSnapshot } from '@luprodo/game';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { GameUI } from '../src/App';
+import { allowEndTurn, installCombatSafety } from '../src/combatSafety';
+import { type UiApi, UiContext } from '../src/context';
 import type { RollBreakdown } from '../src/gameTypes';
+import { createT, TContext } from '../src/i18n/useT';
+import { handleGameKey } from '../src/keyboard';
 import { atLogEnd, LogCatchUp, RollDetail, unreadLines } from '../src/slots/CombatLog';
+import { EndTurnBanner, Hotbar } from '../src/slots/Hotbar';
 import { changeTargetingOption } from '../src/slots/TargetingOptions';
+import { SessionTicker, UiStore } from '../src/store';
+import { TipStore } from '../src/tooltip/store';
+import { DEFAULT_SETTINGS } from '../src/types';
 
 const render = (session: GameSession) => renderToString(createElement(GameUI, { session, layout: 'diablo' }));
 const summary = {
@@ -39,6 +47,127 @@ const target: HoverInfoVM = {
   preview: [],
   cursor: 'attack',
 };
+
+describe('end turn confirmation', () => {
+  function setup(actionUsed = 0, attacksLeft = 0) {
+    const session = createMockSession('combat');
+    const state = structuredClone(session.getState());
+    expect.assert(state.combat);
+    state.combat.turn.actionUsed = actionUsed;
+    state.combat.turn.attacksLeft = attacksLeft;
+    session.debug.load(state);
+    const ui = new UiStore({
+      settings: DEFAULT_SETTINGS,
+      windows: {},
+      scale: 1,
+      preview: null,
+      pinnedHover: null,
+      focusRoll: null,
+      toasts: [],
+    });
+    onTestFinished(installCombatSafety(session, ui));
+    const tips = new TipStore();
+    const press = (code = 'Space') =>
+      handleGameKey(
+        {
+          code,
+          repeat: false,
+          shiftKey: false,
+          ctrlKey: false,
+          altKey: false,
+          metaKey: false,
+          target: null,
+          defaultPrevented: false,
+          preventDefault() {},
+        },
+        { session, ui, tips, closeTop: () => false, send: () => false },
+      );
+    const html = (lang: 'ru' | 'en' = 'ru', mobile = false) => {
+      const value = { session, store: ui, mobile, ticker: new SessionTicker(session) } as UiApi;
+      return renderToString(
+        createElement(
+          TContext.Provider,
+          { value: createT(lang) },
+          createElement(
+            UiContext.Provider,
+            { value },
+            createElement(EndTurnBanner),
+            createElement(Hotbar, { session, layout: 'diablo', slot: 'Hotbar' }),
+          ),
+        ),
+      );
+    };
+    const actor = () => session.getState().combat?.turn.actorId;
+    return { session, ui, actor, press, html };
+  }
+
+  it('explains an unused action and highlights the button until a second Space ends the turn', () => {
+    const { actor, press, html } = setup(0, 1);
+    const before = actor();
+    press();
+    expect(actor()).toBe(before);
+    const first = html();
+    expect(first).toContain('role="status" aria-live="assertive"');
+    expect(first).toContain('lp-endturn-banner');
+    expect(first).toContain('lp-endturn is-ready is-confirming');
+    expect(first).toContain('нажмите <kbd class="lp-kbd">Space</kbd>');
+    expect(first.replace(/<[^>]*>/g, '')).toContain('Осталось действие — нажмите Space ещё раз, чтобы завершить ход');
+    expect(html('en', true).replace(/<[^>]*>/g, '')).toContain('Action still unused — tap again to end turn');
+    press();
+    expect(actor()).not.toBe(before);
+    expect(html()).not.toMatch(/lp-endturn-banner|is-confirming/);
+  });
+
+  it('honours the button’s Space prompt even when a spell was being aimed', () => {
+    const { session, ui, actor, press, html } = setup();
+    const before = actor();
+    session.input.beginAction({ action: 'burningHands' });
+    expect(session.input.mode.kind).toBe('targeting');
+    expect(allowEndTurn(session, ui)).toBe(false);
+    expect(html()).toContain('lp-endturn-banner');
+    press();
+    expect(actor()).not.toBe(before);
+    expect(html()).not.toContain('lp-endturn-banner');
+  });
+
+  it('reports the extra attack count when the action is spent', () => {
+    const { press, html } = setup(1, 2);
+    press();
+    expect(html('en').replace(/<[^>]*>/g, '')).toContain('Attack remaining (2) — press Space again to end turn');
+    expect(html('ru', true).replace(/<[^>]*>/g, '')).toContain(
+      'Осталась атака (2) — нажмите ещё раз, чтобы завершить ход',
+    );
+  });
+
+  it('ends immediately without a banner when action and attacks are spent', () => {
+    const { actor, press, html } = setup(1, 0);
+    const before = actor();
+    press();
+    expect(actor()).not.toBe(before);
+    expect(html()).not.toMatch(/lp-endturn-banner|is-confirming/);
+  });
+
+  it('dismisses the warning on Escape, action selection or expiry without ending the turn', () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { session, actor, press, html } = setup();
+    const before = actor();
+    press();
+    press('Escape');
+    expect(html()).not.toContain('lp-endturn-banner');
+    press();
+    vi.advanceTimersByTime(3499);
+    expect(html()).toContain('lp-endturn-banner');
+    vi.advanceTimersByTime(1);
+    expect(html()).not.toContain('lp-endturn-banner');
+    press();
+    session.input.beginAction({ action: 'burningHands' });
+    expect(html()).not.toContain('lp-endturn-banner');
+    expect(actor()).toBe(before);
+  });
+});
 
 describe('combat decision overlays', () => {
   it('renders both fork lines, the dice caveat, and the previous-turn option only when available', () => {

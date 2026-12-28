@@ -210,7 +210,14 @@ export function handleGameKey(e: KeyLike, d: KeyDeps): void {
   ) {
     e.preventDefault();
   }
-  if (!e.repeat && code === 'Space' && !isTargeting && !allowEndTurn(session, ui)) return;
+  // A HUD click can request confirmation while aiming. Space must not cast instead.
+  if (!e.repeat && code === 'Space' && (!isTargeting || st.confirmation?.kind === 'endTurn')) {
+    if (!allowEndTurn(session, ui)) return;
+    if (isTargeting) {
+      session.input.endTurn();
+      return;
+    }
+  }
   if (
     !e.repeat &&
     isTargeting &&

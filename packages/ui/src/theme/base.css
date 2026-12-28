@@ -3007,6 +3007,7 @@
   border-color: var(--ui-line);
   cursor: default;
 }
+.lp-endturn.is-confirming::before,
 .lp-endturn.is-spent::before {
   content: "";
   position: absolute;
@@ -3016,6 +3017,12 @@
   box-shadow: 0 0 24px var(--ui-glow);
   animation: lp-endturn-ready 1.8s ease-in-out infinite;
 }
+.lp-endturn.is-confirming::before {
+  inset: -5px;
+  border: 2px solid var(--story-gold-hi);
+  box-shadow: 0 0 18px 3px var(--ui-cutin-gold);
+  animation-duration: 1.15s;
+}
 @keyframes lp-endturn-ready {
   0%,
   100% {
@@ -3024,6 +3031,60 @@
   50% {
     opacity: 1;
   }
+}
+.lp-endturn-status {
+  position: absolute;
+  z-index: 7;
+  inset-inline: 0;
+  bottom: calc(var(--ui-targeting-bottom, 184px) + 10px);
+  width: max-content;
+  max-width: calc(100% - 32px);
+  margin-inline: auto;
+  pointer-events: none;
+}
+/* Leave the targeting and follow-up controls above the dock usable. */
+.lp-layer--hover:has(.lp-targeting, .lp-hand-preview) + .lp-endturn-status {
+  bottom: max(50%, calc(var(--ui-targeting-bottom, 184px) + 72px));
+}
+.lp-endturn-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 18px;
+  border: 1px solid var(--story-gold);
+  border-radius: var(--ui-radius);
+  background: linear-gradient(110deg, var(--ui-amber-wash), transparent 55%), var(--story-smoke);
+  backdrop-filter: blur(8px);
+  box-shadow:
+    var(--ui-shadow),
+    inset 0 0 14px var(--story-glow),
+    0 0 18px var(--story-glow);
+  color: var(--story-strong);
+  font-size: var(--ui-font-size-lg);
+  text-wrap: balance;
+  animation: lp-toast-in var(--ui-dur) var(--ui-ease);
+}
+.lp-endturn-banner .lp-glyph {
+  color: var(--story-gold);
+  font-size: 1.5em;
+}
+.lp-endturn-banner strong {
+  color: var(--story-gold-hi);
+}
+.lp-endturn-banner .lp-kbd {
+  margin: 0;
+  padding: 0 0.45em;
+  color: var(--story-deep);
+  background: var(--story-gold-hi);
+  border-color: var(--story-gold);
+  box-shadow: 0 2px var(--story-bronze);
+  font-size: 0.86em;
+  font-weight: 700;
+}
+.lp-mobile .lp-endturn-banner {
+  padding: 10px 12px;
+  gap: 8px;
+  font-size: var(--ui-font-size);
 }
 .lp-endturn__icon {
   width: 18px;
@@ -6716,6 +6777,8 @@
   .lp-focus-beacon.is-pulsing,
   .lp-slot.is-urgent,
   .lp-slot.is-urgent::before,
+  .lp-endturn-banner,
+  .lp-endturn.is-confirming::before,
   .lp-endturn.is-spent,
   .lp-endturn.is-spent::before {
     animation: none;
@@ -6740,6 +6803,8 @@
 .lp-ui.is-reduced-motion .lp-focus-beacon.is-pulsing,
 .lp-ui.is-reduced-motion .lp-slot.is-urgent,
 .lp-ui.is-reduced-motion .lp-slot.is-urgent::before,
+.lp-ui.is-reduced-motion .lp-endturn-banner,
+.lp-ui.is-reduced-motion .lp-endturn.is-confirming::before,
 .lp-ui.is-reduced-motion .lp-endturn.is-spent,
 .lp-ui.is-reduced-motion .lp-endturn.is-spent::before {
   /* biome-ignore lint/complexity/noImportantStyles: отключает бесконечные пульсации при «меньше движения» */

@@ -39,7 +39,7 @@ import { DialogueView } from './slots/DialogueView';
 import { EndScreen } from './slots/EndScreen';
 import { FieldHud } from './slots/FieldHud';
 import { FloatingText } from './slots/FloatingText';
-import { Hotbar } from './slots/Hotbar';
+import { EndTurnBanner, Hotbar } from './slots/Hotbar';
 import { HoverPreview } from './slots/HoverPreview';
 import { IllustratedDialogueView } from './slots/IllustratedDialogueView';
 import { InitiativeBar } from './slots/InitiativeBar';
@@ -709,6 +709,7 @@ export function GameUI(props: GameUIProps) {
                   </div>
                   <div className="lp-layer lp-layer--world">{slot('FloatingText')}</div>
                   <div className="lp-layer lp-layer--hover">{slot('HoverPreview')}</div>
+                  {mode === 'combat' && <EndTurnBanner />}
                   <div className="lp-notices">
                     {!decision && mode === 'combat' && Field && <Field session={session} blocked={false} />}
                     {!hudBusy && (

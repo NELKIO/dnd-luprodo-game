@@ -392,6 +392,10 @@
   font: 600 12px / 1.1 var(--ui-font-body);
   text-transform: none;
 }
+.lp-mobile .lp-endturn.is-confirming .lp-endturn__label {
+  font-size: 11px;
+  letter-spacing: -0.02em;
+}
 .lp-mobile .lp-hand-actions {
   grid-area: actions;
   min-width: 0;

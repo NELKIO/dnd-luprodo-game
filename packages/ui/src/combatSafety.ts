@@ -4,7 +4,8 @@ import type { UiStore } from './store';
 
 type Targeting = Extract<InputMode, { kind: 'targeting' }>;
 export type Confirmation =
-  { kind: 'endTurn'; key: string } | { kind: 'cast'; key: string; warnings: HoverWarningVM[]; pick?: PickResult };
+  | { kind: 'endTurn'; key: string; unused: { action: boolean; attacks: number } }
+  | { kind: 'cast'; key: string; warnings: HoverWarningVM[]; pick?: PickResult };
 
 /** Only warning.entities names victims. The overlay also includes protected allies and enemies. */
 export function warningText(session: GameSession, t: Translate, warning: HoverWarningVM): string {
@@ -46,7 +47,12 @@ export function allowEndTurn(session: GameSession, ui: UiStore): boolean {
   if (state?.mode === 'combat' && actor && ui.get().settings.confirmEndTurn !== false) {
     const { enabled, unused } = session.vm.hotbar(actor).endTurn;
     if (enabled && unused && (unused.action || unused.attacks > 0)) {
-      return confirmed(ui, { kind: 'endTurn', key: JSON.stringify([state.seq, actor, unused.action, unused.attacks]) });
+      const { action, attacks } = unused;
+      return confirmed(ui, {
+        kind: 'endTurn',
+        key: JSON.stringify([state.seq, actor, action, attacks]),
+        unused: { action, attacks },
+      });
     }
   }
   clearConfirmation(ui);

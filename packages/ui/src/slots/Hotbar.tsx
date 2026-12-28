@@ -313,6 +313,32 @@ function ActorCard(props: { actor: string; compact: boolean }) {
   );
 }
 
+export function EndTurnBanner() {
+  const { mobile } = useUi();
+  const unused = useUiState((s) => (s.confirmation?.kind === 'endTurn' ? s.confirmation.unused : undefined));
+  const t = useT();
+  const [before, after] = t(mobile ? 'ui.hud.endTurn.tap' : 'ui.hud.endTurn.repeat').split('{key}');
+  // Keep the live region mounted so screen readers announce the inserted message.
+  return (
+    <div className="lp-endturn-status" role="status" aria-live="assertive" aria-atomic="true">
+      {unused && (
+        <div className="lp-endturn-banner">
+          <Glyph name="warning" />
+          <span>
+            <strong>
+              {unused.action ? t('ui.hud.endTurn.action') : t('ui.hud.endTurn.attacks', { n: unused.attacks })}
+            </strong>
+            {' — '}
+            {before}
+            {after !== undefined && <kbd className="lp-kbd">Space</kbd>}
+            {after}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function EndTurn(props: { endTurn: HotbarVM['endTurn'] }) {
   const { session, store } = useUi();
   const confirming = useUiState((s) => s.confirmation?.kind === 'endTurn');
@@ -335,7 +361,7 @@ function EndTurn(props: { endTurn: HotbarVM['endTurn'] }) {
   return (
     <button
       type="button"
-      className={`lp-endturn ${mine ? 'is-ready' : 'is-waiting'} ${spent ? 'is-spent' : ''}`}
+      className={`lp-endturn ${mine ? 'is-ready' : 'is-waiting'}${spent ? ' is-spent' : ''}${confirming ? ' is-confirming' : ''}`}
       disabled={!mine}
       onClick={(e) => {
         e.currentTarget.blur();
@@ -346,7 +372,7 @@ function EndTurn(props: { endTurn: HotbarVM['endTurn'] }) {
       <span className="lp-endturn__icon">
         <Glyph name={confirming ? 'warning' : mine ? 'arrow' : 'hourglass'} />
       </span>
-      <span className="lp-endturn__label" aria-live="polite">
+      <span className="lp-endturn__label" aria-live={confirming ? 'off' : 'polite'}>
         {label}
       </span>
       {mine ? <kbd className="lp-kbd">Space</kbd> : null}
