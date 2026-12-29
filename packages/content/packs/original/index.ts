@@ -19,6 +19,14 @@ const WEAPON_DAMAGE: Effect = {
 };
 
 import { apexActions, apexCreatures, apexFeatures, apexStatuses } from './apex';
+import {
+  bestiaryActions,
+  bestiaryCreatures,
+  bestiaryFeatures,
+  bestiaryReactions,
+  bestiaryStatuses,
+} from './bestiary12';
+import { bestiaryLoc } from './bestiary12Loc';
 import { bossActions, bosses, bossFeatures, bossStatuses } from './bosses';
 import { eliteActions, elites } from './elites';
 import { mythicActions, mythicCreatures, mythicFeatures } from './mythic18';
@@ -29,6 +37,7 @@ const actions: ActionDef[] = [
   ...bossActions,
   ...apexActions,
   ...mythicActions,
+  ...bestiaryActions,
   A.action('poisonStrike', {
     icon: 'melee-attack',
     tags: ['attack', 'weapon', 'harmful'],
@@ -96,6 +105,7 @@ const creatures: CreatureTemplate[] = [
   ...bosses,
   ...apexCreatures,
   ...mythicCreatures,
+  ...bestiaryCreatures,
   // Гоблин-лучник (ПО 1/4): КД 14 (кожаный доспех + Лов +3), 10 хитов (3d6), проворный отход.
   A.creature('goblinArcher', {
     kind: 'monster',
@@ -453,6 +463,7 @@ export const original: ContentPack = {
     ],
     lists: [A.list('bellWardenSpells', ['spiritGuardians'])],
     reactions: [
+      ...bestiaryReactions,
       A.reaction('astralParry', {
         window: 'afterRoll',
         scope: 'self',
@@ -481,6 +492,7 @@ export const original: ContentPack = {
       ...bossFeatures,
       ...apexFeatures,
       ...mythicFeatures,
+      ...bestiaryFeatures,
       A.feature('echoingSanctuary', {
         origin: 'subclass',
         aura: {
@@ -559,6 +571,7 @@ export const original: ContentPack = {
     statuses: [
       ...bossStatuses,
       ...apexStatuses,
+      ...bestiaryStatuses,
       A.status('echoingToll', {
         implies: ['deafened'],
         modifiers: [{ m: 'rollMode', on: { roll: 'concentration' }, mode: 'disadvantage' }],
@@ -572,5 +585,8 @@ export const original: ContentPack = {
     ],
     creatures,
   },
-  loc: { ru: { ...ru, ...apexRu, ...mythicLoc.ru }, en: { ...en, ...apexEn, ...mythicLoc.en } },
+  loc: {
+    ru: { ...ru, ...apexRu, ...mythicLoc.ru, ...bestiaryLoc.ru },
+    en: { ...en, ...apexEn, ...mythicLoc.en, ...bestiaryLoc.en },
+  },
 };

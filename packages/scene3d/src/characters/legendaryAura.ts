@@ -25,6 +25,13 @@ const signatures = {
   pitFiendSovereign: ['hellfire', '#ff310d', '#ff981b'],
   astralStarTitan: ['stars', '#a3f6ff', '#fff1aa'],
   bladeOfDisasterToken: ['stars', '#ffbe50', '#d999ff'],
+  wraithReaper: ['wisps', '#94ffff', '#4d8eb7'],
+  flameElemental: ['embers', '#ff7515', '#ffdf66'],
+  trollRegenerator: ['wisps', '#69ff99', '#2bc680'],
+  boneGolem: ['souls', '#b26bff', '#ffbe5a'],
+  abyssalHydra: ['venom', '#c4ff47', '#29c880'],
+  deathKnightMarshal: ['blood', '#ff2442', '#ff734d'],
+  chronoArchon: ['stars', '#98bcff', '#ffdc72'],
   polyIronGolem: ['furnace', '#ff8b24', '#ffe583'],
   polyStormGiant: ['storm', '#9cfcff', '#549aff'],
   polyFireGiant: ['embers', '#ff5718', '#ffd34e'],
@@ -46,7 +53,26 @@ export function legendaryAura(parent: THREE.Object3D, id: string, height: number
   const vertical = kind === 'blood' || kind === 'sun' || kind === 'eclipse';
   let y = 0.56;
   let spin = 0.46;
-  if (kind === 'stars') {
+  if (kind === 'wisps' || kind === 'venom') {
+    const acid = kind === 'venom';
+    y = acid ? 0.15 : 0.32;
+    spin = acid ? -0.31 : 0.61;
+    for (let i = 0; i < 6; i++) {
+      const a = (i * TAU) / 6;
+      const r = acid ? 0.49 : 0.3;
+      const h = (i % 3) * 0.07;
+      let prev = polar(a, r, h);
+      for (let j = 1; j <= 5; j++) {
+        const p = polar(a + 0.09 * j, r + 0.035 * Math.sin(j), h + j * (acid ? 0.01 : 0.039));
+        g.stroke(prev, p, 0.016 - j * 0.0025, j < 3 ? light : trim);
+        prev = p;
+      }
+      g.piece(
+        new THREE.OctahedronGeometry().scale(0.013, 0.031, 0.013).translate(prev.x, prev.y + 0.05, prev.z),
+        light,
+      );
+    }
+  } else if (kind === 'stars') {
     const blade = id === 'bladeOfDisasterToken';
     spin = blade ? -0.83 : 0.27;
     y = blade ? 0.4 : 0.53;

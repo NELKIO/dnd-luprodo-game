@@ -420,8 +420,8 @@ describe('GameUI: окна и сцены', () => {
       hub: { onNextSkin: () => {} },
     });
     expect(html).toContain('lp-hotbar__primary');
-    expect(html).toContain('data-hud-tab="core" aria-selected="true"');
-    expect(html).toContain('data-hud-tab="all"');
+    expect(html).toContain('data-hud-tab="all" aria-selected="true"');
+    expect(html).toContain('data-hud-tab="core" aria-selected="false"');
     expect(html).toContain('lp-topbar__row');
     const topbarHtml =
       /<div class="lp-topbar">[\s\S]*?<\/div><\/div><div class="lp-area lp-area--party">/.exec(html)?.[0] ?? '';

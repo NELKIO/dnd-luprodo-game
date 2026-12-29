@@ -88,6 +88,7 @@
   "ui.hud.healingLeft": "Healing left: {remaining}/{pool} HP",
   "ui.hud.autoHeal": "Auto split",
   "ui.hud.tab.all": "All",
+  "ui.bar.hidden": "+{n} hidden · Show all",
   "ui.bar.unlock": "Unlock the hotbar to move actions and change rows",
   "ui.bar.lock": "Lock the hotbar to use actions with a click",
   "ui.bar.move": "Drag an action or select it, then choose a slot. Esc cancels.",

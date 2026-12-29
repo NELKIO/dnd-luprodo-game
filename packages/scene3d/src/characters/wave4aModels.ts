@@ -1,9 +1,10 @@
 import type { Creature } from '@luprodo/rules';
 import * as THREE from 'three';
 import type { MaterialFactory, MaterialKind } from '../materials/palette';
-import { SpellGeometry, TAU } from '../vfx/spellGeometry';
+import { TAU } from '../vfx/spellGeometry';
 import type { CharacterDef, CharacterView } from './loadCharacter';
 import { type CreatureRigParts, makeBuilder } from './proceduralCreatures';
+import { gem, type Mount, pivot, Relief, reliefMount, rock } from './relief';
 
 function mythic(id: string, radius: number, height: number) {
   return { base: `proc:${id}`, rig: 'procedural', scale: 1, radius, height } satisfies CharacterDef & {
@@ -27,7 +28,6 @@ export function wave4aModelIdOf(c: Pick<Creature, 'modelKey'> & { templateId?: s
 }
 
 const V = THREE.Vector3;
-const up = new V(0, 1, 0);
 const ink = '#171126',
   bronze = '#ad602b',
   gold = '#ffbf52',
@@ -39,43 +39,6 @@ const flame = '#ff5313',
   soul = '#74ffd5',
   wine = '#8f1b34';
 const sides = [-1, 1];
-const gem = (x: number, y: number, z = x) => new THREE.OctahedronGeometry().scale(x, y, z);
-const rock = (x: number, y: number, z: number) => new THREE.DodecahedronGeometry().scale(x, y, z);
-
-/** A coloured relief per moving pivot. Small primitives are consumed and disposed on insertion. */
-class Relief extends SpellGeometry {
-  block(x: number, y: number, z: number, w: number, h: number, d: number, color: string) {
-    this.piece(new THREE.BoxGeometry(w, h, d).translate(x, y, z), color);
-  }
-  taper(a: THREE.Vector3, b: THREE.Vector3, base: number, tip: number, color: string) {
-    const mid = a.clone().lerp(b, 0.5);
-    const q = new THREE.Quaternion().setFromUnitVectors(up, b.clone().sub(a).normalize());
-    this.piece(
-      new THREE.CylinderGeometry(tip, base, a.distanceTo(b), 6).applyQuaternion(q).translate(mid.x, mid.y, mid.z),
-      color,
-    );
-  }
-  dial(radius: number, rim: string, glyph: string, count = 12) {
-    this.piece(new THREE.TorusGeometry(radius, 0.022, 4, 36), rim);
-    for (let i = 0; i < count; i++) {
-      const a = (i * TAU) / count;
-      this.piece(
-        gem(i % 3 ? 0.061 : 0.128, 0.032, 0.034)
-          .translate(radius, 0, 0)
-          .rotateZ(a),
-        glyph,
-      );
-      if (i % 3 === 0) this.piece(new THREE.TorusGeometry(radius + 0.07, 0.012, 4, 6, 0.54).rotateZ(a + 0.1), rim);
-    }
-  }
-}
-
-function pivot(parent: THREE.Object3D, x: number, y: number, z: number) {
-  const node = new THREE.Group();
-  node.position.set(x, y, z);
-  parent.add(node);
-  return node;
-}
 
 /** The wyrm's fingers support scalloped sails. The sovereign's pinions instead break up into flames. */
 function wing(s: number, dragon: boolean) {
@@ -113,8 +76,6 @@ function wing(s: number, dragon: boolean) {
   }
   return g;
 }
-
-type Mount = (parent: THREE.Object3D, name: string, g: Relief, luminous?: boolean) => THREE.Mesh;
 
 function magmaWyrm(parts: CreatureRigParts, mount: Mount) {
   const { body } = parts;
@@ -473,12 +434,7 @@ export function createWave4aCharacter(
   const key = `summon:${id}`;
   const { model, body, b } = makeBuilder(mats, key, onMesh);
   const parts: CreatureRigParts = { body, baseY: 0.035, hoverAmp: 0.016, fadeMats: [] };
-  const lit = b.mat({ color: '#ffffff', metalness: 0.26, roughness: 0.56 });
-  lit.vertexColors = true;
-  // Enamel is unlit rather than high-emissive: no blowout when spawn and bloom overlap.
-  const enamel = b.trackMat(new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: true }));
-  const mount: Mount = (parent, name, relief, luminous = false) =>
-    b.mesh(parent, name, relief.build(), luminous ? enamel : lit, undefined, undefined, !luminous);
+  const mount = reliefMount(b);
   switch (id) {
     case 'ancientMagmaWyrm':
       magmaWyrm(parts, mount);

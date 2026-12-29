@@ -25,6 +25,7 @@ import {
   type PlayHandle,
 } from './animator';
 import { applyCharacterAppearance, type CharacterAppearance3D, disposeAppearance, proportions } from './appearance3d';
+import { BESTIARY12_MODELS, bestiaryModelIdOf, createBestiaryCharacter } from './bestiary12Models';
 import { createEquipmentRig, type EquipmentRig, findNode } from './equipmentVisuals';
 import {
   createProceduralBossCharacter,
@@ -59,7 +60,7 @@ import { createWave4aCharacter, WAVE4A_MODELS, wave4aModelIdOf } from './wave4aM
 type ModelRef = Pick<Creature, 'modelKey'> & { templateId?: string };
 export function proceduralBossIdOf(c: ModelRef) {
   const id = wave4aModelIdOf(c);
-  return id && id !== 'bladeOfDisasterToken' ? id : legacyBossIdOf(c);
+  return id && id !== 'bladeOfDisasterToken' ? id : (bestiaryModelIdOf(c) ?? legacyBossIdOf(c));
 }
 export function proceduralSummonIdOf(c: ModelRef) {
   const id = wave4aModelIdOf(c);
@@ -193,6 +194,8 @@ export const CHARACTER_DEFS: Record<string, CharacterDef> = {
   'proc:adultCrimsonDragon': WAVE2C_BOSS_DEFS.adultCrimsonDragon,
   'proc:dragonCrimson': WAVE2C_BOSS_DEFS.adultCrimsonDragon,
   ...Object.fromEntries(Object.values(WAVE2D_BOSS_DEFS).map((def) => [def.base, def])),
+  ...BESTIARY12_MODELS,
+  ...Object.fromEntries(Object.values(BESTIARY12_MODELS).map((def) => [def.base, def])),
   ...WAVE4A_MODELS,
   ...Object.fromEntries(Object.values(WAVE4A_MODELS).map((def) => [def.base, def])),
   'proc:summon:bladeOfDisasterToken': WAVE4A_MODELS.bladeOfDisasterToken,
@@ -1486,6 +1489,8 @@ export function createCharacter(
     case 'polyAdultGoldDragon':
       return createWildShapeCharacter(assets, mats, c, 'adultGoldDragon', onMesh);
   }
+  const bestiary = bestiaryModelIdOf(c);
+  if (bestiary) return createBestiaryCharacter(mats, c, bestiary, onMesh);
   const mythic = wave4aModelIdOf(c);
   if (mythic) return createWave4aCharacter(mats, c, mythic, onMesh);
   const epicId = wave2dBossIdOf(c);

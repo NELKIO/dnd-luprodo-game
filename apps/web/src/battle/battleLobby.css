@@ -693,14 +693,15 @@
 }
 .bl-levelbar__pills {
   display: grid;
-  grid-template-columns: repeat(9, minmax(0, 1fr));
+  grid-template-columns: repeat(10, minmax(0, 1fr));
   gap: 4px;
   margin: 5px 0 10px;
 }
 .bl .bl-levelbar__pill {
   min-height: 32px;
-  padding: 4px;
+  padding: 4px 0;
   font-size: 13px;
+  font-variant-numeric: lining-nums tabular-nums;
   border-radius: 20px;
 }
 .bl .bl-levelbar__pill--default {
@@ -1155,13 +1156,9 @@
     min-height: 40px;
   }
   .bl-levelbar__pills {
-    display: flex;
-    flex-wrap: nowrap;
-    overflow-x: auto;
+    gap: 3px;
   }
   .bl .bl-levelbar__pill {
-    flex: none;
-    min-width: 38px;
     min-height: 38px;
   }
   .bl-picker__head h2 {

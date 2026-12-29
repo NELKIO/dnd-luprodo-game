@@ -2542,11 +2542,44 @@
   align-items: center;
   gap: 4px;
 }
-.lp-hotbar__tabs {
-  flex: 1;
+/* A filter can reduce the grid to just one slot. Keep the header independent of that width. */
+.lp-hotbar .lp-hotbar__head {
+  max-width: 100%;
   flex-wrap: wrap;
 }
+.lp-hotbar__tabs {
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.lp-hotbar__tabs .lp-tab::after {
+  content: attr(data-count);
+  padding: 1px 4px;
+  border-radius: 1em;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  font: 600 11px / 1.25 var(--ui-font-num);
+  font-variant-numeric: tabular-nums;
+}
+.lp-hotbar__hidden {
+  margin-inline-start: auto;
+  padding: 4px 10px;
+  min-height: 28px;
+  border: 1px solid var(--ui-accent);
+  border-radius: 2em;
+  color: var(--ui-accent);
+  background: var(--ui-btn-bg);
+  font: 600 12px / 1.25 var(--ui-font-body);
+  cursor: pointer;
+}
+.lp-hotbar__hidden:is(:hover, :focus-visible) {
+  background: var(--ui-accent);
+  color: var(--ui-accent-text);
+}
 .lp-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
   padding: 2px 12px;
   border: 0;
   border-bottom: 2px solid transparent;
@@ -2561,6 +2594,9 @@
 .lp-tab.is-active {
   color: var(--ui-accent);
   border-bottom-color: var(--ui-accent);
+}
+.lp-hotbar__head .lp-hotbar__tabs .lp-tab {
+  padding-inline: clamp(4px, 1cqi, 10px);
 }
 .lp-hotbar__grid {
   display: grid;

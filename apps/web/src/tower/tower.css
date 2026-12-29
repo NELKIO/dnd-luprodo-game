@@ -9,6 +9,7 @@
   --display: "Cormorant Garamond", Georgia, serif;
   --glow: #ffb364;
   --stone: #785036;
+  --ink: #100d12;
   --gap: clamp(12px, 1.65vw, 32px);
   --pad: clamp(14px, 1.4vw, 26px);
   --space: clamp(8px, 1.6dvh, 18px);
@@ -20,7 +21,7 @@
   height: 100dvh;
   overflow: hidden;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-  background: #100d12;
+  background: var(--ink);
   color: var(--ivory);
   font:
     14px / 1.4 "Golos Text",
@@ -562,6 +563,40 @@
 .tw-options small {
   margin-bottom: 4px;
 }
+.tw-levels {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.tw-levels legend {
+  padding: 0 0 4px;
+  color: var(--gold);
+}
+.tw-levels button {
+  min-height: 32px;
+  padding: 4px 0;
+  border-radius: 20px;
+  font-size: 13px;
+}
+.tw-levels button:where(:first-of-type) {
+  grid-column: 1 / -1;
+}
+.tw-levels button[aria-pressed="true"] {
+  background: var(--gold);
+  color: var(--ink);
+  box-shadow: none;
+}
+@media (min-width: 960px) {
+  .tw-lobby {
+    overflow-y: auto;
+  }
+  .tw-party {
+    min-height: 135px;
+  }
+}
 .tw-key label {
   flex: 1;
   grid-template-columns: minmax(110px, calc(36% + 19px)) 1fr;
@@ -1092,7 +1127,7 @@
     min-height: 34px;
     height: 34px;
   }
-  .tw-options button {
+  .tw-key button {
     width: 36px;
   }
   .tw-spire ol {
@@ -1135,9 +1170,6 @@
   .tw-squad,
   .tw-spire {
     overflow-y: auto;
-  }
-  .tw-party {
-    min-height: 135px;
   }
   .tw-plan {
     min-height: 160px;
@@ -1298,6 +1330,13 @@
   }
   .tw-options label {
     grid-template-columns: 32% minmax(0, 1fr);
+  }
+  .tw-levels {
+    gap: 3px;
+  }
+  .tw-levels button {
+    min-height: 40px;
+    scroll-margin-bottom: 84px;
   }
   .tw-key label {
     grid-template-columns: calc(32% + 17px) minmax(0, 1fr);

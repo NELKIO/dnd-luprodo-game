@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BESTIARY12_VFX, paintBestiarySpell } from './bestiary12Vfx';
 import { divineSmite, type SpellLayer as Paint, raiseStone, steelWind, trueSight } from './signatureSpells';
 import { SpellGeometry, TAU } from './spellGeometry';
 import { paintWave2cSpell, WAVE2C_SPELLS } from './wave2cSpells';
@@ -14,6 +15,7 @@ const valid = (p: THREE.Vector3 | undefined): p is THREE.Vector3 =>
   !!p && Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z) && Number.isFinite(p.lengthSq());
 
 export const HIGH_SPELLS = new Set([
+  ...BESTIARY12_VFX,
   ...WAVE4B_CAPSTONES,
   ...WAVE4A_SPELLS,
   ...WAVE2D_SPELLS,
@@ -186,6 +188,10 @@ const ZONE_PALETTES: Readonly<Record<string, [string, string]>> = {
 export function paintHighSpell(cast: HighCast, paint: Paint, pool?: Wave4aPool): void {
   const { action, from, at, variant } = cast;
   if (!valid(from) || !valid(at)) return;
+  if (BESTIARY12_VFX.has(action)) {
+    paintBestiarySpell(cast, paint);
+    return;
+  }
   if (WAVE4B_CAPSTONES.has(action)) {
     paintWave4bCapstone(cast, paint, pool);
     return;

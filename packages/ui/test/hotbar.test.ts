@@ -1,17 +1,32 @@
-import { createMockSession, type HotbarSlotVM } from '@luprodo/game';
+import {
+  createArchetypeDraft,
+  createBattleSession,
+  createMockSession,
+  createSession,
+  createTowerBattleSession,
+  createTowerRun,
+  type HotbarSlotVM,
+  type HotbarTabVM,
+} from '@luprodo/game';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { GameUI } from '../src/App';
+import { createT } from '../src/i18n/useT';
 import { handleGameKey, type KeyLike } from '../src/keyboard';
+import { HotbarFilters } from '../src/slots/Hotbar';
 import {
   arrangeBar,
+  type BarTab,
+  barIdentity,
   barKey,
   barPage,
   DEFAULT_BAR,
   editBar,
+  filterBar,
   loadBar,
   resolveBarRows,
+  restoreBar,
   type Socket,
   saveBar,
 } from '../src/slots/hotbarLayout';
@@ -49,12 +64,63 @@ function move(from: Socket | undefined, to: Socket | undefined) {
 function memory() {
   const data = new Map<string, string>();
   return {
+    get length() {
+      return data.size;
+    },
+    key: (i: number) => [...data.keys()][i] ?? null,
     getItem: (key: string) => data.get(key) ?? null,
     setItem: (key: string, value: string) => data.set(key, value),
   };
 }
 
 const key = barKey('pim', 'wizard');
+
+describe('hotbar filters', () => {
+  const tabs: HotbarTabVM[] = [
+    { id: 'spells', label: { text: 'Spells' }, slots: [slot('frost'), { ...slot('fireball'), core: true }] },
+    { id: 'class', label: { text: 'Class' }, slots: [slot('surge')] },
+    { id: 'common', label: { text: 'Common' }, slots: [slot('stand', 'urgent'), slot('dash', 'utility')] },
+    { id: 'items', label: { text: 'Items' }, slots: [slot('potion')] },
+  ];
+  it.each(['ru', 'en'] as const)('opens on All and restores it with the %s hidden-actions button', (lang) => {
+    const saved = { main: ['fireball', null, 'expired', 'stand'], utility: ['dash'] };
+    let view = filterBar(tabs, saved);
+    const selectTab = (id: BarTab) => {
+      view = filterBar(tabs, saved, id);
+    };
+    const header = () => HotbarFilters({ ...view, tabs, selectTab, t: createT(lang) });
+    const original = view.visible;
+    expect(view.selected).toBe('all');
+    expect(view.hiddenCount).toBe(0);
+    expect([...view.counts]).toEqual([
+      ['all', 6],
+      ['core', 2],
+      ['spells', 2],
+      ['class', 1],
+      ['common', 2],
+      ['items', 1],
+    ]);
+    expect(renderToString(header())).not.toContain('lp-hotbar__hidden');
+    header().props.children[0].props.children[1].props.onClick();
+    expect(view.selected).toBe('core');
+    expect(view.visible).toEqual({ main: ['fireball', 'stand'], utility: [] });
+    expect(renderToString(header())).toContain(lang === 'en' ? '+4 hidden · Show all' : '+4 скрыто · Показать все');
+    header().props.children[1].props.onClick();
+    expect(view.selected).toBe('all');
+    expect(view.visible).toEqual(original);
+    expect(view.hiddenCount).toBe(0);
+  });
+
+  it('counts hidden actions for every group, including utility, and falls back when a group disappears', () => {
+    for (const { id, slots } of tabs) {
+      const filtered = filterBar(tabs, null, id);
+      expect(filtered.visible.main).toEqual(slots.map((s) => s.id));
+      expect(filtered.hiddenCount).toBe(6 - slots.length);
+    }
+    expect(filterBar(tabs.slice(0, 1), null, 'items')).toMatchObject({ selected: 'all', hiddenCount: 0 });
+    expect(filterBar(tabs.slice(0, 1), null, 'spells').hiddenCount).toBe(0);
+  });
+});
 
 describe('hotbar editor', () => {
   it('starts locked and guards all edits, including those submitted after relocking', () => {
@@ -115,7 +181,7 @@ describe('hotbar editor', () => {
     const reloaded = loadBar(key, storage);
     expect(reloaded).toEqual(custom);
     expect(loadBar(barKey('pim', 'bard'), storage)).toEqual(DEFAULT_BAR);
-    expect(loadBar(barKey('other', 'wizard'), storage)).toEqual(DEFAULT_BAR);
+    expect(loadBar(barKey('other', 'wizard'), storage)).toEqual(custom);
     const expanded = arrangeBar(
       [slot('newSpell'), ...actions, slot('potion'), slot('sneak', 'utility')],
       reloaded.order,
@@ -129,6 +195,90 @@ describe('hotbar editor', () => {
     expect(loadBar(key, storage)).toEqual(relocked);
     saveBar(key, editBar(reloaded, { type: 'reset' }), storage);
     expect(loadBar(key, storage)).toEqual(DEFAULT_BAR);
+  });
+
+  it('restores edited All order, rows and lock after a reload and a different seat', () => {
+    const storage = memory();
+    const first = barKey('a0', 'custom_xyz');
+    const swapped = editBar(unlocked, move(main[0], main[1]));
+    const pinned = editBar(swapped, { type: 'rows', current: 2, delta: 1 });
+    expect(saveBar(first, pinned, storage)).toBe(true);
+    const reload = loadBar(barKey('a0', 'custom_xyz'), storage);
+    expect(reload).toEqual({ locked: false, rows: 3, order: { main: ['fireball', 'frost'], utility: ['dash'] } });
+    saveBar(first, editBar(reload, { type: 'toggle' }), storage);
+    for (const actor of ['a1', 'alpha_0', 'spire_2', 'custom_xyz']) {
+      const layout = loadBar(barKey(actor, 'custom_xyz'), storage);
+      expect(layout).toEqual({ ...reload, locked: true });
+      const view = filterBar([{ id: 'common', label: { text: 'Common' }, slots: actions }], layout.order);
+      expect(view.selected).toBe('all');
+      expect(view.visible.main).toEqual(['fireball', 'frost']);
+    }
+    expect(barKey('a1', 'battle:a1', 'Эйрен')).toBe(barKey('spire_0', 'battle:spire_0', 'Эйрен'));
+    expect(barKey('a1', 'battle:a1', 'Эйрен')).not.toBe(barKey('a1', 'battle:a1', 'Леон'));
+    expect(barKey('a1')).not.toBe(barKey('a0'));
+  });
+
+  it('uses real draft ids across simulator, Tower seats and campaign, isolating same-name heroes and copies', () => {
+    const seed = createSession({ checkpoint: 'combat', seed: 'bar-test', autoAi: false });
+    const draft = createArchetypeDraft('vanguard', seed.content);
+    const campaign = barIdentity(seed, 'kairen');
+    const run = createTowerRun(
+      { party: [{ ...draft, id: 'custom_xyz', name: 'Renamed' }, draft], seed: 'bar-test' },
+      seed.content,
+    );
+    const tower = createTowerBattleSession(run, seed.content, { autoAi: false });
+    seed.dispose?.();
+    const session = createBattleSession(
+      {
+        arenaId: 'academyHall',
+        preset: 'sakura',
+        mode: 'pve',
+        seed: 'bar-test',
+        alpha: ['vanguard', 'custom_xyz', 'custom_other', 'custom_xyz'].map((id, i) => ({
+          slotId: `a${i}`,
+          team: 'alpha',
+          controller: 'p1',
+          source: { kind: 'custom', draft: { ...draft, id } },
+        })),
+        beta: [{ slotId: 'b1', team: 'beta', controller: 'ai', source: { kind: 'template', templateId: 'scout' } }],
+      },
+      { autoAi: false },
+    );
+    try {
+      expect(barIdentity(session, 'a0').key).toBe(campaign.key);
+      const custom = barIdentity(session, 'a1');
+      expect(barIdentity(tower, 'spire_1').key).toBe(campaign.key);
+      expect(custom.key).toBe(barIdentity(tower, 'spire_0').key);
+      expect(barIdentity(session, 'a2').unique).toBe(false);
+      expect(custom.key).not.toBe(barIdentity(session, 'a2').key);
+      expect(custom.key).not.toBe(barIdentity(session, 'a3').key);
+      expect(custom.unique).toBe(false);
+    } finally {
+      tower.dispose?.();
+      session.dispose?.();
+    }
+  });
+
+  it('prefers exact legacy seats, recovers unique moved saves and never resurrects a reset', () => {
+    const storage = memory();
+    const id = { key: barKey('a1', 'custom_xyz'), legacy: ['a1', 'battle:a1', 'Ada'] as const, unique: true };
+    const old = 'luprodo:hotbar:v1:["a0","battle:a0","Ada"]';
+    const exact = 'luprodo:hotbar:v1:["a1","battle:a1","Ada"]';
+    storage.setItem('luprodo:hotbar:v1:bad', 'bad');
+    saveBar(old, unlocked, storage);
+    expect(restoreBar(id, storage)).toEqual({ layout: unlocked, migrate: true });
+    expect(restoreBar({ ...id, unique: false }, storage).layout).toBe(DEFAULT_BAR);
+    saveBar('luprodo:hotbar:v1:["a2","battle:a2","Ada"]', unlocked, storage);
+    expect(restoreBar(id, storage).layout).toBe(DEFAULT_BAR);
+    const moved = editBar(unlocked, move(main[0], main[1]));
+    saveBar(exact, moved, storage);
+    const restored = restoreBar(id, storage);
+    expect(restored).toEqual({ layout: moved, migrate: true });
+    saveBar(id.key, restored.layout, storage);
+    expect(restoreBar(id, storage)).toEqual({ layout: moved, migrate: false });
+    saveBar(id.key, DEFAULT_BAR, storage);
+    expect(restoreBar(id, storage)).toEqual({ layout: DEFAULT_BAR, migrate: false });
+    expect(loadBar(exact, storage)).toEqual(moved);
   });
 
   it('uses the live item choice on re-equip and leaves other placements alone while absent', () => {
@@ -245,6 +395,8 @@ describe('hotbar editor', () => {
       saveBar(id, { locked: true, rows: 2, order: { main, utility: [] } }, storage);
       const locked = render();
       expect(locked).not.toContain('data-socket=');
+      expect(locked).toContain('data-hud-tab="all" aria-selected="true"');
+      expect(locked).not.toContain('lp-hotbar__hidden');
       expect(locked).toContain('Unlock the hotbar');
       expect(locked).toContain('<kbd class="lp-slot__key">0</kbd>');
     } finally {

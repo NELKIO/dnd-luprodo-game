@@ -73,7 +73,24 @@ export function summonIconFor(templateId: string | undefined, fallback?: string)
 const toKebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
 /** Standalone sheets live alongside art/, and are available before the index loads. */
-const mythicPortraits = new Set(['ancientMagmaWyrm', 'eclipseArchlich', 'pitFiendSovereign', 'astralStarTitan']);
+const standalonePortraits = new Set([
+  'ancientMagmaWyrm',
+  'eclipseArchlich',
+  'pitFiendSovereign',
+  'astralStarTitan',
+  'orcBerserker',
+  'cultistPyromancer',
+  'minotaurCharger',
+  'wraithReaper',
+  'stoneGargoyle',
+  'manticoreHunter',
+  'flameElemental',
+  'trollRegenerator',
+  'boneGolem',
+  'abyssalHydra',
+  'deathKnightMarshal',
+  'chronoArchon',
+]);
 const standaloneIcons = new Map(
   [
     'meteorSwarm',
@@ -129,6 +146,42 @@ for (const [id, file] of Object.entries({
   boonEnergyRedirect: 'boonOfEnergyResistance',
   energyRedirection: 'boonOfEnergyResistance',
   boonFateTwist: 'boonOfFate',
+  greataxe: 'boonOfCombatProwess',
+  orcGreataxe: 'boonOfCombatProwess',
+  orcRelentlessEndurance: 'boonOfFortitude',
+  orcAggressive: 'boonOfSpeed',
+  cultistFireWave: 'meteorSwarm',
+  minotaurGore: 'boonOfIrresistibleOffense',
+  minotaurGreataxe: 'boonOfCombatProwess',
+  wraithLifeDrain: 'powerWordKill',
+  wraithShadowStep: 'boonOfTheNightSpirit',
+  gargoyleClaw: 'feralSenses',
+  gargoyleClaws: 'feralSenses',
+  gargoyleSwoop: 'boonOfSpeed',
+  manticoreSpike: 'boonOfIrresistibleOffense',
+  manticoreTailSpikes: 'boonOfIrresistibleOffense',
+  manticoreBite: 'feralSenses',
+  flameTouch: 'boonOfEnergyResistance',
+  flameElementalTouch: 'boonOfEnergyResistance',
+  flameElementalFlare: 'meteorSwarm',
+  trollMultiattack: 'boonOfCombatProwess',
+  trollClaws: 'boonOfIrresistibleOffense',
+  trollBite: 'feralSenses',
+  boneFist: 'boonOfFortitude',
+  boneHammer: 'boonOfFortitude',
+  boneColossusSlam: 'boonOfFortitude',
+  boneShardsVolley: 'bladeOfDisaster',
+  hydraBite: 'feralSenses',
+  hydraMultiBite: 'feralSenses',
+  hydraAcidBreath: 'stormOfVengeance',
+  deathKnightMultiattack: 'boonOfCombatProwess',
+  deathKnightRuneblade: 'bladeOfDisaster',
+  deathKnightHellfireOrb: 'meteorSwarm',
+  deathKnightParry: 'superiorDefense',
+  chronoRay: 'boonOfFate',
+  chronoTimeBolt: 'boonOfFate',
+  chronoTemporalStasis: 'timeStop',
+  chronoRewind: 'boonOfSpellRecall',
 })) {
   standaloneIcons.set(toKebab(id), file);
 }
@@ -186,7 +239,7 @@ export function createArt(index: ArtIndex, base: string, style: PortraitStyle, p
     pixelate,
     portrait: (key) =>
       withArtVersion(
-        key && mythicPortraits.has(key)
+        key && standalonePortraits.has(key)
           ? `${base}/portraits/${key}.webp`
           : (get(style === 'manhwa' ? 'portraits/manhwa' : 'portraits/painted', key) ?? get('portraits/painted', key)),
       ),

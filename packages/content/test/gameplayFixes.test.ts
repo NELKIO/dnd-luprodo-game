@@ -7,7 +7,7 @@ import { level18Actions, level18Reactions, level18Statuses } from '../packs/core
 import { capActions, capReactions, capStatuses } from '../packs/extended-2024/capstones18';
 import { polyActions } from '../packs/extended-2024/polymorph18';
 import { mythicActions } from '../packs/original/mythic18';
-import { loadBundle, MYTHIC_BOSSES, STAGE0_PACKS, validateBundle } from '../src';
+import { loadBundle, STAGE0_PACKS, validateBundle } from '../src';
 
 const bundle = loadBundle(STAGE0_PACKS);
 const here = dirname(fileURLToPath(import.meta.url));
@@ -99,16 +99,14 @@ describe('species roster, action icons & portrait integrity', () => {
     expect(art.icon(summonIconFor('bladeOfDisasterToken'))).toBe('/subpath/assets/icons/bladeOfDisaster.webp');
   });
 
-  it('maps every creature portrait key (including scout) to an existing painted webp asset', async () => {
+  it('maps every creature portrait key (including scout) to an existing painted or standalone WebP', async () => {
     const { art } = await loadPaintedArt();
-    expect(existsSync(resolve(assets, 'art/portraits/painted'))).toBe(true);
     for (const [id, tpl] of Object.entries(bundle.creatures)) {
       if (!tpl.portrait) continue;
-      const dir = MYTHIC_BOSSES.some((boss) => boss.templateId === id) ? 'portraits' : 'art/portraits/painted';
-      const path = `${dir}/${tpl.portrait}.webp`;
-      expect(art.portrait(tpl.portrait)?.split('?')[0], id).toBe(`/subpath/assets/${path}`);
-      const file = resolve(assets, path);
-      expect(existsSync(file), `${id} -> ${tpl.portrait}.webp`).toBe(true);
+      const url = art.portrait(tpl.portrait)?.split('?')[0];
+      const file = `${tpl.portrait}.webp`;
+      expect([`/subpath/assets/art/portraits/painted/${file}`, `/subpath/assets/portraits/${file}`], id).toContain(url);
+      expect(existsSync(resolve(assets, url.slice('/subpath/assets/'.length))), `${id} -> ${url}`).toBe(true);
     }
     expect(bundle.creatures.scout?.portrait).toBe('lissa-magpie');
   });

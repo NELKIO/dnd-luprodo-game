@@ -241,7 +241,7 @@ describe('battle lobby model', () => {
     expect(validateBattleConfig(trimmed, customContent).ok).toBe(true);
   });
 
-  it('supports all 13 encounter presets, archetypes, slot overrides, and house rules', () => {
+  it('supports all encounter presets, archetypes, slot overrides, and house rules', () => {
     const tRu = appT('ru');
     const tEn = appT('en');
     const presets = listEncounterPresets(content);
@@ -249,8 +249,11 @@ describe('battle lobby model', () => {
 
     let cfg = createInitialBattleConfig(content);
     for (const preset of presets) {
-      expect(tRu(`ui.lobby.enc.${preset.id}`)).not.toBe(`ui.lobby.enc.${preset.id}`);
-      expect(tEn(`ui.lobby.enc.${preset.id}`)).not.toBe(`ui.lobby.enc.${preset.id}`);
+      for (const t of [tRu, tEn]) {
+        const uiKey = `ui.lobby.enc.${preset.id}`;
+        const key = t.has(uiKey) ? uiKey : preset.nameKey;
+        expect(t(key), preset.id).not.toBe(key);
+      }
       cfg = applyEncounterPreset(cfg, preset.templateIds);
       expect(cfg.beta.length).toBe(preset.templateIds.length);
       expect(validateBattleConfig(cfg, content).ok).toBe(true);
@@ -833,6 +836,51 @@ describe('battle lobby model', () => {
     expect(courtyardV12.size).toBeGreaterThanOrEqual(2);
   });
 
+  it('rotates distinct, affordable squads for solo classes, parties and mixed levels', () => {
+    const base = createInitialBattleConfig(content);
+    const classes = ['classWizard', 'classFighter', 'classCleric', 'classRogue'] as const;
+    const rosters = [
+      [3, 5, 8, 12],
+      [14, 16, 18, 20],
+    ];
+    for (let level = 1; level <= 20; level++) for (const size of [1, 2, 3, 4]) rosters.push(Array(size).fill(level));
+    const seen = new Set<string>();
+    const repeats: string[] = [],
+      misses: string[] = [];
+    for (const levels of rosters)
+      for (const offset of levels.length === 1 ? [0, 1, 2] : [0])
+        for (const arenaId of Object.keys(ARENA_ENEMY_PROFILES)) {
+          const cfg = { ...base, arenaId, alpha: [] as CombatantSlot[] };
+          for (const [i, level] of levels.entries())
+            cfg.alpha.push(
+              makeArchetypeSlot(cfg, 'alpha', classes[offset + i] ?? 'classWizard', content, undefined, level),
+            );
+          const signatures = new Set<string>();
+          for (let variation = 0; variation < 4; variation++) {
+            const match = autoMatchBetaTeam(cfg, content, { variation });
+            const { low, moderate, high, xp } = encounterBudget(match, content);
+            const ids = match.beta.map((slot) => (slot.source.kind === 'template' ? slot.source.templateId : ''));
+            const label = `${arenaId} ${classes[offset]} ${levels.join('/')} v${variation}: ${ids} (${xp}/${moderate})`;
+            expect(xp, label).toBeLessThanOrEqual(high);
+            expect(xp, label).toBeGreaterThanOrEqual(0.55 * low);
+            expect(ids.length, label).toBeGreaterThan(0);
+            expect(new Set(ids).size, label).toBe(ids.length);
+            for (const id of ids) seen.add(id);
+            signatures.add(ids.sort().join(','));
+            if (xp < 0.75 * moderate || xp > 1.05 * moderate) misses.push(label);
+          }
+          if (signatures.size < 4) repeats.push(`${arenaId} ${levels}: ${[...signatures].join('; ')}`);
+        }
+    const expansion = listEncounterPresets(content)
+      .filter((p) => p.nameKey.startsWith('content.original.enc.'))
+      .flatMap((p) => p.templateIds);
+    expect({ misses, repeats, missing: expansion.filter((id) => !seen.has(id)) }).toEqual({
+      misses: [],
+      repeats: [],
+      missing: [],
+    });
+  }, 30000);
+
   it('autoMatchBetaTeam keeps solo L10 and L12 duels fair without overtuned HP or double bosses', () => {
     const base = createInitialBattleConfig(content);
     const arenaIds = resolveArenas(content).map((a) => a.id);
@@ -894,16 +942,18 @@ describe('battle lobby model', () => {
     },
   );
 
-  it('resolves both epic presets, legendary pools, bilingual actions and eighth-circle spells', () => {
+  it('resolves epic presets through L16, legendary pools, bilingual actions and eighth-circle spells', () => {
     const presets = listEncounterPresets(content).filter((p) => p.tier === 'epic' && p.recommendedLevel <= 16);
     expect(presets.map((p) => [p.id, p.recommendedLevel])).toEqual([
       ['lichCitadel', 15],
+      ['chronoMarshalVanguard', 16],
       ['eclipseThrone', 16],
     ]);
     const bosses = BATTLE_ENEMIES.filter((e) => e.cr >= 15 && e.cr <= 16);
     expect(bosses).toHaveLength(4);
     expect(presets.map((p) => p.templateIds)).toEqual([
       ['dreadLichSovereign', 'highInquisitor', 'astralDreadKnight', 'vampireDreadLord'],
+      ['deathKnightMarshal', 'chronoArchon', 'stoneGargoyle'],
       ['imperialEclipseEmperor', 'abyssalBalorOverlord', 'archmageOfEclipse'],
     ]);
     for (const preset of presets) {

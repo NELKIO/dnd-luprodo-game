@@ -452,6 +452,13 @@
 }
 .lp-mobile .lp-hand-action-head {
   margin: 0 0 5px;
+  flex-wrap: wrap;
+}
+.lp-mobile .lp-hotbar__hidden {
+  order: 1;
+  flex-basis: 100%;
+  min-height: 40px;
+  font-size: 13px;
 }
 .lp-hand-action-head > span {
   flex: 1;

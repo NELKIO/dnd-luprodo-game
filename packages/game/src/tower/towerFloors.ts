@@ -12,13 +12,18 @@ interface Trial {
   pressure: number;
 }
 export const TOWER_FLOORS: readonly Trial[] = [
-  { arena: spireBiome(1), lead: ['beast', 'melee'], escort: ['ranged', 'beast'], pressure: 0.34 },
-  { arena: spireBiome(2), lead: ['caster', 'beast'], escort: ['melee', 'caster'], pressure: 0.46 },
-  { arena: spireBiome(3), lead: ['skirmisher', 'boss'], escort: ['tank', 'skirmisher'], pressure: 0.76 },
+  { arena: spireBiome(1), lead: ['beast', 'melee'], escort: ['ranged', 'beast', 'caster'], pressure: 0.34 },
+  { arena: spireBiome(2), lead: ['caster', 'beast', 'melee'], escort: ['melee', 'caster', 'ranged'], pressure: 0.46 },
+  { arena: spireBiome(3), lead: ['skirmisher', 'boss', 'melee'], escort: ['tank', 'skirmisher'], pressure: 0.76 },
   { arena: spireBiome(4), lead: ['tank', 'melee'], escort: ['ranged', 'melee', 'tank'], pressure: 0.68 },
-  { arena: spireBiome(5), lead: ['caster'], escort: ['caster', 'skirmisher'], pressure: 0.83 },
-  { arena: spireBiome(6), lead: ['tank', 'skirmisher', 'boss'], escort: ['tank', 'caster'], pressure: 0.94 },
-  { arena: spireBiome(7), lead: ['boss'], escort: ['caster', 'melee'], pressure: 1.12 },
+  { arena: spireBiome(5), lead: ['caster', 'beast'], escort: ['caster', 'skirmisher'], pressure: 0.83 },
+  {
+    arena: spireBiome(6),
+    lead: ['tank', 'skirmisher', 'boss', 'melee'],
+    escort: ['tank', 'caster', 'beast'],
+    pressure: 0.94,
+  },
+  { arena: spireBiome(7), lead: ['boss'], escort: ['caster', 'melee', 'tank'], pressure: 1.12 },
 ];
 
 export const TOWER_LAWS = {
@@ -73,6 +78,8 @@ export function towerFloorPlan(run: TowerRunState, content: ContentBundle, floor
     const cr = target * (i === 0 ? 1 : duel ? 0.8 : 0.38 + random() * 0.22);
     // Prefer thematic opponents inside a narrow threat band. Do not send a giant against a novice just for its role.
     const candidates = enemies
+      // Legendary casters can lead the vortex, but never stack legendary pools behind a sovereign.
+      .filter((e) => !i || !content.creatures[e.templateId]?.resources?.legendaryActions)
       .filter((e) => !boss || i > 0 || (e.role === 'boss' && e.cr >= 10) || e.templateId === 'eclipseArchmage')
       .map((e) => ({
         enemy: e,

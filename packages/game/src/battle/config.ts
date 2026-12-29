@@ -1,4 +1,4 @@
-import { ENCOUNTER_PRESETS } from '@luprodo/content';
+import { BATTLE_ENEMIES, ENCOUNTER_PRESETS, MYTHIC_BOSSES } from '@luprodo/content';
 import {
   type ContentBundle,
   DEFAULT_HOUSE_RULES,
@@ -21,6 +21,9 @@ import { inspectTemplate, unique } from '../creator/catalog';
 
 export type BattleMode = 'pve' | 'pvp' | 'coop' | 'spectate';
 
+export const BATTLE_LOW_XP = [
+  0, 50, 100, 150, 250, 500, 600, 750, 1000, 1300, 1600, 1900, 2200, 2600, 2900, 3300, 3800, 4500, 5000, 5500, 6400,
+];
 // Deliberately more conservative than the DM's standard 8700 Moderate at L18.
 export const BATTLE_MODERATE_XP = [
   0, 75, 150, 225, 375, 750, 1000, 1300, 1700, 2000, 2300, 2900, 3700, 4200, 4900, 5400, 6100, 7200, 8200, 10900, 13200,
@@ -40,59 +43,163 @@ export function capEncounterXp<T extends { xp: number }>(chosen: readonly T[], h
   });
 }
 
-/** Rotate affordable leaders, then spend only the remainder on distinct escorts. */
-export function matchHighLevelEnemies<T extends { templateId: string; cr: number; xp: number; legendary: number }>(
+/** Sum individual allowances. Rounding a mixed party to its average can lose entire tiers. */
+export function battleBudget(levels: readonly number[]) {
+  const safe = levels.map((n) => (Number.isFinite(n) ? Math.max(1, Math.min(MAX_PLAYABLE_LEVEL, Math.round(n))) : 3));
+  const sum = (table: number[]) => safe.reduce((total, level) => total + (table[level] ?? 0), 0);
+  return {
+    count: safe.length,
+    avgLevel: safe.length ? safe.reduce((a, b) => a + b) / safe.length : 1,
+    low: sum(BATTLE_LOW_XP),
+    moderate: sum(BATTLE_MODERATE_XP),
+    high: sum(BATTLE_HIGH_XP),
+  };
+}
+
+interface EncounterEnemy {
+  templateId: string;
+  cr: number;
+  xp: number;
+  legendary: number;
+  role?: string;
+  hp?: number;
+}
+const classicMythics = new Set<string>(MYTHIC_BOSSES.map((e) => e.templateId));
+const roles = new Map(BATTLE_ENEMIES.map((e) => [e.templateId, e.role]));
+function formationRole(e: EncounterEnemy) {
+  switch (roles.get(e.templateId) ?? e.role) {
+    case 'caster':
+    case 'ranged':
+    case 'healer':
+      return 'back';
+    case 'beast':
+    case 'skirmisher':
+      return 'flank';
+    default:
+      return 'front';
+  }
+}
+
+/** Build complete, affordable formations before rotating. Different orders of the same squad
+ * are not variants. Each leader gets a small set of escort drafts rather than a combinatorial search. */
+export function matchHighLevelEnemies<T extends EncounterEnemy>(
   pool: readonly T[],
-  alpha: { count: number; avgLevel: number; moderate: number; high?: number },
+  alpha: { count: number; avgLevel: number; moderate: number; high?: number; low?: number; totalHp?: number },
   cap: number,
   profile: ReadonlySet<string> | null,
   variation: number,
 ): T[] {
   const level = Math.floor(alpha.avgLevel);
-  const ceiling = (BATTLE_HIGH_XP[level] ?? 0) * alpha.count;
-  const high = Math.min(alpha.high ?? ceiling, ceiling);
-  let budget = Math.min(high, alpha.moderate);
-  const maxCr = level >= 17 ? 20 : level;
+  const high = alpha.high ?? (BATTLE_HIGH_XP[level] ?? 0) * alpha.count;
+  const budget = Math.min(high, alpha.moderate);
+  if (!(budget > 0) || cap < 1 || alpha.count < 1) return [];
+  const solo = alpha.count === 1;
+  const maxCr = level < 3 ? level / 2 : level >= 17 ? 20 : level;
   const preferred = (e: T) => Number(profile?.has(e.templateId) ?? false);
-  const candidates = pool
-    .filter(
-      (e) =>
-        e.cr >= (level < 3 ? 0 : 1) && e.cr <= maxCr && e.xp > 0 && e.xp <= budget && (e.legendary <= 3 || e.cr >= 17),
-    )
-    .sort((a, b) => b.cr - a.cr || preferred(b) - preferred(a));
-  const best = candidates[0];
-  if (!best || cap < 1 || alpha.count < 1) return [];
-  const peers = candidates.filter((e) =>
-    best.cr >= 17
-      ? e.cr >= 17
-      : level >= 14
-        ? e.cr === best.cr && preferred(e) === preferred(best)
-        : e.cr >= Math.min(best.cr, Math.max(8, best.cr - 2)),
+  const affordable = pool.filter(
+    (e) => Number.isSafeInteger(e.xp) && e.xp > 0 && e.xp <= high && e.cr > 0 && e.legendary <= 3,
   );
-  const boss = peers[variation % peers.length] ?? best;
-  const chosen = [boss];
-  budget -= boss.xp;
-  let legendary = boss.legendary;
-  const size = Math.min(cap, alpha.count, 5);
-  while (chosen.length < size && budget > 0) {
-    const target = budget / (size - chosen.length);
-    const score = (e: T) => Math.abs(e.xp - target) - preferred(e) * target * 0.35;
-    const escorts = candidates
-      .filter(
-        (e) =>
-          e.cr <= Math.min(9, level - 1) &&
-          e.xp <= budget &&
-          !chosen.includes(e) &&
-          (!e.legendary || legendary + e.legendary <= 3),
-      )
-      .sort((a, b) => score(a) - score(b));
-    const next = escorts[variation % Math.min(3, escorts.length)] ?? escorts[0];
-    if (!next) break;
-    chosen.push(next);
-    budget -= next.xp;
-    legendary += next.legendary;
+  const candidates = affordable.filter(
+    (e) => e.xp <= budget && e.cr <= maxCr && (!solo || level < 5 || e.cr <= Math.floor(level * 0.78)),
+  );
+  const leaders = candidates.filter((e) => !solo || !alpha.totalHp || !e.hp || e.hp <= alpha.totalHp * 2.15);
+  const floor = (alpha.low ?? 0) * 0.55;
+  const formations = new Map<string, { members: T[]; xp: number; score: number }>();
+  const size = Math.min(cap, Math.max(2, alpha.count));
+  const escorts = candidates.filter(
+    (e) => !e.legendary && e.cr <= (level >= 17 ? 10 : 9) && (level < 8 || (e.cr >= 1 && Number.isInteger(e.cr))),
+  );
+  for (const lead of leaders.length ? leaders : candidates) {
+    // Distribute the remainder evenly; above L18, allow extra non-legendary escorts.
+    const slots = Math.min(cap, Math.max(size, 1 + Math.ceil((budget - lead.xp) / 5000)));
+    const options = escorts.filter((e) => e.cr <= lead.cr && e.templateId !== lead.templateId);
+    const desired = solo && level >= 5 && lead.xp >= budget * 0.75 ? 1 : slots;
+    const firstEscorts = new Set<T>();
+    for (let draft = 0; draft < 6; draft++) {
+      const members = [lead];
+      const usedRoles = new Set([formationRole(lead)]);
+      let left = budget - lead.xp;
+      let hits = preferred(lead);
+      while (members.length < slots && left > 0 && (draft !== 0 || members.length < desired)) {
+        const target = left / (slots - members.length);
+        let best: T | undefined;
+        let bestScore = -Infinity;
+        for (const e of options) {
+          if (e.xp > left || members.includes(e)) continue;
+          const role = formationRole(e);
+          const repeat = members.length === 1 && firstEscorts.has(e);
+          const score =
+            -Math.abs(e.xp - target) / target +
+            preferred(e) * (draft === 0 ? 0.65 : 0.18) +
+            Number(!usedRoles.has(role)) * 0.35 -
+            Number(repeat);
+          if (score > bestScore) {
+            best = e;
+            bestScore = score;
+          }
+        }
+        if (!best) break;
+        if (members.length === 1) firstEscorts.add(best);
+        left -= best.xp;
+        members.push(best);
+        hits += preferred(best);
+        usedRoles.add(formationRole(best));
+      }
+      const xp = budget - left;
+      const signature = members
+        .map((e) => e.templateId)
+        .sort()
+        .join(',');
+      // Rating is secondary to the corridor. Prefer a duel for solo heroes, and a
+      // level-appropriate showcase leader for established four-hero parties.
+      const score =
+        (-left / budget) * 12 +
+        (hits / members.length) * 3 +
+        usedRoles.size * 0.55 -
+        Math.abs(desired - members.length) * 1.5 +
+        preferred(lead) * 0.6 +
+        (level >= 8 && !solo ? lead.cr * 1.5 : 0) +
+        (solo && level >= 5 && members.length === 1 ? 4 : 0);
+      const prev = formations.get(signature);
+      if (!prev || prev.score < score) formations.set(signature, { members, xp, score });
+    }
   }
-  return capEncounterXp(chosen, high);
+  const ranked = [...formations.values()].sort((a, b) => b.score - a.score);
+  const good = ranked.filter((f) => f.xp >= Math.max(floor, budget * 0.75));
+  const valid = good.length ? good : ranked.filter((f) => f.xp >= floor);
+  if (!valid.length)
+    return capEncounterXp(
+      affordable.sort((a, b) => b.xp - a.xp),
+      high,
+    ).slice(0, cap);
+  const rotation = Number.isFinite(variation) ? Math.abs(Math.trunc(variation)) : 0;
+  if (solo && level >= 5) {
+    const duel = valid.find((f) => f.members.length === 1);
+    if (duel) valid.unshift(...valid.splice(valid.indexOf(duel), 1));
+  }
+  if (!solo && level >= 8) {
+    const leads = [...new Set(valid.flatMap((f) => f.members.slice(0, 1)))];
+    const mythicPriority = (e: T) => (level <= 18 && classicMythics.has(e.templateId) ? 1 : 0);
+    leads.sort((a, b) => mythicPriority(b) - mythicPriority(a) || b.cr - a.cr || preferred(b) - preferred(a));
+    const best = leads[0];
+    if (best) {
+      const peers = leads.filter((e) =>
+        best.cr >= 17
+          ? e.cr >= 17
+          : level >= 14
+            ? e.cr === best.cr && (level === 14 || preferred(e) === preferred(best))
+            : e.cr >= Math.min(best.cr, Math.max(8, best.cr - 2)),
+      );
+      // Round-robin across leaders first, then across their distinct escorts.
+      const groups = peers.map((lead) => valid.filter((f) => f.members[0] === lead));
+      const choices = Array.from({ length: Math.max(...groups.map((group) => group.length)) }, (_, i) =>
+        groups.flatMap((group) => group.slice(i, i + 1)),
+      ).flat();
+      if (choices.length < 4) choices.push(...valid.filter((f) => !choices.includes(f)));
+      if (choices.length) return choices[rotation % choices.length]?.members ?? [best];
+    }
+  }
+  return valid[rotation % valid.length]?.members ?? [];
 }
 export type TeamSide = 'alpha' | 'beta';
 export interface CombatantSlot {

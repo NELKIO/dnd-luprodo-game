@@ -1,4 +1,4 @@
-import type { HotbarSlotVM } from '@luprodo/game';
+import type { BattleConfig, GameSession, HotbarSlotVM, HotbarTabVM } from '@luprodo/game';
 
 export const MIN_ROWS = 1;
 export const MAX_ROWS = 4;
@@ -15,11 +15,54 @@ export interface BarLayout {
 }
 export const DEFAULT_BAR: BarLayout = { locked: true, rows: null, order: null };
 
+const LEGACY_PREFIX = 'luprodo:hotbar:v1:';
+// The campaign uses creature ids; simulator and Tower use the corresponding academy draft ids.
+const campaignIds = new Map([
+  ['vanguard', 'kairen'],
+  ['shadowblade', 'ilvera'],
+  ['suncleric', 'tamir'],
+  ['arcaneevoker', 'pim'],
+]);
+
 export function barKey(actor: string, template?: string, battleName?: string) {
-  return `luprodo:hotbar:v1:${JSON.stringify([actor, template, battleName])}`;
+  const id = template?.startsWith('battle:') ? undefined : template;
+  const heroId = id || (/^(custom_|hero-)/.test(actor) ? actor : undefined);
+  const hero = heroId
+    ? ['hero', campaignIds.get(heroId) ?? heroId]
+    : battleName
+      ? ['name', battleName]
+      : ['actor', actor];
+  return `luprodo:hotbar:v2:${JSON.stringify(hero)}`;
 }
 
-type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;
+/** Resolve seat-local templates back to their source before falling back to the old display name. */
+export function barIdentity(session: GameSession & { config?: BattleConfig }, actor: string) {
+  const { entities } = session.getState();
+  const battleName = (id: string) => {
+    const unit = entities[id];
+    if (!unit?.templateId?.startsWith('battle:')) return undefined;
+    const name = unit.name;
+    return typeof name === 'string' ? (session.content.loc.ru?.[name] ?? name) : name?.text;
+  };
+  const slots = session.config ? [...session.config.alpha, ...session.config.beta] : [];
+  const sources = new Map(
+    slots.map(({ slotId, source }) => [slotId, source.kind === 'custom' ? source.draft.id : source.templateId]),
+  );
+  const keyFor = (id: string) => barKey(id, sources.get(id) ?? entities[id]?.templateId, battleName(id));
+  const key = keyFor(actor);
+  // Only extra copies need a seat suffix. Keep the first hero's normal layout when recruiting a duplicate.
+  const roster = sources.has(actor) ? [...sources.keys()] : Object.keys(entities);
+  const copies = roster.filter((id) => keyFor(id) === key);
+  const name = battleName(actor);
+  return {
+    key: copies.indexOf(actor) > 0 ? `${key}:copy:${actor}` : key,
+    legacy: [actor, entities[actor]?.templateId, name] as const,
+    // v1 only knew the display name for seat templates, even for two different drafts.
+    unique: copies.length === 1 && (!name || !roster.some((id) => id !== actor && battleName(id) === name)),
+  };
+}
+
+type StorageLike = Pick<Storage, 'getItem' | 'setItem'> & Partial<Pick<Storage, 'key' | 'length'>>;
 
 function validOrder(order: Order): boolean {
   if (!Array.isArray(order?.main) || !Array.isArray(order?.utility)) return false;
@@ -53,6 +96,41 @@ export function saveBar(key: string, layout: BarLayout, storage?: StorageLike) {
   }
 }
 
+/** Prefer even an explicit v2 reset over v1. Migrate after mount, never write from React's initializer. */
+export function restoreBar(identity: ReturnType<typeof barIdentity>, storage?: StorageLike) {
+  const layout = loadBar(identity.key, storage);
+  if (layout !== DEFAULT_BAR) return { layout, migrate: false };
+  const exact = loadBar(LEGACY_PREFIX + JSON.stringify(identity.legacy), storage);
+  if (exact !== DEFAULT_BAR) return { layout: exact, migrate: true };
+  // A returning player may already be in another seat. Only borrow an unambiguous v1 match.
+  if (!identity.unique) return { layout, migrate: false };
+  try {
+    const store = storage ?? window.localStorage;
+    const [, template, name] = identity.legacy;
+    let match: BarLayout | undefined;
+    for (let i = 0; i < (store.length ?? 0); i++) {
+      const key = store.key?.(i);
+      if (!key?.startsWith(LEGACY_PREFIX)) continue;
+      let old: unknown;
+      try {
+        old = JSON.parse(key.slice(LEGACY_PREFIX.length));
+      } catch {
+        continue;
+      }
+      if (!Array.isArray(old) || old.length !== 3) continue;
+      if (name ? name !== old[2] : !template || template !== old[1]) continue;
+      const candidate = loadBar(key, store);
+      if (candidate === DEFAULT_BAR) continue;
+      if (match) return { layout, migrate: false };
+      match = candidate;
+    }
+    if (match) return { layout: match, migrate: true };
+  } catch {
+    // Storage enumeration can be denied independently of individual reads.
+  }
+  return { layout, migrate: false };
+}
+
 /** VM ids are stable across upcasts, item instances and language changes. Never save choices or charges. */
 export function arrangeBar(slots: readonly HotbarSlotVM[], saved: Order | null): Order {
   const placed = new Set([...(saved?.main ?? []), ...(saved?.utility ?? [])]);
@@ -69,6 +147,31 @@ export function arrangeBar(slots: readonly HotbarSlotVM[], saved: Order | null):
     placed.add(id);
   }
   return order;
+}
+
+export type BarTab = HotbarTabVM['id'] | 'all' | 'core';
+
+/** Count live, stacked actions, not saved gaps, expired items, or just the current page. */
+export function filterBar(tabs: readonly HotbarTabVM[], saved: Order | null, tab: BarTab = 'all') {
+  const all = tabs.flatMap((group) => group.slots);
+  const order = arrangeBar(
+    [...all.filter((s) => s.tier === 'urgent'), ...all.filter((s) => s.tier !== 'urgent')],
+    saved,
+  );
+  const core = new Set(all.filter((s) => s.core || s.tier === 'urgent').map((s) => s.id));
+  const counts = new Map<BarTab, number>([['all', all.length]]);
+  if (core.size) counts.set('core', core.size);
+  for (const group of tabs) counts.set(group.id, group.slots.length);
+  const selected = counts.has(tab) ? tab : 'all';
+  const current = tabs.find((group) => group.id === selected);
+  const visible =
+    selected === 'core'
+      ? { main: [...order.main, ...order.utility].filter((id): id is string => !!id && core.has(id)), utility: [] }
+      : current
+        ? { main: current.slots.map((s) => s.id), utility: [] }
+        : order;
+  const hiddenCount = all.length - (counts.get(selected) ?? all.length);
+  return { all, order, visible, selected, counts, hiddenCount };
 }
 
 /**

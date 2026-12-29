@@ -1,14 +1,79 @@
-import type { LiveGameSession } from '@luprodo/game';
+import type { BattleConfig, LiveGameSession } from '@luprodo/game';
 import { expect, type Page, test } from '@playwright/test';
 
 async function creator(page: Page) {
   await page.goto('/?lang=en');
   await page.locator('[data-menu-creator]').click();
 }
-for (const mobile of [false, true])
-  test.describe(mobile ? '390×844' : '1280×800', () => {
+async function expectLevelGrid(page: Page, selector: string) {
+  const levels = page.locator(selector);
+  await expect(levels).toHaveCount(20);
+  const cells = await levels.evaluateAll((buttons) =>
+    buttons.map((button) => {
+      const { left, right, top } = button.getBoundingClientRect();
+      return {
+        left,
+        top,
+        label: button.textContent,
+        fits: left >= 0 && right <= innerWidth && button.scrollWidth <= button.clientWidth + 1,
+      };
+    }),
+  );
+  expect(cells.map((cell) => cell.label)).toEqual(Array.from({ length: 20 }, (_, i) => String(i + 1)));
+  expect(cells.every((cell) => cell.fits)).toBe(true);
+  expect(new Set(cells.slice(0, 10).map((cell) => cell.top)).size).toBe(1);
+  expect(new Set(cells.slice(10).map((cell) => cell.top)).size).toBe(1);
+  expect(cells[10]?.top).toBeGreaterThan(cells[0]?.top ?? 0);
+  expect(cells.slice(10).map((cell) => cell.left)).toEqual(cells.slice(0, 10).map((cell) => cell.left));
+}
+
+const viewports = [
+  [1280, 800],
+  [1440, 900],
+  [390, 844],
+] as const;
+for (const [width, height] of viewports) {
+  test(`Tower levels: two rows of ten at ${width}×${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto('/?lang=en');
+    await page.locator('[data-menu-tower]').click();
+    const start = page.locator('.tw-settings .tw-primary');
+    await expect(start).toBeInViewport({ ratio: 1 });
+    await expectLevelGrid(page, '[data-tower-level]');
+    await expect(page.locator('[data-tower-level="1"]')).toBeDisabled();
+    await expect(page.locator('[data-tower-level="2"]')).toBeDisabled();
+    const auto = page.locator('.tw-levels button').first();
+    await expect(auto).toHaveAttribute('aria-pressed', 'true');
+    const max = page.locator('[data-tower-level="20"]');
+    await max.click();
+    await expect(max).toHaveAttribute('aria-pressed', 'true');
+    await expect(start).toBeEnabled();
+    await expect(start).toBeInViewport({ ratio: 1 });
+    await auto.click();
+    await expect(auto).toHaveAttribute('aria-pressed', 'true');
+  });
+  test(`Lobby levels: two rows of ten at ${width}×${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto('/?lang=ru');
+    await page.locator('[data-menu-simulator]').click();
+    await page.locator('[data-battle-mode="pve"]').click();
+    await page.locator('[data-team="alpha"] .bl-recruit').click();
+    await page.locator('[data-alpha-tab="heroes"]').click();
+    await expectLevelGrid(page, '[data-hero-level]:not([data-hero-level="default"])');
+    const base = page.locator('[data-hero-level="default"]');
+    expect(await base.evaluate((button) => button.clientWidth >= (button.parentElement?.clientWidth ?? 0) - 2)).toBe(
+      true,
+    );
+    await page.locator('[data-alpha-tab="archetypes"]').click();
+    await expectLevelGrid(page, '[data-archetype-level]');
+  });
+}
+
+for (const [width, height] of viewports)
+  test.describe(`${width}×${height}`, () => {
+    const mobile = width === 390;
     test.use({
-      viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 800 },
+      viewport: { width, height },
       hasTouch: mobile,
       isMobile: mobile,
     });
@@ -21,6 +86,11 @@ for (const mobile of [false, true])
       };
       await pick('[data-creator-tab="class"]');
       await pick('[data-creator-class="wizard"]');
+      await expectLevelGrid(page, '[data-creator-level-pick]');
+      await pick('[data-creator-upgrade]');
+      await expectLevelGrid(page, '[data-level-target]');
+      await expect(page.locator('[data-level-target="1"]')).toBeDisabled();
+      await pick('[data-level-modal] header button');
       await pick('[data-creator-level-pick="20"]');
       await expect(page.locator('[data-creator-upgrade]')).toBeDisabled();
       await pick('[data-creator-tab="skills"]');
@@ -144,21 +214,8 @@ test('JSON preview leaves the original sheet intact; deletion cannot transfer to
   await expect(roster.locator('option')).toHaveCount(2);
 });
 
-test('Mobile Tower keeps the start action within reach and offers level 20', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+async function startWizard(page: Page) {
   await page.goto('/?lang=en');
-  await page.locator('[data-menu-tower]').click();
-  const start = page.locator('.tw-settings .tw-primary');
-  await expect(start).toBeInViewport({ ratio: 1 });
-  await page.locator('.tw-options select').last().selectOption('20');
-  await expect(start).toBeEnabled();
-  await expect(start).toBeInViewport({ ratio: 1 });
-});
-
-test('Meteor Swarm: Core hotbar → four real map clicks → confirm', async ({ page }) => {
-  test.setTimeout(120000);
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/');
   const click = (s: string) => page.locator(s).first().click();
   await click('[data-menu-simulator]');
   await click('[data-battle-mode="pve"]');
@@ -177,7 +234,72 @@ test('Meteor Swarm: Core hotbar → four real map clicks → confirm', async ({ 
   await page.locator('[data-battle-seed]').fill('apex-20');
   await click('[data-battle-start]');
   await expect(page.locator('[data-ready="1"]').first()).toBeVisible({ timeout: 60000 });
-  await expect(page.locator('[data-hud-tab="core"]')).toHaveAttribute('aria-selected', 'true', { timeout: 30000 });
+}
+
+async function checkFilters(page: Page) {
+  const all = page.locator('[data-hud-tab="all"]');
+  const core = page.locator('[data-hud-tab="core"]');
+  const hidden = page.locator('.lp-hotbar__hidden');
+  await expect(all).toHaveAttribute('aria-selected', 'true', { timeout: 30000 });
+  await expect(hidden).toHaveCount(0);
+  const total = Number(await all.getAttribute('data-count'));
+  const compact = Number(await core.getAttribute('data-count'));
+  expect(total).toBeGreaterThan(compact);
+  expect(compact).toBeGreaterThan(0);
+  await expect(all).toHaveAccessibleName(`All (${total})`);
+  expect(await all.evaluate((button) => getComputedStyle(button, '::after').content)).toBe(`"${total}"`);
+  await core.click();
+  await expect(core).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.lp-hotbar [data-action], .lp-hand-ribbon [data-action]')).toHaveCount(compact);
+  await expect(hidden).toHaveText(`+${total - compact} hidden · Show all`);
+  await expect(hidden).toBeInViewport({ ratio: 1 });
+  await hidden.click();
+  await expect(all).toBeFocused();
+  await expect(all).toHaveAttribute('aria-selected', 'true');
+  await expect(hidden).toHaveCount(0);
+}
+
+test('Hotbar order and rows survive reload and re-seating; mobile offers the same All shortcut', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await startWizard(page);
+  const actions = page.locator('.lp-hotbar__primary [data-action]');
+  const lock = page.locator('.lp-hotbar__lock');
+  await expect(actions.first()).toBeVisible();
+  const first = await actions.first().getAttribute('data-action');
+  const second = await actions.nth(1).getAttribute('data-action');
+  await lock.click();
+  await page.locator('[data-socket="0"]').click();
+  await page.locator('[data-socket="1"]').click();
+  await page.getByRole('button', { name: /Remove a row/ }).click();
+  const sockets = await page.locator('.lp-hotbar__primary [data-socket]').count();
+  await page.reload();
+  await expect(lock).toHaveAttribute('aria-pressed', 'true', { timeout: 60000 });
+  await expect(page.locator('.lp-hotbar__primary [data-socket]')).toHaveCount(sockets);
+  await lock.click();
+  await page.evaluate(() => {
+    const key = 'luprodo.activeSimBattle.v1';
+    const config: BattleConfig = JSON.parse(sessionStorage.getItem(key) ?? 'null');
+    const wizard = config.alpha[0];
+    if (!wizard) throw Error('Missing wizard');
+    wizard.slotId = 'alpha_7';
+    sessionStorage.setItem(key, JSON.stringify(config));
+  });
+  await page.reload();
+  await expect(lock).toHaveAttribute('aria-pressed', 'false', { timeout: 60000 });
+  await expect(actions.first()).toHaveAttribute('data-action', second ?? '');
+  await expect(actions.nth(1)).toHaveAttribute('data-action', first ?? '');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('.lp-hand-expand').click();
+  await checkFilters(page);
+});
+
+test('Meteor Swarm: All → Core → Show all → four real map clicks → confirm', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await startWizard(page);
+  await checkFilters(page);
+  const click = (s: string) => page.locator(s).first().click();
   await expect(page.locator('[data-action="meteorSwarm"]')).toBeVisible({ timeout: 30000 });
   await click('.lp-init.is-hostile .lp-init__frame');
   await click('[data-action="fireBolt"]');

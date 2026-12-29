@@ -188,6 +188,8 @@ export interface CreatureRigParts {
   halo?: THREE.Object3D;
   mantle?: THREE.Object3D;
   aura?: ReturnType<typeof legendaryAura>;
+  /** Model-specific secondary motion, sampled from the same clock as the main pose. */
+  animateDetails?: (seconds: number) => void;
   tentacles?: THREE.Object3D[];
   gears?: THREE.Object3D[];
   gearSpeed?: number;
@@ -332,6 +334,7 @@ export class ProceduralCreatureAnimator implements CharacterAnimator {
     const p = this.parts;
     const t = this.clock;
     const hoverAmp = p.hoverAmp ?? 0.04;
+    p.animateDetails?.(t);
     p.aura?.update(t, this.base !== 'dead' && this.base !== 'downed' && this.oneShot?.state !== 'death');
     if (p.mantle) {
       p.mantle.rotation.x = 0.26 + 0.084 * Math.sin(t * 1.84) + this.lean;

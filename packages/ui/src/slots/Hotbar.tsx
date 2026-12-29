@@ -4,10 +4,11 @@
  * Наведение подсвечивает траты в полосе ресурсов; у заклинаний с апкастом — «ящик» кругов. Справа — медальон
  * «Конец хода», слева (bg3) — компактный портрет активного персонажа.
  */
-import type { GameSession, HotbarSlotVM, HotbarTabId, HotbarVM } from '@luprodo/game';
+import type { GameSession, HotbarSlotVM, HotbarVM } from '@luprodo/game';
 import {
   type CSSProperties,
   memo,
+  type RefObject,
   useCallback,
   useContext,
   useEffect,
@@ -22,22 +23,24 @@ import { ArtIcon, PortraitImg } from '../components/Art';
 import { HpBar, TurnBadge } from '../components/Bits';
 import { Glyph, type GlyphName } from '../components/Glyph';
 import { useActor, useHudValue, useUi, useUiState } from '../context';
-import { roman, useT } from '../i18n/useT';
+import { roman, type Translate, useT } from '../i18n/useT';
 import { LAYOUTS } from '../layout/layouts';
 import { anchorOf, TipStoreContext, useTip } from '../tooltip/useTip';
 import type { NpcSpeedMultiplier, SlotProps } from '../types';
 import { HotbarEditor } from './HotbarEditor';
 import {
-  arrangeBar,
   type BarEdit,
-  barKey,
+  type BarLayout,
+  type BarTab,
+  barIdentity,
   barPage,
   editBar,
+  filterBar,
   HOTKEYS,
-  loadBar,
   MAX_ROWS,
   MIN_ROWS,
   resolveBarRows,
+  restoreBar,
   saveBar,
 } from './hotbarLayout';
 
@@ -46,8 +49,6 @@ const ECONOMY_GLYPH: Partial<Record<HotbarSlotVM['economy'], GlyphName>> = {
   bonus: 'bonus',
   reaction: 'reaction',
 };
-
-type TabSel = HotbarTabId | 'all' | 'core';
 
 type UsesWithLeft = { current?: number; max?: number; left?: number };
 
@@ -466,13 +467,66 @@ export function DockTools() {
   );
 }
 
+export function HotbarFilters({
+  allTab,
+  tabs,
+  selected,
+  counts,
+  hiddenCount,
+  selectTab,
+  t,
+}: Pick<ReturnType<typeof filterBar>, 'selected' | 'counts' | 'hiddenCount'> & {
+  allTab?: RefObject<HTMLButtonElement | null>;
+  tabs: HotbarVM['tabs'];
+  selectTab(id: BarTab): void;
+  t: Translate;
+}) {
+  return (
+    <>
+      <div className="lp-hotbar__tabs" role="tablist">
+        {Array.from(counts, ([id, count]) => {
+          const label = id === 'all' || id === 'core' ? t(`ui.hud.tab.${id}`) : t(tabs.find((x) => x.id === id)?.label);
+          return (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              ref={id === 'all' ? allTab : undefined}
+              data-hud-tab={id}
+              aria-selected={selected === id}
+              aria-label={`${label} (${count})`}
+              data-count={count}
+              className={`lp-tab ${selected === id ? 'is-active' : ''}`}
+              onClick={() => selectTab(id)}
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
+      {hiddenCount > 0 && (
+        <button
+          type="button"
+          className="lp-hotbar__hidden"
+          onClick={() => {
+            selectTab('all');
+            allTab?.current?.focus();
+          }}
+        >
+          {t('ui.bar.hidden', { n: hiddenCount })}
+        </button>
+      )}
+    </>
+  );
+}
+
 function ActionGrid({
   identity,
   actor,
   bar,
   columns,
 }: {
-  identity: string;
+  identity: ReturnType<typeof barIdentity>;
   actor: string;
   bar: HotbarVM;
   columns: number;
@@ -480,17 +534,18 @@ function ActionGrid({
   const { store, mobile, pushToast } = useUi();
   const storageWarning = useRef(false);
   const persist = useCallback(
-    (next: ReturnType<typeof loadBar>) => {
-      const saved = saveBar(identity, next);
+    (next: BarLayout) => {
+      const saved = saveBar(identity.key, next);
       if (!saved && !storageWarning.current) pushToast({ tone: 'warn', text: { key: 'ui.hud.layoutTemporary' } });
       storageWarning.current = !saved;
     },
-    [identity, pushToast],
+    [identity.key, pushToast],
   );
   const [expanded, expand] = useState(false);
   const t = useT();
-  const [layout, setLayout] = useState(() => loadBar(identity));
-  const [tab, setTab] = useState<TabSel>(() => (layout.order ? 'all' : 'core'));
+  const [initial] = useState(() => restoreBar(identity));
+  const [layout, setLayout] = useState(initial.layout);
+  const [tab, setTab] = useState<BarTab>('all');
   const [requested, setPage] = useState(0);
   const editing = !layout.locked && (!mobile || expanded);
   const tabs = useMemo(
@@ -507,29 +562,21 @@ function ActionGrid({
       }),
     [bar],
   );
-  const hasCore = tabs.some((group) => group.slots.some((slot) => slot.core));
-  const categories: TabSel[] = [...(hasCore ? ['core' as const] : []), 'all', ...tabs.map((x) => x.id)];
-  const selected = !editing && categories.includes(tab) ? tab : 'all';
-  const labelFor = (id: TabSel) =>
-    id === 'core' ? t('ui.hud.tab.core') : id === 'all' ? t('ui.hud.tab.all') : t(tabs.find((x) => x.id === id)?.label);
-  const current = tabs.find((x) => x.id === selected);
-  const { page, pages, main, utility, order, displayRows } = useMemo(() => {
-    const all = tabs.flatMap((x) => x.slots);
-    const order = arrangeBar(
-      [...all.filter((x) => x.tier === 'urgent'), ...all.filter((x) => x.tier !== 'urgent')],
-      layout.order,
-    );
-    const coreIds = new Set(all.filter((s) => s.core || s.tier === 'urgent').map((s) => s.id));
-    const visible =
-      selected === 'core'
-        ? { main: [...order.main, ...order.utility].filter((id): id is string => !!id && coreIds.has(id)), utility: [] }
-        : current
-          ? { main: current.slots.map((s) => s.id), utility: [] }
-          : order;
-    const displayRows = resolveBarRows(layout, all, visible, columns);
-    const size = mobile ? Math.max(visible.main.length, 1) : columns * displayRows;
-    return { ...barPage(all, visible, size, requested), order, displayRows };
-  }, [columns, current, layout, requested, tabs, mobile, selected]);
+  const filter = editing || (mobile && !expanded) ? 'all' : tab;
+  const { all, order, visible, selected, counts, hiddenCount } = useMemo(
+    () => filterBar(tabs, layout.order, filter),
+    [tabs, layout.order, filter],
+  );
+  const displayRows = resolveBarRows(layout, all, visible, columns);
+  const size = mobile ? Math.max(visible.main.length, 1) : columns * displayRows;
+  const { page, pages, main, utility } = useMemo(
+    () => barPage(all, visible, size, requested),
+    [all, visible, size, requested],
+  );
+
+  useEffect(() => {
+    if (initial.migrate && layout === initial.layout) persist(layout);
+  }, [initial, layout, persist]);
 
   // Remember new actions once slotted, without writing on hover, charge or targeting updates.
   useEffect(() => {
@@ -546,20 +593,37 @@ function ActionGrid({
     };
   }, [actor, main, store]);
 
+  function selectTab(id: BarTab) {
+    setTab(id);
+    setPage(0);
+  }
   function edit(change: BarEdit) {
     const next = editBar(layout, change);
     if (next === layout) return;
     setLayout(next);
     persist(next);
     if (change.type === 'reset' || tab !== 'all') {
-      setTab(change.type === 'reset' ? 'core' : 'all');
-      setPage(0);
+      selectTab('all');
     } else if (change.type === 'rows' && next.rows !== null) {
       setPage(Math.floor((page * displayRows) / next.rows));
     }
   }
+  const allTab = useRef<HTMLButtonElement>(null);
+  const filters = (
+    <HotbarFilters
+      allTab={allTab}
+      tabs={tabs}
+      selected={selected}
+      counts={counts}
+      hiddenCount={hiddenCount}
+      selectTab={selectTab}
+      t={t}
+    />
+  );
   if (mobile) {
     const close = () => {
+      // The collapsed ribbon has no filter header, so never leave it silently filtered.
+      selectTab('all');
       expand(false);
     };
     return (
@@ -579,21 +643,7 @@ function ActionGrid({
                 </button>
               </>
             ) : (
-              <div className="lp-hotbar__tabs" role="tablist">
-                {categories.map((id) => (
-                  <button
-                    key={id}
-                    type="button"
-                    role="tab"
-                    className={`lp-tab ${selected === id ? 'is-active' : ''}`}
-                    data-hud-tab={id}
-                    aria-selected={selected === id}
-                    onClick={() => setTab(id)}
-                  >
-                    {labelFor(id)}
-                  </button>
-                ))}
-              </div>
+              filters
             )}
             <button
               type="button"
@@ -679,27 +729,7 @@ function ActionGrid({
             </button>
           </div>
         ) : (
-          <div className="lp-hotbar__tabs" role="tablist">
-            {categories.map((id) => {
-              const active = selected === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  role="tab"
-                  data-hud-tab={id}
-                  aria-selected={active}
-                  className={`lp-tab ${active ? 'is-active' : ''}`}
-                  onClick={() => {
-                    setTab(id);
-                    setPage(0);
-                  }}
-                >
-                  {labelFor(id)}
-                </button>
-              );
-            })}
-          </div>
+          filters
         )}
         {pages > 1 && (
           <div className="lp-hotbar__tools">
@@ -799,29 +829,24 @@ export function FastAiButton() {
 }
 
 export function Hotbar(props: SlotProps) {
-  const { mobile } = useUi();
+  const { mobile, session } = useUi();
   const actor = useActor();
   const bar = useHudValue((vm) => (actor ? vm.hotbar(actor) : null));
-  const identity = useHudValue((_, s) => {
-    if (!actor) return null;
-    const entity = s.getState().entities[actor];
-    const template = entity?.templateId;
-    // Battle templates can be named after the seat rather than the imported character.
-    const name = entity?.name;
-    const battleName = template?.startsWith('battle:')
-      ? typeof name === 'string'
-        ? (s.content.loc.ru?.[name] ?? name)
-        : name?.text
-      : undefined;
-    return barKey(actor, template, battleName);
-  });
+  const identity = useMemo(() => (actor ? barIdentity(session, actor) : null), [session, actor]);
+  const inCombat = useHudValue((_, s) => s.getState().mode === 'combat');
   if (!actor || !bar || !identity) return <FastAiButton />;
   const cfg = LAYOUTS[props.layout];
   return (
     <div className="lp-hotbar-wrap">
       <FastAiButton />
       {!mobile && cfg.actorCard ? <ActorCard actor={actor} compact={cfg.tacticalOrb} /> : null}
-      <ActionGrid key={identity} identity={identity} actor={actor} bar={bar} columns={cfg.hotbarCells} />
+      <ActionGrid
+        key={`${identity.key}:${inCombat}`}
+        identity={identity}
+        actor={actor}
+        bar={bar}
+        columns={cfg.hotbarCells}
+      />
       <div className="lp-dock-right">
         <EndTurn endTurn={bar.endTurn} />
         {!mobile && <DockTools />}

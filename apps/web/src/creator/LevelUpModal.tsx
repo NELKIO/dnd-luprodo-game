@@ -186,16 +186,17 @@ export function LevelUpModal({ t, draft, saved, onClose, onApply }: Props) {
         </button>
       </header>
       <div className="cc-up__body">
-        <fieldset className="cc-up__rail" aria-label={t('ui.creator.level')}>
+        <fieldset className="cc-up__levels" aria-label={t('ui.creator.level')}>
           <button type="button" className="cc-btn" onClick={() => select(first)}>
             {t('ui.level.one')}
           </button>
-          {Array.from({ length: MAX_LEVEL - draft.level }, (_, i) => i + first).map((level) => (
+          {Array.from({ length: MAX_LEVEL }, (_, i) => i + 1).map((level) => (
             <button
               type="button"
               className="cc-btn"
               key={level}
               data-level-target={level}
+              disabled={level < first}
               aria-pressed={target === level}
               onClick={() => select(level)}
             >

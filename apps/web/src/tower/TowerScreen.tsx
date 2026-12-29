@@ -301,20 +301,25 @@ function Setup({
             </select>
           </label>
           <small>{t(`${difficulty}Hint`)}</small>
-          <label>
-            {t('startLevel')}
-            <select
-              value={level}
-              onChange={(e) => setLevel(e.target.value === 'ascending' ? 'ascending' : Number(e.target.value))}
-            >
-              <option value="ascending">{t('ascending')}</option>
-              {Array.from({ length: MAX_PLAYABLE_LEVEL - 2 }, (_, i) => i + 3).map((value) => (
-                <option key={value} value={value}>
-                  {t('level')} {value} · {t('fixed')}
-                </option>
-              ))}
-            </select>
-          </label>
+          <fieldset className="tw-levels">
+            <legend>{t('startLevel')}</legend>
+            <button type="button" aria-pressed={level === 'ascending'} onClick={() => setLevel('ascending')}>
+              {t('ascending')}
+            </button>
+            {Array.from({ length: MAX_PLAYABLE_LEVEL }, (_, i) => i + 1).map((value) => (
+              <button
+                key={value}
+                type="button"
+                data-tower-level={value}
+                aria-label={`${t('level')} ${value} · ${t('fixed')}`}
+                aria-pressed={level === value}
+                disabled={value < 3}
+                onClick={() => setLevel(value)}
+              >
+                {value}
+              </button>
+            ))}
+          </fieldset>
           <small>{level === 'ascending' ? t('levels') : t('fixedHint')}</small>
           <div className="tw-key">
             <label>
