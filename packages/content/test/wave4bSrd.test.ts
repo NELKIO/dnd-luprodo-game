@@ -22,6 +22,7 @@ import {
   sneakAttackDiceCount,
   startCombat,
   type TargetSpec,
+  tickStatuses,
   turnEndRules,
   turnStartRules,
   type ValidateOptions,
@@ -225,6 +226,18 @@ describe('Wave 4B • final levels and Epic Boons', () => {
         range: { m: 18 },
       });
   });
+  it.each(['wizard', 'cleric', 'bard', 'druid', 'sorcerer', 'paladin', 'ranger', 'warlock'])(
+    'checks the Spellcasting feature for %s at level 19',
+    (id) => {
+      const { state } = arena(id, 18);
+      state.xp = 355000;
+      const choice = { featId: 'boonOfSpellRecall', featAbility: 'cha' } as const;
+      const result = applyCommand(state, { ...up, choice }, content, map);
+      expect(result.ok).toBe(id !== 'warlock');
+      if (result.ok) expect(result.state.entities[actor]?.features).toContain(choice.featId);
+      else expect(result.reasons).toContainEqual({ code: 'notKnown' });
+    },
+  );
   it('rejects premature boons, invalid energy pairs and noncaster Spell Recall', () => {
     for (const [level, choice] of [
       [15, { featId: 'boonOfSpeed' }],
@@ -394,6 +407,9 @@ describe('Epic powers in combat', () => {
     begin();
     expect(reasons('boonNightSpiritVeil')).not.toEqual([]);
     state.hazards.push({ id: 'mist', hazard: 'fog', center: hero.pos, radius: 3 });
+    expect(reasons('boonNightSpiritVeil')).not.toEqual([]);
+    expect(applyDamage(state, actor, { amount: 10, type: 'fire', crit: false, parts: [] }, content, [])).toBe(10);
+    state.hazards.push({ id: 'shadow', hazard: 'voidHunger', center: hero.pos, radius: 3 });
     act('boonNightSpiritVeil');
     expect(hero.statuses.some((i) => i.statusId === 'invisible')).toBe(true);
     for (const type of ['fire', 'psychic', 'radiant'] as const)
@@ -499,18 +515,49 @@ describe('Class capstones and Audit 1', () => {
     expect(hero.resources.wildShape.current).toBe(1);
     expect(hero.resources.spellSlot?.byLevel?.[0]).toBe(3);
   });
-  it('grants both oath spells, damages enemies on their turn and pays for a second Nimbus', () => {
+  it.each([
+    [18, 10],
+    [20, 11],
+  ])('uses the Nimbus owner’s CHA %i and PB through round 100', (cha, amount) => {
+    const { hero, foe, state, begin, act } = arena('paladin', 20, 'oathOfDevotion');
+    hero.abilities.cha = cha;
+    foe.abilities.cha = 6;
+    begin();
+    act('holyNimbus');
+    const duration = () => hero.statuses.find((s) => s.statusId === 'holyNimbus')?.duration;
+    const next = () => tickStatuses(state, { phase: 'turnStart', actor }, content, []);
+    for (let round = 1; round <= 100; round++) {
+      if (round > 1) next();
+      if (![1, 11, 100].includes(round)) continue;
+      expect(duration()).toEqual({ rounds: 101 - round });
+      const out: GameEvent[] = [];
+      turnStartRules(state, enemy, content, undefined, out);
+      expect(out.filter((e) => e.t === 'damage')).toMatchObject([{ target: enemy, type: 'radiant', amount }]);
+    }
+    next();
+    expect(duration()).toBeUndefined();
+    turnStartRules(state, enemy, content, undefined, []);
+    expect(foe.hp.current).toBe(500 - 3 * amount);
+  });
+  it('grants both oath spells, dismisses Nimbus freely and pays a level 5 slot to reuse it', () => {
     const { hero, state, foe, act, begin, slots } = arena('paladin', 20, 'oathOfDevotion');
     expect(ownActions(state, hero, content)).toEqual(expect.arrayContaining(['commune', 'flameStrike', 'holyNimbus']));
-    slots(0, 0, 0, 0, 1);
+    slots(0, 0, 0, 1, 1);
     begin();
+    const canDismiss = () => ownActions(state, hero, content).includes('dismissHolyNimbus');
+    expect(canDismiss()).toBe(false);
     act('holyNimbus');
-    expect(hero.resources.spellSlot?.current).toBe(1);
+    expect(hero.resources.spellSlot?.current).toBe(2);
+    expect(canDismiss()).toBe(true);
+    act('dismissHolyNimbus');
+    expect(canDismiss()).toBe(false);
+    expect(state.combat?.turn.actionUsed).toBe(0);
     turnStartRules(state, enemy, content, undefined, []);
-    expect(foe.hp.current).toBe(484);
+    expect(foe.hp.current).toBe(500);
     begin();
     act('holyNimbus');
-    expect(hero.resources.spellSlot?.current).toBe(0);
+    expect(canDismiss()).toBe(true);
+    expect(hero.resources.spellSlot?.byLevel).toEqual([0, 0, 0, 1, 0]);
   });
   it('upgrades Hunter’s Mark and turns a failed rogue attack into a natural 20', () => {
     const r = arena('ranger');
@@ -573,31 +620,33 @@ describe('Class capstones and Audit 1', () => {
     expect(hero.usage).toMatchObject({ 'shortRest|signature:haste': 1, 'shortRest|signature:fireball': 1 });
     expect(hero.resources.spellSlot?.current).toBe(0);
   });
-  it.each(['skeleton', 'bandit'])(
-    'checks the Nimbus saving throw against a %s caster without spending a reaction',
-    (template) => {
-      const { hero, foe, state, begin, act } = arena('paladin', 20, 'oathOfDevotion');
-      foe.templateId = template;
-      foe.classes = [{ classId: 'cleric', level: 5 }];
-      foe.actions.push('sacredFlame');
-      begin();
-      act('holyNimbus');
-      need(state.combat).turn = newTurnState(state, enemy, content);
-      const out: GameEvent[] = [];
-      resolveAction(
-        state,
-        { t: 'useAction', actor: enemy, action: 'sacredFlame', targets: self },
-        content,
-        undefined,
-        out,
-      );
-      expect(out.find((e) => e.t === 'roll' && e.roll.kind === 'save')).toMatchObject({
-        roll: { who: actor, mode: template === 'skeleton' ? 'advantage' : 'normal' },
-      });
-      expect(state.combat?.turn.reactionUsed[actor]).not.toBe(true);
-      expect(hero.statuses.some((i) => i.statusId === 'nimbusWard')).toBe(false);
-    },
-  );
+  it.each([
+    ['skeleton', 'sacredFlame'],
+    ['fiendishSpirit', 'sacredFlame'],
+    ['bandit', 'sacredFlame'],
+    ['skeleton', 'spiritBreath'],
+    ['fiendishSpirit', 'spiritBreath'],
+    ['bandit', 'spiritBreath'],
+  ])('checks Nimbus against a %s forcing a save with %s without spending a reaction', (template, action) => {
+    const { hero, foe, state, begin, act } = arena('paladin', 20, 'oathOfDevotion');
+    foe.templateId = template;
+    foe.classes = [{ classId: 'cleric', level: 5 }];
+    foe.actions.push(action);
+    begin();
+    const failureChance = () => queries.saveFailureChance(state, actor, content, 'dex', 20, 0, action, enemy);
+    const normal = failureChance();
+    act('holyNimbus');
+    expect(failureChance()).toBeCloseTo(template === 'bandit' ? normal : normal ** 2);
+    need(state.combat).turn = newTurnState(state, enemy, content);
+    const out: GameEvent[] = [];
+    const targets = action === 'spiritBreath' ? { point: hero.pos } : self;
+    resolveAction(state, { t: 'useAction', actor: enemy, action, targets }, content, undefined, out);
+    expect(out.find((e) => e.t === 'roll' && e.roll.kind === 'save')).toMatchObject({
+      roll: { who: actor, mode: template === 'bandit' ? 'normal' : 'advantage' },
+    });
+    expect(state.combat?.turn.reactionUsed[actor]).not.toBe(true);
+    expect(d20Test(state, { kind: 'save', who: actor, ability: 'wis' }, content).mode).toBe('normal');
+  });
   it.each([
     [20, 5],
     [8, 1],

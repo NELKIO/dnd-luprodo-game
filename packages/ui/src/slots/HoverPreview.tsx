@@ -652,6 +652,7 @@ function TargetingChip(props: {
       name: slot?.name ?? { key: s.content.actions[mode.choice.action]?.name ?? mode.choice.action },
       picked: mode.points?.length ?? mode.picked.length,
       points: mode.points,
+      minPoints: mode.minPoints ?? slot?.minPoints,
       healing: snap.healing,
       needed: mode.needed,
       fillLast: mode.fillLast,
@@ -675,7 +676,12 @@ function TargetingChip(props: {
       {props.showAngles && info && <ShotAngles info={info} />}
       {chip.points ? (
         <div className="lp-targeting__picks" data-impact-count={chip.picked}>
-          <span aria-live="polite">{t('ui.hud.points', { needed: chip.needed, picked: chip.picked })}</span>
+          <span aria-live="polite">
+            {t(chip.minPoints === chip.needed ? 'ui.hud.requiredPoints' : 'ui.hud.points', {
+              needed: chip.needed,
+              picked: chip.picked,
+            })}
+          </span>
           {chip.points.map((point, i) => (
             <button
               type="button"
@@ -783,10 +789,11 @@ function TargetingChip(props: {
           {props.invalidReason}
         </span>
       ) : null}
-      {chip.canConfirm && (!props.invalidReason || chip.points) ? (
+      {chip.points || (chip.canConfirm && !props.invalidReason) ? (
         <button
           type="button"
           className="lp-btn lp-btn--primary lp-targeting__confirm"
+          disabled={!chip.canConfirm || (!!chip.points && chip.picked < (chip.minPoints ?? 1))}
           onClick={(e) => {
             e.currentTarget.blur();
             session.input.confirmTargeting?.();

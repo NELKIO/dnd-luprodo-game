@@ -10,12 +10,12 @@
  * - Gloom Stalker (`stalkersFlurry`): Dreadful Strike растёт до 2d8 psychic + варианты Sudden Strike и Mass Fear.
  */
 import { touchesHazard } from '../combat/hazards';
-import { obscured, relationOf } from '../conditions/predicates';
+import { isMagicalDarknessHazard, obscured, relationOf } from '../conditions/predicates';
 import { type EffectContext, valueContext } from '../effects/context';
 import { rollDamage } from '../effects/handlers/damage';
 import { toMeters } from '../math/abilities';
-import { hasDirectTag, isBanished, isEnclosedSphere } from '../modifiers/collect';
-import { equippedItem } from '../queries/creature';
+import { collectModifiers, isBanished, isEnclosedSphere } from '../modifiers/collect';
+import { equippedItem, templateOf } from '../queries/creature';
 import { creatureDistance } from '../spatial/footprint';
 import { hasLineOfSight } from '../spatial/los';
 import { mapView } from '../spatial/mapView';
@@ -30,8 +30,6 @@ import { addUsage, featuresOf, usageOf } from './economy';
 import { runEffects } from './run';
 import type { Session, WindowContext } from './session';
 import { EPS } from './targets';
-
-const SHADOW_HAZARDS = new Set(['darkness', 'shadowDarkness', 'voidHunger', 'hungerOfHadar']);
 
 const MERCY_CLEANSE_STATUSES = [
   'blinded',
@@ -134,11 +132,16 @@ export function pathAction(def: ActionDef, actor: Creature, _slotLevel?: number)
 }
 
 export function pointInShadow(state: GameState, c: Creature, pt: Vec3, content: ContentBundle): boolean {
-  if (hasDirectTag(state, c, content, 'dimLight') || hasDirectTag(state, c, content, 'darkness')) return true;
-  return state.hazards.some(
-    (h) =>
-      (content.hazards[h.hazard]?.magicalDarkness === true || SHADOW_HAZARDS.has(h.hazard)) &&
-      touchesHazard({ size: c.size }, pt, h, content),
+  // Shadow Step queries its destination too: project hazards and light auras at the queried point.
+  const view = pt === c.pos ? state : { ...state, entities: { ...state.entities, [c.id]: { ...c, pos: pt } } };
+  const tags = new Set(templateOf(c, content)?.tags);
+  for (const { mod } of collectModifiers(view, c.id, content, { unconditionalOnly: true }))
+    if (mod.m === 'tag') for (const tag of mod.tags) tags.add(tag);
+  if (tags.has('brightLight') || tags.has('sunlight')) return false;
+  return (
+    tags.has('dimLight') ||
+    tags.has('darkness') ||
+    state.hazards.some((h) => isMagicalDarknessHazard(h.hazard, content) && touchesHazard(c, pt, h, content, view))
   );
 }
 

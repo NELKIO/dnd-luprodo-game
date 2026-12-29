@@ -102,6 +102,31 @@ export function magicItemError(ids: unknown) {
 }
 
 export const relicKey = (id: string) => `relic:${id}`;
+/** The execution layout is not part of an item's persistent identity. */
+export function relicId(defId: string) {
+  return defId.replace(/^relic:pearlOfPower:(?:\d+(?:-\d+){0,2})?$/, 'relic:pearlOfPower');
+}
+
+const relicText: Record<string, [string, string, string, string]> = {
+  pearlOfPower: [
+    'Pearl of Power',
+    'Жемчужина силы',
+    'Recover one expended spell slot of level 3 or lower.',
+    'Восстановите одну потраченную ячейку не выше III круга.',
+  ],
+  wandOfMagicMissiles: [
+    'Wand of Magic Missiles',
+    'Жезл волшебных стрел',
+    'Spend a charge to cast Magic Missile. Charges return after a Long Rest.',
+    'Потратьте заряд, чтобы сотворить «Волшебную стрелу». Заряды восстанавливаются после долгого отдыха.',
+  ],
+  ringOfSpellStoring: [
+    'Ring of Spell Storing',
+    'Кольцо хранения заклинаний',
+    'Cast a stored Magic Missile. Spent charges do not recharge.',
+    'Сотворите сохранённую «Волшебную стрелу». Потраченные заряды не восстанавливаются.',
+  ],
+};
 export const healingFormula = (n: number) => `${n}d4+${n === 10 ? 20 : n}`;
 const noArmor: Condition = { p: 'armor', who: 'self', is: 'none' };
 const shield: Condition = { p: 'wielding', who: 'self', shield: true };
@@ -201,6 +226,16 @@ function grantUse(item: MagicItem, content: ContentBundle, template: CreatureTem
       resolution: missile.resolution,
       outcomes: missile.outcomes,
     };
+  }
+  const text = relicText[item.id];
+  if (text) {
+    const name = `${relicKey(item.id)}.name`;
+    const description = `${relicKey(item.id)}.description`;
+    content.loc.en[name] = text[0];
+    content.loc.ru[name] = text[1];
+    content.loc.en[description] = text[2];
+    content.loc.ru[description] = text[3];
+    action = { ...action, name, description };
   }
   content.actions[id] ??= action;
   content.items[id] ??= {

@@ -9,6 +9,7 @@ import { attachUiSounds, attachUnlock, createAppAudio, type GameAudio } from './
 import { ASSETS_BASE, initAssetCssVars } from './baseUrl';
 import { createMapPlaytest, findCustomArena } from './battle/customArenas';
 import type { OnlineMatch } from './battle/onlineRoom';
+import { DirtyRoute, type LeaveGuard } from './dirtyRoute';
 import { ErrorBoundary } from './ErrorBoundary';
 import type { RoutePatch } from './GameHost';
 import { Hub } from './Hub';
@@ -86,7 +87,9 @@ function AcademyScreen({
   audio,
   onBack,
   onLang,
+  onPlaytestHub,
 }: {
+  onPlaytestHub(): void;
   page: 'tower' | 'map-editor' | 'dm';
   lang: Lang;
   audio: GameAudio;
@@ -152,7 +155,7 @@ function AcademyScreen({
             towerGame={battle.towerGame}
             returnTo={page}
             onExit={leave}
-            onHub={onBack}
+            onHub={onPlaytestHub}
             onRoute={(patch) => {
               setBattle((prev) => prev && { ...prev, route: { ...prev.route, ...patch } });
               if (patch.lang && page !== 'dm') onLang(patch.lang);
@@ -205,6 +208,15 @@ function currentRoute(): { route: Route; battle?: LocalBattle } {
 }
 
 function App() {
+  const guard = useRef<LeaveGuard | null>(null);
+  return (
+    <DirtyRoute.Provider value={guard}>
+      <Routes guard={guard} />
+    </DirtyRoute.Provider>
+  );
+}
+
+function Routes({ guard }: { guard: React.RefObject<LeaveGuard | null> }) {
   const [{ route, battle }, setPage] = useState(currentRoute);
   const [hubPreset, setHubPreset] = useState<AtmospherePreset>(() => systemHubPreset());
   const hubPresetManual = useRef(false);
@@ -245,21 +257,59 @@ function App() {
   const [navigation, setNavigation] = useState(0);
   const current = useRef(route);
   current.current = route;
+  const historyIndex = useRef<number>(window.history.state?.luprodoIndex ?? 0);
 
   useEffect(() => {
-    const onPop = () => {
+    const history = window.history;
+    history.replaceState({ ...history.state, luprodoIndex: historyIndex.current }, '');
+    let restoring = false;
+    const onPop = (event: PopStateEvent) => {
+      const index = event.state?.luprodoIndex;
+      if (restoring && index === historyIndex.current) {
+        restoring = false;
+        return;
+      }
+      restoring = false;
+      const next = currentRoute();
+      const previous = current.current;
+      // A language/hash change keeps the editor mounted. The lobby, including its
+      // embedded creator, is keyed by navigation and is remounted on traversal.
+      const leaving = previous.page !== next.route.page || previous.page === 'battle';
+      if (leaving && guard.current && !guard.current()) {
+        // Traverse back to the existing entry: pushing instead would destroy Forward history.
+        if (Number.isSafeInteger(index) && index !== historyIndex.current) {
+          restoring = true;
+          history.go(historyIndex.current - index);
+        } else {
+          // Older or external entries have no SPA position.
+          history.pushState(
+            { luprodoIndex: historyIndex.current },
+            '',
+            `${window.location.pathname}${routeSearch(previous)}`,
+          );
+        }
+        return;
+      }
+      if (Number.isSafeInteger(index)) historyIndex.current = index;
+      current.current = next.route;
       setNavigation((n) => n + 1);
       setInitialSave(undefined);
-      setPage(currentRoute());
+      setPage(next);
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
-  }, []);
+  }, [guard]);
 
   const go = useCallback((next: Route, replace = false, launch?: LocalBattle) => {
     const search = routeSearch(next);
-    if (search !== window.location.search)
-      window.history[replace ? 'replaceState' : 'pushState'](null, '', `${window.location.pathname}${search}`);
+    if (search !== window.location.search) {
+      if (!replace) historyIndex.current++;
+      window.history[replace ? 'replaceState' : 'pushState'](
+        { luprodoIndex: historyIndex.current },
+        '',
+        `${window.location.pathname}${search}`,
+      );
+    }
     current.current = next;
     setPage((prev) => ({
       route: next,
@@ -482,6 +532,9 @@ function App() {
           audio={audio}
           onBack={toHub}
           onLang={(lang) => go({ ...route, lang }, true)}
+          onPlaytestHub={() => {
+            if (!guard.current || guard.current()) toHub();
+          }}
         />
       </Suspense>
     );

@@ -42,6 +42,7 @@ import { ArtIcon, ArtProvider, Glyph, type GlyphName, roman, type Translate, use
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { assetUrl } from '../baseUrl';
 import { ABILITY_KEYS, appContent, appT, portraitUrl, signed } from '../content';
+import { readRecovery, useDirtyRoute } from '../dirtyRoute';
 import type { Lang } from '../url';
 import { ApexChoices } from './ApexChoices';
 import { BuildShare, importError, importedBuild } from './BuildShare';
@@ -261,15 +262,49 @@ function isRosterCorrupt(store: StorageLike | undefined): boolean {
   }
 }
 
+function recoverHero() {
+  const content = appContent();
+  return readRecovery('creator', (raw) => {
+    const { hero, sheet, portraitLocked } = raw as { hero: CharacterDraft; sheet: unknown; portraitLocked: boolean };
+    // Incomplete choices are precisely what we want to recover. Reject malformed
+    // fields rather than requiring the draft to be ready for the roster.
+    if (typeof hero?.name !== 'string' || hero.name.length > 40 || typeof portraitLocked !== 'boolean') return;
+    const { errors } = validateCharacterDraft(hero, content);
+    if (
+      errors.some(
+        (e) =>
+          ![
+            'required',
+            'invalidName',
+            'invalidSelection',
+            'invalidDistribution',
+            'outOfRange',
+            'conflict',
+            'attunementLimit',
+          ].includes(e.code) || e.field === 'level',
+      )
+    )
+      return;
+    for (const list of [hero.skills, hero.cantrips, hero.spells, hero.weaponMasteries, hero.consumables]) {
+      if (!Array.isArray(list) || !list.every((id) => typeof id === 'string')) return;
+    }
+    const preview = sheet
+      ? sessionFor(sheetLimits(content, hero, computeCharacterPreview(hero, content)), sheet)
+      : null;
+    return { hero, portraitLocked, preview };
+  });
+}
+
 export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCreatorProps) {
   const content = appContent();
   const t = appT(lang);
   const [roster, setRoster] = useState<CharacterDraft[]>(() => listCustomCharacters(undefined, content));
   const openDraft = (d: CharacterDraft) => reconcileTraining(content, d);
-  const [draft, setDraft] = useState<CharacterDraft>(() =>
-    roster[0] ? openDraft(roster[0]) : newDraft(content, t('ui.creator.defaultName')),
+  const [recovered] = useState(recoverHero);
+  const [draft, setDraft] = useState<CharacterDraft>(
+    () => recovered?.hero ?? (roster[0] ? openDraft(roster[0]) : newDraft(content, t('ui.creator.defaultName'))),
   );
-  const [portraitLocked, setPortraitLocked] = useState(() => Boolean(roster[0]));
+  const [portraitLocked, setPortraitLocked] = useState(() => recovered?.portraitLocked ?? Boolean(roster[0]));
   const [tab, setTab] = useState<CreatorTab>('origin');
   const [compact, setCompact] = useState(false);
   const advisorRef = useRef<HTMLDetailsElement>(null);
@@ -290,9 +325,13 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
   const [toast, setToast] = useState<Toast | null>(null);
   const [armedDeleteId, setArmedDeleteId] = useState<string | null>(null);
   const [copyBox, setCopyBox] = useState('');
-  const [baseline, setBaseline] = useState(draft);
-  const [presetKey, setPresetKey] = useState<string | null>(roster[0] ? null : 'ui.creator.defaultName');
-  const [previewSheet, setPreviewSheet] = useState<SheetSession | null>(null);
+  const [baseline, setBaseline] = useState<CharacterDraft | null>(() => {
+    if (!recovered) return draft;
+    const saved = roster.find((d) => d.id === draft.id);
+    return saved ? openDraft(saved) : null;
+  });
+  const [presetKey, setPresetKey] = useState<string | null>(recovered || roster[0] ? null : 'ui.creator.defaultName');
+  const [previewSheet, setPreviewSheet] = useState<SheetSession | null>(recovered?.preview ?? null);
   const replaceDraft = useCallback(
     (hero: CharacterDraft, key: string | null = null, sheet: SheetSession | null = null) => {
       setArmedDeleteId(null);
@@ -309,10 +348,16 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
     if (!presetKey) return;
     const name = t(presetKey);
     setDraft((d) => ({ ...d, name }));
-    setBaseline((d) => ({ ...d, name }));
+    setBaseline((d) => d && { ...d, name });
   }, [presetKey, t]);
   const fileRef = useRef<HTMLInputElement>(null);
   const toolsRef = useRef<HTMLDetailsElement>(null);
+  const bannerRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!importId) return;
+    if (toolsRef.current) toolsRef.current.open = false;
+    bannerRef.current?.focus({ preventScroll: true });
+  }, [importId]);
   const presetsRef = useRef<HTMLDetailsElement>(null);
   const toastId = useRef(0);
 
@@ -389,21 +434,15 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
     JSON.stringify(baseline) !== JSON.stringify(draft) ||
     (!!savedCopy && JSON.stringify(openDraft(savedCopy)) !== JSON.stringify(baseline));
   const dirty = !savedCopy || edited;
-  const confirmDiscardIfDirty = useCallback(
-    () =>
-      !edited ||
-      window.confirm(lang === 'ru' ? 'Отменить несохранённые изменения героя?' : 'Discard unsaved character changes?'),
-    [edited, lang],
+  const recovery = useMemo(
+    () => (edited ? { hero: draft, sheet: previewSheet, portraitLocked } : undefined),
+    [edited, draft, previewSheet, portraitLocked],
   );
-  useEffect(() => {
-    if (!edited) return;
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = true;
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [edited]);
+  const confirmDiscardIfDirty = useDirtyRoute(
+    'creator',
+    recovery,
+    lang === 'ru' ? 'Отменить несохранённые изменения героя?' : 'Discard unsaved character changes?',
+  );
   const errorTabs = useMemo(() => new Set(validation.errors.map((e) => tabOfField(e.field))), [validation]);
 
   const update = useCallback((fn: (d: CharacterDraft) => CharacterDraft) => setDraft((d) => fn(d)), []);
@@ -597,6 +636,7 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
   const openBuild = useCallback(
     (hero: CharacterDraft) => {
       if (!confirmDiscardIfDirty()) return;
+      setImportId((n) => n + 1);
       setPortraitLocked(true);
       replaceDraft(hero, null, sessionFor(sheetLimits(content, hero, computeCharacterPreview(hero, content))));
       notifyShare(`${creatorLabel(t, 'imported')}: ${hero.name}`);
@@ -866,7 +906,7 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
             onApply={applyLevel}
           />
         )}
-        <header className="cc-head">
+        <section className="cc-head" ref={bannerRef} tabIndex={-1} aria-label={`${draft.name} · ${subtitle}`}>
           <div className="cc-head__nav">
             <button
               type="button"
@@ -1018,7 +1058,7 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
             </details>
             {!compact && languages}
           </div>
-        </header>
+        </section>
         <div role="status" aria-atomic="true" className="cc-notifications">
           {toast && (
             <div key={toast.id} className={`cc-toast cc-toast--${toast.tone}`} data-creator-toast={toast.tone}>
@@ -1190,7 +1230,14 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
                     </>
                   )}
                   {tab === 'skills' && (
-                    <SkillsTab key={guideKey} t={t} draft={draft} update={update} preview={preview} />
+                    <SkillsTab
+                      key={guideKey}
+                      t={t}
+                      draft={draft}
+                      update={update}
+                      preview={preview}
+                      errors={validation.errors}
+                    />
                   )}
                   {tab === 'equipment' ? <EquipmentTab t={t} draft={draft} update={update} /> : null}
                   {tab === 'appearance' ? (
@@ -2514,7 +2561,7 @@ function Masteries({ t, draft, update, opts }: TabProps & { opts: LevelOptions }
   ) : null;
 }
 
-function SkillsTab({ t, draft, preview, update }: TabProps & { preview: Preview }) {
+function SkillsTab({ t, draft, preview, update, errors }: TabProps & { preview: Preview; errors: ValidationError[] }) {
   const content = appContent();
   const [circleFilter, setCircleFilter] = useState(0);
   const [discoveryCircleFilter, setDiscoveryCircleFilter] = useState(0);
@@ -2570,6 +2617,33 @@ function SkillsTab({ t, draft, preview, update }: TabProps & { preview: Preview 
     ),
   ].sort((a, b) => t(`rules.school.${a}`).localeCompare(t(`rules.school.${b}`), t.lang));
   const matchingFeats = !focus && !circleFilter && !school && opts.feats.some(matchesFeat);
+  const boonVisible = matchingFeats && opts.epicBoons.some(matchesFeat);
+  const featsVisible = matchingFeats && opts.feats.some((id) => !opts.epicBoons.includes(id) && matchesFeat(id));
+  const hiddenChoice =
+    filtered &&
+    (opts.featSlots.some(({ level, featId }) => !featId && !(level === 19 ? boonVisible : featsVisible)) ||
+      errors.some(({ field }) => {
+        if (field.startsWith('extraFeats.19.') || field === 'boonExpertise' || field === 'energyResistances')
+          return !boonVisible;
+        if (field.startsWith('extraFeats.') || field === 'featId' || field === 'featAbility') return !featsVisible;
+        if (field === 'spellMastery')
+          return ([1, 2] as const).some((n) => {
+            const options = opts.masteryOptions?.[n];
+            return options && !options.includes(draft.spellMastery?.[n] ?? '') && !options.some(matches);
+          });
+        if (field === 'mysticArcanum')
+          return opts.arcanumChoices.some(
+            ({ circle, options }) => !options.includes(draft.mysticArcanum?.[circle] ?? '') && !options.some(matches),
+          );
+        return ['signatureSpells', 'savantSpells', 'skills', 'studentSkill', 'expertiseSkills'].includes(field);
+      }));
+  const resetFilters = () => {
+    setSearch('');
+    setSchool('');
+    setFocus(false);
+    setCircleFilter(0);
+    setDiscoveryCircleFilter(0);
+  };
   const noMatches =
     filtered &&
     !matchingFeats &&
@@ -2605,17 +2679,7 @@ function SkillsTab({ t, draft, preview, update }: TabProps & { preview: Preview 
             </button>
           )}
           {filtered && (
-            <button
-              className="cc-chip"
-              type="button"
-              aria-label={t('ui.creator.all')}
-              onClick={() => {
-                setSearch('');
-                setSchool('');
-                setFocus(false);
-                setCircleFilter(0);
-              }}
-            >
+            <button className="cc-chip" type="button" aria-label={t('ui.creator.all')} onClick={resetFilters}>
               ×
             </button>
           )}
@@ -2655,6 +2719,11 @@ function SkillsTab({ t, draft, preview, update }: TabProps & { preview: Preview 
               </button>
             ))}
           </fieldset>
+        )}
+        {hiddenChoice && (
+          <button type="button" className="cc-chip cc-reset-choice" data-creator-hidden-choice onClick={resetFilters}>
+            {t('ui.creator.hiddenChoice')}
+          </button>
         )}
       </div>
       {noMatches && (
@@ -3060,7 +3129,7 @@ function SkillsTab({ t, draft, preview, update }: TabProps & { preview: Preview 
         </Section>
       ) : null}
       {!opts.spellcastingAbility ? <p className="cc-note">{t('ui.creator.noMagic')}</p> : null}
-      {(!filtered || (matchingFeats && opts.feats.some((id) => !opts.epicBoons.includes(id) && matchesFeat(id)))) &&
+      {(!filtered || featsVisible) &&
         (opts.featLevels.length && opts.feats.length ? (
           <FeatChoices t={t} draft={draft} update={update} opts={opts} matches={matchesFeat} />
         ) : (

@@ -294,8 +294,9 @@ function planTargets(
   const actor = s.entities[id];
   if (!actor) throw Error('game.noActor');
   const center = def.id === 'holyBurst' ? holyWeaponBearer(s, id) : actor;
-  const reasons = validateAction(s, id, def.id, spec, opts, ctx.content, ctx.map).reasons;
   const t = def.targeting;
+  const mode = t.type === 'area' && t.maxPoints ? 'preview' : 'normal';
+  const reasons = validateAction(s, id, def.id, spec, opts, ctx.content, ctx.map, mode).reasons;
   if (center && t.type === 'area' && t.maxPoints) {
     const areas = areaPoints(spec).flatMap((point) => {
       const area = areaTargets(s, center, t, { point }, ctx, false, spellCircle(def));

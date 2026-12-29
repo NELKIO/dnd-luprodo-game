@@ -8,7 +8,7 @@ export type TowerDifficulty = (typeof TOWER_DIFFICULTIES)[number];
 export const ASCENT_LEVELS = [3, 5, 7, 9, 11, 13, 16, 17, 18, 19, MAX_CHARACTER_LEVEL] as const;
 export const ascentLevel = (floor: number) => ASCENT_LEVELS[floor - 1] ?? MAX_CHARACTER_LEVEL;
 export const POTION = 'potionOfHealing';
-export interface TowerHero {
+export interface TowerHero extends Pick<Creature, 'wishStress' | 'wishLost' | 'divineInterventionCooldown'> {
   slotId: string;
   draft: CharacterDraft;
   hp: number;
@@ -44,6 +44,7 @@ export interface TowerOptions {
 export function towerContent(content: ContentBundle): ContentBundle {
   return {
     ...content,
+    loc: { en: { ...content.loc.en }, ru: { ...content.loc.ru } },
     features: { ...content.features },
     items: { ...content.items },
     actions: { ...content.actions },

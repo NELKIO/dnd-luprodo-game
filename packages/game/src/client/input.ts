@@ -217,7 +217,7 @@ export function createInputController(deps: InputDeps): InputImpl {
     }
     if (mode.points)
       return (
-        mode.points.length > 0 &&
+        mode.points.length >= (mode.minPoints ?? 1) &&
         !deps.ctx.adapter.planTargets(s, c.id, def, selectedTargets(mode), deps.ctx, mode.choice).reasons.length
       );
     if (
@@ -868,7 +868,7 @@ export function createInputController(deps: InputDeps): InputImpl {
         actor,
         choice,
         targeting: t.type,
-        ...(maxPoints ? { points: [] } : {}),
+        ...(t.type === 'area' && maxPoints ? { points: [], minPoints: t.minPoints ?? 1 } : {}),
         picked,
         ...(picked.length && mode.kind === 'targeting' && mode.castFrom ? { castFrom: mode.castFrom } : {}),
         needed,

@@ -104,6 +104,7 @@ import {
   isRangedAction,
   type TacticalProfile,
 } from './tactics';
+import { blockingPanels, RELEASE_WALL, stalledBehindWall } from './walls';
 
 const VALUABLE_CONCENTRATION = new Set([
   'bladeOfDisaster',
@@ -933,7 +934,7 @@ function evaluateOffenseFrom(
               })
             : hTargets;
         if (freshTargets.length === 0) continue;
-        if (!validateAction(simS, actor.id, def.id, spec, u.opts, content, map).ok) continue;
+        if (!validateAction(simS, actor.id, def.id, spec, u.opts, content, map, 'preview').ok) continue;
 
         seenAreas.add(key);
         const zoneControlBonus =
@@ -1100,7 +1101,32 @@ function evaluateOffenseFrom(
       if (meteors.length) {
         const plan = meteorPlan(meteors, t.maxPoints ?? 1);
         const targets = { points: plan.points };
-        if (plan.count && validateAction(simS, actor.id, def.id, targets, u.opts, content, map).ok) {
+        // Complete overlapping salvos without counting a victim twice. Only
+        // reuse a footprint already scored as safe, including nearby props.
+        const minimum = t.minPoints ?? 1;
+        for (const center of [...plan.points]) {
+          if (plan.points.length >= minimum) break;
+          const original = areaTargets(simS, simActor, t, { point: center }, ctx, false, level);
+          if (!original) continue;
+          for (const point of ring(center, 0.15)) {
+            if (plan.points.length >= minimum) break;
+            if (plan.points.some((p) => samePos(p, point))) continue;
+            const area = areaTargets(simS, simActor, t, { point }, ctx, false, level);
+            if (
+              !area ||
+              area.targets.some((id) => !original.targets.includes(id)) ||
+              area.props.some((p) => !original.props.some((o) => o.id === p.id))
+            )
+              continue;
+            if (validateAction(simS, actor.id, def.id, { point }, u.opts, content, map, 'preview').ok)
+              plan.points.push(point);
+          }
+        }
+        if (
+          plan.count &&
+          plan.points.length >= minimum &&
+          validateAction(simS, actor.id, def.id, targets, u.opts, content, map, 'submit').ok
+        ) {
           bestAoe = {
             cmd: makeActionCmd(actor.id, u, targets),
             score: plan.score + (plan.count - 1) * 20 - slotPenalty,
@@ -2073,6 +2099,43 @@ function evaluateOffenseFrom(
       if (def.id === 'mordenkainenSword') extraScore += 22;
       if ((def.id === 'vampireBite' || def.id === 'vampireCombo') && simActor.hp.current < simActor.hp.max * 0.85) {
         extraScore += Math.min(14, (simActor.hp.max - simActor.hp.current) * 0.25);
+      }
+      if (def.id === 'minotaurGore' && preview && !targetStatuses.has('prone')) {
+        const save = def.outcomes.onHit?.find((e) => e.e === 'save');
+        const push = save?.onFail?.find((e) => e.e === 'move' && e.kind === 'push');
+        const prone = content.statuses.prone;
+        if (save && push?.e === 'move' && prone && !isImmune(simS, target.id, prone, content)) {
+          const fail = queries.saveFailureChance(
+            simS,
+            target.id,
+            content,
+            save.ability,
+            dcOf(simS, actor.id, save.dc, content),
+            0,
+            def.id,
+            actor.id,
+          );
+          const distance = toMeters(push.d);
+          const scale = distance / Math.max(EPS, flatDistance(pos, target.pos));
+          const landing = {
+            x: target.pos.x + (target.pos.x - pos.x) * scale,
+            z: target.pos.z + (target.pos.z - pos.z) * scale,
+            y: target.pos.y,
+          };
+          const drop = target.pos.y - groundHeightAt(map, landing.x, landing.z);
+          const danger = terrainRisk(simS, target, [simActor, ...allies], ctx).path([target.pos, landing]);
+          const followUp = allies.some(
+            (a) =>
+              a.id !== actor.id &&
+              a.life.state === 'alive' &&
+              creatureDistance(a, { ...target, pos: landing }) <= 1.5 &&
+              ['melee', 'beast'].includes(inferProfile(simS, a, content)),
+          );
+          extraScore +=
+            preview.chance *
+            fail *
+            (13 + distance * 2 + (danger || drop >= 3 ? 24 : 0) + (target.concentration ? 8 : 0) + (followUp ? 12 : 0));
+        }
       }
       if (control && preview) extraScore += 4 * preview.chance;
 
@@ -3498,6 +3561,7 @@ export function scoreCandidates(
     }
   }
 
+  let detourCost = Infinity;
   // 6. Сближение и Dash, если враги вне досягаемости в этом ходу (не тратить ход впустую!).
   if (
     !isHarmlessForm &&
@@ -3549,6 +3613,7 @@ export function scoreCandidates(
     }
 
     if (bestPathToEnemy) {
+      if (!risk.path(bestPathToEnemy.points)) detourCost = bestPathToEnemy.cost;
       if (dashAction && speed > 0 && !statuses.has('dashing') && bestPathToEnemy.cost > movementLeft + EPS) {
         if (state.combat?.field?.warnings.length)
           dashDest = partialDestination(state, actor, bestPathToEnemy.points, movementLeft + speed, ctx) ?? actor.pos;
@@ -3573,6 +3638,94 @@ export function scoreCandidates(
             tag: `advance:${bestPathToEnemy.targetId}`,
           });
         }
+      }
+    }
+  }
+
+  if (
+    hasActionLeft &&
+    bestStaticOffense <= 0 &&
+    bestMoveOffense <= 0 &&
+    !isHarmlessForm &&
+    !isResilientSphere &&
+    state.hazards.length
+  ) {
+    if (
+      detourCost > movementLeft &&
+      actions.some((u) => u.def.id === RELEASE_WALL) &&
+      stalledBehindWall(state, actor, hostiles, content)
+    ) {
+      candidates.push({
+        cmd: { t: 'useAction', actor: actorId, action: RELEASE_WALL, targets: {} },
+        score: 80,
+        tag: 'releaseWall',
+      });
+    }
+    // Compare the cost of the available detour with time to open a hole.
+    // Don't shoot arbitrary scenery or use saves that only resolve on creatures.
+    for (const { panel, hp, ac, remaining, enemies } of blockingPanels(state, actor, hostiles, content)) {
+      const spec = { props: [panel.id] };
+      const distance = flatDistance(actor.pos, panel.pos);
+      let approach: UsableAction | undefined;
+      for (const u of offensiveActions) {
+        const { def } = u;
+        if (
+          def.targeting.type !== 'creature' ||
+          !(
+            def.resolution.kind === 'attack' ||
+            (def.resolution.kind === 'auto' && def.outcomes.always?.some((e) => e.e === 'damage'))
+          )
+        )
+          continue;
+        const damage = damageOf(state, content, actorId, def, undefined, u.slotLevel, u.itemId);
+        if (!damage || ['poison', 'psychic'].includes(damage.type)) continue;
+        const check = validateAction(state, actorId, def.id, spec, u.opts, content, view);
+        if (!check.ok) {
+          if (check.reasons.some((r) => r.code === 'tooFar')) approach ??= u;
+          continue;
+        }
+        const req = attackOf(state, actor, def, content, '', u.itemId);
+        const chance = req
+          ? queries.attackOdds(
+              state,
+              actorId,
+              panel.id,
+              content,
+              { kind: req.kind, ability: req.ability, itemId: req.weapon.itemId },
+              { ac, action: def.id },
+            ).chance
+          : 1;
+        const attacks = isAttackActionPart(def) ? turn.attacksLeft || attacksPerAction(state, actorId, content) : 1;
+        const amount = damage.avg * (panel.kind === 'icePanel' && damage.type === 'fire' ? 2 : 1);
+        const rounds = Math.ceil(hp / Math.max(1, amount * attacks * chance));
+        if (remaining <= rounds) continue;
+        const direct = Math.min(...enemies.map((e) => flatDistance(actor.pos, e.pos)));
+        const saved = (detourCost - direct) / Math.max(1, speed) - rounds;
+        if (saved < 0) continue;
+        const score =
+          22 + Math.min(3, saved) * 6 + Math.min(hp, amount) * chance * 0.6 - (u.slotLevel ?? 0) * 3 - distance * 0.1;
+        if (score > 0) candidates.push({ cmd: makeActionCmd(actorId, u, spec), score, tag: `breach:${panel.id}` });
+      }
+      if (
+        approach &&
+        !Number.isFinite(detourCost) &&
+        movementLeft >= 1 &&
+        remaining > 1 &&
+        !candidates.some((c) => c.tag.startsWith('breach:'))
+      ) {
+        const attack = approach;
+        const walk = approachPoint(
+          state,
+          actor,
+          panel.pos,
+          1.5,
+          ctx,
+          (p) =>
+            validateAction(atPosition(state, actor, p), actorId, attack.def.id, spec, attack.opts, content, view).ok,
+        );
+        const dest = walk && partialDestination(state, actor, walk.points, movementLeft, ctx);
+        if (walk && dest && !risk.path(walk.points) && flatDistance(dest, actor.pos) > 0.5)
+          candidates.push({ cmd: { t: 'moveTo', actor: actorId, dest }, score: 16, tag: `approachWall:${panel.id}` });
       }
     }
   }

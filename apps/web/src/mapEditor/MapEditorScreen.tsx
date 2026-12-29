@@ -2,6 +2,7 @@ import type { MapDef } from '@luprodo/rules';
 import { Glyph } from '@luprodo/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { appContent, appT } from '../content';
+import { readRecovery, useDirtyRoute } from '../dirtyRoute';
 import { type EditorText, editorText, type MapEditorKey } from '../i18n/mapEditorLoc';
 import type { Lang } from '../url';
 import {
@@ -34,6 +35,7 @@ import {
   TIMES,
   undo,
   validateCustomMap,
+  validLayout,
   validName,
   validSize,
 } from './editorModel';
@@ -183,10 +185,20 @@ export function MapEditorScreen({ lang, onBack, onPlaytestMap, initialMap, onLan
     document.title = `${editorText(lang)('title')} · ${appT(lang)('ui.hub.title')}`;
   }, [lang, suspended]);
   const content = appContent();
-  const [history, setHistory] = useState(() => historyOf(initialMap ?? createTemplate('duel', t('duel'))));
+  const [recovered] = useState(() =>
+    initialMap
+      ? undefined
+      : readRecovery('map-editor', (raw) => {
+          const draft = raw as EditorMap;
+          // A partially typed (even empty) name is legal in the editor, not in the library.
+          return validLayout(draft) && typeof draft.name === 'string' && draft.name.length <= 64 ? draft : undefined;
+        }),
+  );
+  const [history, setHistory] = useState(() => historyOf(initialMap ?? recovered ?? createTemplate('duel', t('duel'))));
   const map = history.present;
-  const [baseline, setBaseline] = useState<EditorMap | undefined>(map);
+  const [baseline, setBaseline] = useState<EditorMap | undefined>(recovered ? undefined : map);
   const dirty = map !== baseline;
+  const allowDiscard = useDirtyRoute('map-editor', dirty ? map : undefined, t('discard'));
   const [message, setMessage] = useState<MapEditorKey>();
   const [brush, setBrush] = useState<Brush>('pillar');
   const [mode, setMode] = useState<'pan' | 'sight' | 'paint'>('paint');
@@ -215,9 +227,6 @@ export function MapEditorScreen({ lang, onBack, onPlaytestMap, initialMap, onLan
     } catch {
       setMessage('storageError');
     }
-  }
-  function allowDiscard() {
-    return !dirty || window.confirm(t('discard'));
   }
   function load(next: EditorMap, saved = false) {
     if (!allowDiscard()) return;
@@ -271,15 +280,6 @@ export function MapEditorScreen({ lang, onBack, onPlaytestMap, initialMap, onLan
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
   }, [panel, suspended]);
-  useEffect(() => {
-    if (!dirty) return;
-    function leave(e: BeforeUnloadEvent) {
-      e.preventDefault();
-      e.returnValue = true;
-    }
-    window.addEventListener('beforeunload', leave);
-    return () => window.removeEventListener('beforeunload', leave);
-  }, [dirty]);
   const brushTip =
     brush === 'erase'
       ? 'eraseTip'

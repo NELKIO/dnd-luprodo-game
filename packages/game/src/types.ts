@@ -264,6 +264,7 @@ export type InputMode =
       picked: EntityId[];
       /** Multi-center spells wait for confirmation even at the last point. */
       points?: Vec3[];
+      minPoints?: number;
       healing?: Record<EntityId, number>;
       castFrom?: Vec3;
       needed: number;
@@ -517,6 +518,8 @@ export interface HotbarVariantVM {
 export interface HotbarSlotVM {
   core?: boolean;
   maxPoints?: number;
+  minPoints?: number;
+  recharge?: RechargeSpec;
   healingPool?: number;
   slotOptions?: { level: number; cost: number }[];
   tier?: 'urgent' | 'primary' | 'utility';
@@ -611,6 +614,7 @@ export interface ResourcesVM {
 }
 
 export interface InitiativeEntryVM {
+  slotKey: string;
   entityId: EntityId;
   name: UiText;
   portrait?: string;

@@ -289,5 +289,5 @@ export function irresistibleBonus(s: GameState, c: Creature, roll: RollBreakdown
     : 0;
 }
 export function fortitudeBonus(s: GameState, c: Creature, content: ContentBundle) {
-  return hasFeature(c, 'boonOfFortitude') ? Math.max(1, abilityMod(abilityScore(s, c.id, content, 'con'))) : 0;
+  return hasFeature(c, 'boonOfFortitude') ? Math.max(0, abilityMod(abilityScore(s, c.id, content, 'con'))) : 0;
 }

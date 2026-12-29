@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { appContent, appT } from '../content';
 import { CONDITIONS } from '../creator/sheetSession';
+import { typeName } from '../i18n/dmLoc';
 import { Projection } from './DmProjector';
 import { recordRoll, rollFormula, sanitizeDice, sides } from './dice';
 import {
@@ -27,6 +28,19 @@ const catalog = encounterCatalog(appContent());
 const live = { ...newDesk(), curtain: false };
 const project = (desk: DeskState) =>
   renderToStaticMarkup(createElement(Projection, { frame: buildPublicFrame(desk), t: appT('ru') }));
+
+it('localizes every compiled creature type and the full 2024 taxonomy without identifier fallbacks', () => {
+  const types = new Set(
+    'aberration beast celestial construct dragon elemental fey fiend giant humanoid monstrosity ooze plant undead'.split(
+      ' ',
+    ),
+  );
+  for (const creature of Object.values(appContent().creatures)) types.add(creature.creatureType);
+  for (const type of types) {
+    expect(typeName('ru', type), type).toMatch(/^[А-ЯЁ][а-яё]+$/);
+    expect(typeName('en', type), type).toBe(type.charAt(0).toUpperCase() + type.slice(1));
+  }
+});
 
 describe('SRD 5.2.1 encounter budgets', () => {
   it.each([

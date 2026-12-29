@@ -10,7 +10,6 @@ import { parseDice } from '../rng/dice';
 import { isImmune } from '../statuses/apply';
 import { endStatusesOnEvent } from '../statuses/tick';
 import type { ContentBundle, Effect } from '../types/content';
-import type { EntityId } from '../types/core';
 import type { GameEvent, RollBreakdown } from '../types/events';
 import type { Creature, GameState } from '../types/state';
 import { type D20TestParams, d20Test } from './d20';
@@ -114,10 +113,12 @@ function maxAchievableWithIndomitable(roll: RollBreakdown, fighterLevel: number)
   return 20 + maxMods;
 }
 
+type SaveParams = D20TestParams & { kind: 'save' | 'concentration' | 'deathSave' };
+
 function aiWorthSpendingSave(
   draft: GameState,
   actor: Creature,
-  params: D20TestParams & { kind: 'save' | 'concentration' | 'deathSave'; source?: EntityId },
+  params: SaveParams,
   roll: RollBreakdown,
   res: 'legendaryResistance' | 'indomitable' | 'disciplinedSurvivor',
   content: ContentBundle,
@@ -198,7 +199,7 @@ function aiWorthSpendingSave(
 /** Snapshot the initial save before a reaction can mutate it. The caller branches on the final roll. */
 export function rollSave(
   draft: GameState,
-  params: D20TestParams & { kind: 'save' | 'concentration' | 'deathSave'; source?: EntityId },
+  params: SaveParams,
   content: ContentBundle,
   out: GameEvent[],
   hooks?: EffectHooks,

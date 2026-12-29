@@ -16,6 +16,7 @@ import {
   startCombat,
   type Vec3,
 } from '@luprodo/rules';
+import { withWallRelease } from '../ai/walls';
 import { type CharacterAppearance, inferOutfitStyle } from '../creator/appearance';
 import { buildCreatureTemplate } from '../creator/builder';
 import { createSession, type LiveGameSession } from '../session';
@@ -139,7 +140,7 @@ function placeTeams(
 
 /** Deterministic setup shared by offline sessions, clients and the authoritative relay. */
 export function buildBattleScenario(config: BattleConfig, packs: readonly string[] = STAGE0_PACKS, customMap?: MapDef) {
-  const base = loadBundle(packs);
+  const base = withWallRelease(loadBundle(packs));
   if (customMap) {
     if (
       customMap.id !== config.arenaId ||
@@ -167,7 +168,7 @@ export function buildBattleScenario(config: BattleConfig, packs: readonly string
     const { slotId, source } = slot;
     const custom = source.kind === 'custom' ? source.draft : undefined;
     const template =
-      source.kind === 'custom' ? buildCreatureTemplate(source.draft, base) : base.creatures[source.templateId];
+      source.kind === 'custom' ? buildCreatureTemplate(source.draft, content) : base.creatures[source.templateId];
     if (!template) throw new Error('battle.noTemplate');
     const display = slot.displayName ?? custom?.name;
     const rawAppearance = slot.appearance ?? custom?.appearance;

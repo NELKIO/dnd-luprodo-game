@@ -470,7 +470,7 @@ export function resolveActionIn(
   if (!base) throw new Error(`rules.error.unknownAction: ${cmd.action}`);
   const cmdTargets = cmd.targets ?? {};
   if (!mode.free) {
-    const v = validateAction(draft, cmd.actor, cmd.action, cmdTargets, opts, content, map);
+    const v = validateAction(draft, cmd.actor, cmd.action, cmdTargets, opts, content, map, 'submit');
     if (!v.ok) throw new Error(`rules.error.invalidAction: ${v.reasons.map((r) => r.code).join(',')}`);
   }
   const actor = requireCreature(draft, cmd.actor);

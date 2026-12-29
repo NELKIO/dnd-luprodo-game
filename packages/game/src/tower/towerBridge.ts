@@ -13,11 +13,12 @@ import type { BattleSession, BattleSessionOptions } from '../battle/scenarioBuil
 import { matchSide, ownsCommand } from '../control';
 import { inferOutfitStyle } from '../creator/appearance';
 import { buildCreatureTemplate, relicKey, selectedRelics } from '../creator/builder';
+import { relicId } from '../creator/magicItems';
 import { createSession } from '../session';
 import type { GameSession } from '../types';
 import { AWAKEN, installSpireCurios, SUPERIOR, spireItems } from './spireCurios';
 import { spireScenario } from './spireGenerator';
-import { applyTowerRelics, BOON_MODIFIERS, restoreTowerHero } from './towerBoons';
+import { applyTowerRelics, BOON_MODIFIERS, restoreTowerHero, syncTowerConsequences } from './towerBoons';
 import { generateTowerFloor, TOWER_LAWS } from './towerFloors';
 import { POTION, type TowerRunState, towerContent } from './towerRun';
 
@@ -69,7 +70,6 @@ export function createTowerBattleSession(
     maps: { ...base.maps, [def.id]: def },
     creatures: { ...base.creatures },
     scenarios: { ...base.scenarios },
-    loc: { ru: { ...base.loc.ru }, en: { ...base.loc.en } },
   };
   if (!validateBattleConfig(config, content).ok) throw new Error('tower.invalidConfig');
   const appearances: BattleSession['appearances'] = {};
@@ -138,7 +138,9 @@ export function createTowerBattleSession(
     applyTowerRelics(actor, run.boons);
     for (const id of actor.inventory) {
       const item = state.items[id];
-      if (item && Object.hasOwn(hero.charges, item.defId)) item.charges = hero.charges[item.defId];
+      if (!item) continue;
+      const charge = hero.charges[relicId(item.defId)] ?? hero.charges[item.defId];
+      if (charge !== undefined) item.charges = charge;
     }
     if (modifiers.length) actor.features.push('towerRelics');
     if (run.boons.includes('blessing'))
@@ -244,6 +246,7 @@ export function applyTowerPostBattle(run: TowerRunState, battle: TowerBattleResu
     if (!actor || matchSide(actor).faction !== 'party') throw new Error('tower.noHero');
     if (actor.hp.current > 0 && actor.life.state === 'alive' && !actor.fled) survivors++;
     hero.hp = Math.min(hero.maxHp, actor.hp.current);
+    syncTowerConsequences(hero, actor);
     hero.resources = structuredClone(actor.resources);
     hero.usage = Object.fromEntries(
       Object.entries(actor.usage ?? {}).filter(([key]) => /^(shortRest|longRest)\|/.test(key)),
@@ -254,9 +257,9 @@ export function applyTowerPostBattle(run: TowerRunState, battle: TowerBattleResu
     hero.charges = {};
     if (hero.draft.magicItems) {
       hero.draft.magicItems = selectedRelics(hero.draft.magicItems).flatMap((relic) => {
-        const item = inventory.find((entry) => entry.defId === relicKey(relic.id));
+        const item = inventory.find((entry) => relicId(entry.defId) === relicKey(relic.id));
         if (relic.consumable && (!item || item.charges === 0)) return [];
-        if (item?.charges !== undefined) hero.charges[item.defId] = item.charges;
+        if (item?.charges !== undefined) hero.charges[relicKey(relic.id)] = item.charges;
         return [relic.id];
       });
     }

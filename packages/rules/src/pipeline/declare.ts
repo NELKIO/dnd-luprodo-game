@@ -212,6 +212,9 @@ export function effectiveAction(
     const v = base.variants?.find((x) => x.id === opts.variant);
     if (v) def = { ...base, ...v.patch, id: base.id };
   }
+  // Meteor Swarm requires every center, unlike an optional multi-point area.
+  if (def.id === 'meteorSwarm' && def.targeting.type === 'area')
+    def = { ...def, targeting: { ...def.targeting, minPoints: 4 } };
   const spellCircle = def.spell?.level;
   if (spellCircle && spellCircle <= 3 && !spellSlotCost(actor, def) && (opts.slotLevel ?? spellCircle) === spellCircle)
     def = { ...def, costs: (def.costs ?? []).filter((cost) => cost.res !== 'spellSlot') };
@@ -837,6 +840,8 @@ export function legendaryTemplateId(c: Creature, content: ContentBundle): string
 /**
  * Можно ли выполнить действие (режим explain: все причины). Цели: существа (`entities`), разрушаемые объекты
  * карты (`props`) для вредящих действий против существ, точка (`point`) для действий по точке и области.
+ * Multi-point areas: normal accepts an empty discovery query, preview checks partial picks,
+ * and submit always requires the complete set of centers.
  */
 export function validateAction(
   state: GameState,
@@ -846,7 +851,7 @@ export function validateAction(
   opts: ValidateOptions,
   content: ContentBundle,
   map?: CompiledMap,
-  mode: 'normal' | 'legendary' | 'submit' = 'normal',
+  mode: 'normal' | 'legendary' | 'submit' | 'preview' = 'normal',
 ): CondResult {
   const reasons: Reason[] = [];
   if (isTimeStoppedForOther(state, actor)) reasons.push({ code: 'notYourTurn' });
@@ -1122,11 +1127,9 @@ export function validateAction(
   if (area.type === 'area' && area.maxPoints && area.origin === 'point') {
     const points = areaPoints(safeTargets);
     const keys = new Set(points.map((p) => `${p?.x}:${p?.y}:${p?.z}`));
-    if (
-      (!points.length && (mode !== 'normal' || safeTargets.points !== undefined)) ||
-      points.length > area.maxPoints ||
-      keys.size !== points.length
-    )
+    const discovery = mode === 'normal' && Object.keys(safeTargets).length === 0;
+    const minimum = mode === 'preview' ? 1 : (area.minPoints ?? 1);
+    if ((!discovery && points.length < minimum) || points.length > area.maxPoints || keys.size !== points.length)
       reasons.push({ code: 'invalidPoint' });
     else
       for (const point of points) {
@@ -1140,11 +1143,10 @@ export function validateAction(
 
 /** Accept points alone or a primary point followed by additional centers. */
 export function areaPoints(targets: TargetSpec): Vec3[] {
-  const points = targets.points ?? [];
-  const p = targets.point;
+  const { point, points = [] } = targets;
   if (!Array.isArray(points)) return [];
-  if (!p || (points[0]?.x === p.x && points[0]?.y === p.y && points[0]?.z === p.z)) return points;
-  return [p, ...points];
+  // Preserve duplicates so validation cannot mistake a repeated primary center for a legal selection.
+  return point === undefined ? points : [point, ...points];
 }
 
 export function charged(state: GameState, actor: Creature, target?: Creature): boolean {

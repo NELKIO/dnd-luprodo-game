@@ -55,7 +55,7 @@ function advanceFeats(content: ContentBundle, cls: ClassDef, d: CharacterDraft, 
             totals[ability] < (level === 19 ? 30 : 20) &&
             (featId !== 'resilient' || !cls.saves.includes(ability)))) &&
         checkFeatPrerequisite(featId, {
-          spellcasting: Boolean(cls.spellcasting || content.subclasses[d.subclassId ?? '']?.spellcasting),
+          ...o.casting,
           armor: o.armor,
           abilities: totals,
         });

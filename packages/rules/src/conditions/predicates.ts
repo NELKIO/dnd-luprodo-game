@@ -113,7 +113,7 @@ function segmentsIntersect2D(
 
 const MAGICAL_DARKNESS_HAZARDS = new Set(['darkness', 'shadowDarkness', 'voidHunger', 'hungerOfHadar']);
 
-function isMagicalDarknessHazard(hazardId: string, content: ContentBundle): boolean {
+export function isMagicalDarknessHazard(hazardId: string, content: ContentBundle): boolean {
   return content.hazards[hazardId]?.magicalDarkness === true || MAGICAL_DARKNESS_HAZARDS.has(hazardId);
 }
 

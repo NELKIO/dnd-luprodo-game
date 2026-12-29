@@ -7,6 +7,7 @@ import { loadBundle, STAGE0_PACKS } from '@luprodo/content';
 import type { Command, CompiledMap, ContentBundle, GameEvent, GameState, HouseRules, MapDef } from '@luprodo/rules';
 import { compileMap, isGameState, mapView, validEncounterState, withShadowSight } from '@luprodo/rules';
 import { chooseAiCommand, chooseAiReaction } from './ai/brain';
+import { withWallRelease } from './ai/walls';
 import { createInputController } from './client/input';
 import { createLivePositions } from './client/live';
 import { withGameClientLoc } from './client/loc';
@@ -101,7 +102,7 @@ function startSession(opts: CreateSessionOptions, original?: ForkLine): LiveGame
   const localPlayerId = opts.localPlayerId ?? opts.transport?.playerId;
   if (opts.transport?.playerId !== undefined && opts.transport.playerId !== localPlayerId)
     throw new Error('game.playerMismatch');
-  const content = withShadowSight(withGameClientLoc(opts.content ?? cachedBundle(packs)));
+  const content = withWallRelease(withShadowSight(withGameClientLoc(opts.content ?? cachedBundle(packs))));
   const scenarioId = opts.scenarioId ?? opts.saveState?.scenarioId ?? 'stage0-trial';
   const scenario = content.scenarios[scenarioId];
   const mapId = opts.saveState?.mapId ?? scenario?.mapId;

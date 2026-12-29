@@ -5,6 +5,7 @@ import { emit } from '../events/emit';
 import { ABILITIES, abilityMod, SKILL_ABILITY } from '../math/abilities';
 import { evaluateValue } from '../math/values';
 import { collectModifiers } from '../modifiers/collect';
+import { fortitudeBonus } from '../pipeline/apex';
 import { preparePortent } from '../pipeline/decisions';
 import { addUsage, featuresOf, resetUsage, usageOf } from '../pipeline/economy';
 import { cloneState } from '../pipeline/session';
@@ -23,6 +24,7 @@ import {
   BOON_ENERGIES,
   checkFeatPrerequisite,
   FEAT_ABILITY_OPTIONS,
+  featSpellcasting,
   INVOCATION_MIN_LEVEL,
   INVOCATION_PREREQUISITE,
   mysticArcanumOptions,
@@ -108,12 +110,9 @@ function applyFeat({ s, content }: Draft, c: Creature, def: ClassDef, choices: C
       (id === 'magicInitiateWizard' && c.features.includes('magicInitiate'))
     )
       reject('notKnown');
-    const spellcasting = c.classes.some(
-      (cl) => content.classes[cl.classId]?.spellcasting || content.subclasses[cl.subclassId ?? '']?.spellcasting,
-    );
+    const casting = featSpellcasting(content, c.classes);
     const scores = Object.fromEntries(ABILITIES.map((a) => [a, score(a)]));
-    if (!checkFeatPrerequisite(id, { spellcasting, armor: c.proficiencies.armor, abilities: scores }))
-      reject('notKnown');
+    if (!checkFeatPrerequisite(id, { ...casting, armor: c.proficiencies.armor, abilities: scores })) reject('notKnown');
     const feature = content.features[id];
     const epic = feature?.category === 'epicBoon';
     if (characterLevel(c) < Math.max(feature?.minLevel ?? 1, epic ? 19 : 1)) reject('notKnown');
@@ -742,7 +741,8 @@ export function rest(
       const die = content.classes[cl.classId]?.hitDie;
       while (die && c.hp.current > 0 && c.hp.current < c.hp.max && (cl.hitDiceSpent ?? 0) < cl.level) {
         cl.hitDiceSpent = (cl.hitDiceSpent ?? 0) + 1;
-        applyHealing(s, who, Math.max(1, rollDie(s.rng, die) + abilityMod(c.abilities.con)), content, out);
+        const rolled = rollDie(s.rng, die) + abilityMod(c.abilities.con);
+        applyHealing(s, who, Math.max(1, rolled + fortitudeBonus(s, c, content)), content, out);
       }
     }
     for (const status of [...c.statuses])

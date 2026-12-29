@@ -8,22 +8,28 @@ import {
   availableSpellLevels,
   type Command,
   type ContentBundle,
+  checkFeatPrerequisite,
   collectActiveAuras,
   collectModifiers,
   d20Test,
+  featSpellcasting,
   type GameEvent,
   type GameState,
   isGameState,
   isTimeStoppedForOther,
   queries,
+  rest,
   rollDeathSave,
   signatureSpellOptions,
   sneakAttackDiceCount,
   spellSlotCost,
   startCombat,
   turnEndRules,
+  validateAction,
   XP_FOR_LEVEL,
 } from '../src';
+import { obscured } from '../src/conditions/predicates';
+import { pointInShadow } from '../src/pipeline/paths11';
 import { speedOf } from '../src/queries/speed';
 import {
   arm,
@@ -131,6 +137,52 @@ describe('Wave 4B • endgame progression', () => {
     if (id === 'fighter') expect(attacksPerAction(b, actor, content)).toBe(4);
     if (id === 'rogue') expect(sneakAttackDiceCount(at(b), content)).toBe(10);
     expect(applyCommand(b, up, content, map).ok).toBe(false);
+  });
+  it.each([
+    ['warlock', undefined, false],
+    ['fighter', 'eldritchKnight', true],
+    ['rogue', 'arcaneTrickster', true],
+    ['wizard', undefined, true],
+    ['paladin', undefined, true],
+  ] as const)('checks Spell Recall at level 19 for %s/%s', (id, sub, eligible) => {
+    const { state, content } = fixture(id, 18, sub);
+    const choice = { featId: 'boonOfSpellRecall', featAbility: 'int' } as const;
+    const result = applyCommand(exploration(state), { ...up, choice }, content, map);
+    expect(result.ok).toBe(eligible);
+    if (result.ok) expect(at(result.state).epicBoonIds).toEqual([choice.featId]);
+  });
+  it('keeps Pact Magic eligible for general caster feats and counts a separate Spellcasting source', () => {
+    const { hero, content } = fixture('warlock', 19);
+    const qualifies = (id: string) =>
+      checkFeatPrerequisite(id, { ...featSpellcasting(content, hero.classes), armor: [] });
+    expect(qualifies('warCaster')).toBe(true);
+    expect(qualifies('boonOfSpellRecall')).toBe(false);
+    hero.classes.push({ classId: 'cleric', level: 1 });
+    expect(qualifies('boonOfSpellRecall')).toBe(true);
+  });
+  it.each([
+    [16, 1, 17],
+    [16, 2, 33],
+    [8, 1, 10],
+  ])('adds nonnegative Fortitude once per Hit Die (CON %i, dice %i)', (con, dice, expected) => {
+    const { hero, state, content } = fixture('paladin', 20, 'oathOfDevotion');
+    hero.features.push('boonOfFortitude');
+    hero.abilities.con = con;
+    hero.hp.current = 1;
+    need(hero.classes[0]).hitDiceSpent = 20 - dice;
+    state.rng.bias = 'max';
+    rest({ s: exploration(state), content, map, out: [] }, 'short');
+    expect(hero.classes[0]?.hitDiceSpent).toBe(20);
+    expect(hero.hp.current).toBe(expected);
+  });
+  it('does not add Fortitude to fixed healing', () => {
+    const { hero, action, cast } = fixture('paladin', 20);
+    hero.features.push('boonOfFortitude');
+    hero.abilities.con = 16;
+    hero.hp.current = 1;
+    action('fixedHealing', { outcomes: { always: [{ e: 'heal', amount: 10 }] } });
+    cast('fixedHealing');
+    expect(hero.hp.current).toBe(11);
   });
   it('caps the epic increase at 30, adds Fortitude once, and keeps normal ASI capped at 20', () => {
     const { hero, state, content, step } = fixture('fighter');
@@ -391,6 +443,27 @@ describe('Wave 4B • Stage 2 feature contracts', () => {
     expect(state.combat?.turn.bonusUsed).toBe(true);
     expect(hero.statuses.some((x) => x.statusId === 'disengaged')).toBe(true);
   });
+  it('keeps Fog Cloud opaque without creating shadow, and checks projected sunlight at the queried point', () => {
+    const { hero, foe, state, content } = fixture();
+    const shadow = (point = hero.pos) => pointInShadow(state, hero, point, content);
+    const fog = need(content.actions.fogCloud?.outcomes.once?.find((e) => e.e === 'hazard'));
+    if (fog.op !== 'create') throw Error('Expected Fog Cloud to create a hazard');
+    state.hazards.push({ id: 'mist', hazard: fog.hazard, center: hero.pos, radius: 6 });
+    expect(obscured(state, content, hero, foe.pos, 1)).toBe(true);
+    expect(shadow()).toBe(false);
+    for (const tag of ['dimLight', 'darkness']) {
+      content.features.shade = { ...need(content.features.asi), id: 'shade', modifiers: [{ m: 'tag', tags: [tag] }] };
+      hero.features.push('shade');
+      expect(shadow()).toBe(true);
+      hero.features.pop();
+    }
+    state.hazards.push({ id: 'night', hazard: 'darkness', center: hero.pos, radius: 20 });
+    expect(shadow()).toBe(true);
+    applyStatus(state, foe.id, 'holyNimbus', { sourceId: foe.id }, content, []);
+    expect(shadow()).toBe(false);
+    expect(shadow(v(15, 0, 0))).toBe(true);
+    expect(obscured(state, content, hero, foe.pos, 1)).toBe(true);
+  });
   it('requires shadow for Night Spirit, resists only in shadow, and breaks invisibility after acting', () => {
     const { hero, state, content, action, cast } = fixture();
     hero.features.push('boonOfTheNightSpirit');
@@ -640,9 +713,13 @@ describe('Wave 4B • audited combat paths', () => {
     const p = v(2, 0, 0);
     expect(reasons(state, content, cmd)).toEqual([]);
     expect(applyCommand(state, cmd, content, map).ok).toBe(false);
-    expect(reasons(state, content, { ...cmd, targets: { points: [p, { ...p }] } })).toContain('invalidPoint');
+    const preview = (points: (typeof p)[]) =>
+      validateAction(state, actor, cmd.action, { points }, {}, content, map, 'preview');
+    expect(preview([p]).ok).toBe(true);
+    expect(preview([p, { ...p }]).ok).toBe(false);
+    expect(reasons(state, content, { ...cmd, targets: { points: [p] } })).toContain('invalidPoint');
     applyStatus(state, actor, 'blinded', { sourceId: actor }, content, []);
-    expect(reasons(state, content, { ...cmd, targets: { points: [p] } })).toContain('noLineOfSight');
+    expect(preview([p]).reasons).toContainEqual({ code: 'noLineOfSight' });
   });
   it('gives a Thief a separate -10 initiative slot, not a time stop; round two has only one slot', () => {
     const { hero, foe, state, content, step } = fixture('rogue', 17);

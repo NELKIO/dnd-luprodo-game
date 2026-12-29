@@ -181,14 +181,24 @@ function shortRest(run: TowerRunState, content: ContentBundle) {
   for (const hero of run.party) {
     const actor = state.entities[hero.slotId];
     if (!actor) throw new Error('tower.noHero');
+    syncTowerConsequences(hero, actor);
     hero.hp = actor.hp.current;
     hero.hitDiceSpent = actor.classes[0]?.hitDiceSpent ?? 0;
     hero.resources = actor.resources;
     hero.usage = actor.usage ?? {};
   }
 }
+export function syncTowerConsequences(target: TowerHero | Creature, source: TowerHero | Creature) {
+  if (source.wishLost) target.wishLost = true;
+  if (source.wishStress) target.wishStress = { ...source.wishStress };
+  else delete target.wishStress;
+  if (source.divineInterventionCooldown) target.divineInterventionCooldown = source.divineInterventionCooldown;
+  else delete target.divineInterventionCooldown;
+}
+
 export function restoreTowerHero(actor: Creature | undefined, hero: TowerHero): asserts actor is Creature {
   if (!actor?.classes[0]) throw new Error('tower.noHero');
+  syncTowerConsequences(actor, hero);
   actor.hp = { current: hero.hp, max: hero.maxHp, temp: 0 };
   actor.resources = structuredClone(hero.resources);
   actor.usage = { ...hero.usage };

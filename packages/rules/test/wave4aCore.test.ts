@@ -353,7 +353,15 @@ describe('Wave 4A • ninth circle', () => {
   it('validates all four centers and saves only once per Meteor Swarm recipient', () => {
     const { spell, cast, state, content, foe } = setup();
     spell('meteorSwarm', [], {
-      targeting: { type: 'area', shape: 'sphere', origin: 'point', size: { ft: 40 }, range: { ft: 300 }, maxPoints: 4 },
+      targeting: {
+        type: 'area',
+        shape: 'sphere',
+        origin: 'point',
+        size: { m: 12 },
+        range: { m: 90 },
+        minPoints: 4,
+        maxPoints: 4,
+      },
       resolution: { kind: 'save', ability: 'dex', dc: 30 },
       outcomes: {
         onSaveFail: [
@@ -366,8 +374,17 @@ describe('Wave 4A • ninth circle', () => {
     const points = [1, 2, 3, 4].map((x) => v(x, 0, 16));
     const check = (ps: typeof points) =>
       reasons(state, content, { actor: hero, action: 'meteorSwarm', targets: { points: ps } });
-    expect(check([...points, foe.pos])).toContain('invalidPoint');
-    expect(check([foe.pos, v(999, 0, 0)])).not.toEqual([]);
+    for (const ps of [
+      ...[0, 1, 2, 3].map((n) => points.slice(0, n)),
+      [...points, foe.pos],
+      [...points.slice(0, 3), v(1, 0, 16)],
+    ]) {
+      expect(check(ps)).toContain('invalidPoint');
+      const cmd = { t: 'useAction', actor: hero, action: 'meteorSwarm', targets: { points: ps } } as const;
+      expect(applyCommand(state, cmd, content, map).ok).toBe(false);
+    }
+    expect(check([...points.slice(0, 3), v(999, 0, 0)])).toContain('tooFar');
+    expect(check(points)).toEqual([]);
     const ev = cast('meteorSwarm', { points });
     expect(eventsOf(ev, 'roll')).toHaveLength(1);
     expect(eventsOf(ev, 'damage').map((d) => [d.target, d.type, d.parts[0]?.rolls.length])).toEqual([

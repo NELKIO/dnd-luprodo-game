@@ -15,6 +15,7 @@ import {
   evaluateValue,
   FEAT_ABILITY_OPTIONS,
   FEAT_PREREQUISITES,
+  featSpellcasting,
   type Grant,
   INVOCATION_MIN_LEVEL,
   type ItemDef,
@@ -213,6 +214,7 @@ function resolveFeatures(
   grants: Grant[],
   choices: Choice[],
   classSaves: readonly Ability[],
+  hasSpellcasting: boolean,
 ) {
   const list = (id: string) => content.lists[id]?.items ?? [];
   // Repeated choices (invocations at 1/2/5/7, maneuvers at 3/7, fighting styles at 1/7) add picks, not duplicate options.
@@ -224,13 +226,14 @@ function resolveFeatures(
     };
   };
   const grantedFeatureIds = new Set(grants.flatMap((g) => ('feature' in g ? [g.feature] : [])));
+  const available = (id: string) => !FEAT_PREREQUISITES[id]?.requiresSpellcasting || hasSpellcasting;
   const epicBoons =
     level >= 19
       ? Object.values(content.features)
-          .filter((f) => f.category === 'epicBoon')
+          .filter((f) => f.category === 'epicBoon' && available(f.id))
           .map((f) => f.id)
       : [];
-  const feats = unique([...pool('feat').options, ...pool('epicBoon').options, ...epicBoons]);
+  const feats = unique([...pool('feat').options, ...pool('epicBoon').options, ...epicBoons]).filter(available);
   const featLevels = unique([
     ...levels
       .filter((l) => l.choices?.some((c) => c.c === 'feature' && (c.id === 'feat' || c.id === 'epicBoon')))
@@ -397,7 +400,8 @@ export function levelOptions(
   const grants = levels.flatMap((l) => l.grants ?? []);
   const choices = levels.flatMap((l) => l.choices ?? []);
   const list = (id: string) => content.lists[id]?.items ?? [];
-  const resolved = resolveFeatures(content, level, d, levels, grants, choices, cls.saves);
+  const casting = featSpellcasting(content, [{ classId: cls.id, subclassId: sub?.id, level }]);
+  const resolved = resolveFeatures(content, level, d, levels, grants, choices, cls.saves, casting.spellcastingFeature);
   const { features } = resolved;
   const featureGrants = features.flatMap((id) => {
     const grant = content.features[id]?.grants;
@@ -589,6 +593,7 @@ export function levelOptions(
   const expertiseSkills = pickMany(expertiseOptions, d.expertiseSkills, expertiseLimit);
   return {
     ...resolved,
+    casting,
     arcanumChoices,
     mysticArcanum,
     signatureOptions,

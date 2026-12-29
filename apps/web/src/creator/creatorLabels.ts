@@ -143,7 +143,7 @@ const names: Record<string, [string, string, string, string]> = {
     '+1 к СЛ и атакам заклинаниями',
     '+1 to spell save DC and spell attacks',
   ],
-  wandOfMagicMissiles: ['Жезл магических стрел', 'Wand of Magic Missiles', '', ''],
+  wandOfMagicMissiles: ['Жезл волшебных стрел', 'Wand of Magic Missiles', '', ''],
   ringOfSpellStoring: [
     'Кольцо хранения заклинаний',
     'Ring of Spell Storing',

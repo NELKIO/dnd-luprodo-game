@@ -816,6 +816,15 @@
 .bl-budget {
   color: var(--gold);
 }
+.bl-budget--risk {
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 4px;
+  padding: 3px 9px;
+  border: 1px solid currentColor;
+  border-radius: 14px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
 .bl-mode-hint {
   max-width: 25%;
   text-align: center;

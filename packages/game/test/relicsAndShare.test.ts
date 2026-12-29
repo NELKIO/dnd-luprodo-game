@@ -8,6 +8,7 @@ import {
   type CharacterDraft,
   computeCharacterPreview,
   createArchetypeDraft,
+  createBattleSession,
   createDefaultDraft,
   decodeCharacterCode,
   encodeCharacterCode,
@@ -87,6 +88,40 @@ describe('Academy forge', () => {
     expect(damage(forged)).toMatchObject([{ value: 3 }]);
     expect(damage(ctx(['flameTongue']))).toMatchObject([{ type: 'fire', value: { dice: '2d6' } }]);
     expect(damage(ctx([]))).toEqual([]);
+  });
+  it('distinguishes all three charged relics in both hotbar locales', () => {
+    const magicItems = ['pearlOfPower', 'wandOfMagicMissiles', 'ringOfSpellStoring'];
+    const s = createBattleSession(
+      {
+        arenaId: 'trialCourtyard',
+        mode: 'pve',
+        seed: 'relic',
+        preset: 'sakura',
+        alpha: [
+          { slotId: 'a', team: 'alpha', controller: 'p1', source: { kind: 'custom', draft: { ...wiz, magicItems } } },
+        ],
+        beta: [{ slotId: 'b', team: 'beta', controller: 'ai', source: { kind: 'template', templateId: 'wolf' } }],
+      },
+      { autoAi: false },
+    );
+    const slots = s.vm.hotbar('a').tabs.flatMap((t) => t.slots);
+    for (const [i, id] of magicItems.entries()) {
+      const slot = slots.find((x) => x.choice.action.startsWith(relicKey(id)));
+      if (!slot || !('key' in slot.name)) throw Error(`missing ${id}`);
+      const max = [1, 7, 5][i];
+      expect(slot).toMatchObject({
+        uses: { current: max, max },
+        usesDisplay: 'ratio',
+        recharge: i === 2 ? 'never' : 'longRest',
+      });
+      expect(s.content.loc.en[slot.name.key]).toBe(
+        ['Pearl of Power', 'Wand of Magic Missiles', 'Ring of Spell Storing'][i],
+      );
+      expect(s.content.loc.ru[slot.name.key]).toBe(
+        ['Жемчужина силы', 'Жезл волшебных стрел', 'Кольцо хранения заклинаний'][i],
+      );
+    }
+    s.dispose();
   });
   it('applies the spell DC separately from attack, and actually spends wand charges in battle', () => {
     const p = preview(wiz);

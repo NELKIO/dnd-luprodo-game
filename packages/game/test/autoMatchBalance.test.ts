@@ -8,6 +8,7 @@ import {
   createArchetypeDraft,
   createTowerRun,
   matchHighLevelEnemies,
+  mixedLevelRisk,
 } from '../src';
 import { applyWithAiReactions } from '../src/ai/brain';
 import { towerFloorPlan } from '../src/tower/towerFloors';
@@ -68,6 +69,22 @@ describe('auto-match balance', () => {
       mono: [],
       missing: [],
     });
+  });
+  it('rotates affordable mythic and chrono leaders at variant zero, deterministically', () => {
+    const alpha = battleBudget([18, 18, 18, 18]);
+    const select = (seed: string) => matchHighLevelEnemies(pool, alpha, 6, null, 0, seed);
+    const leaders = new Set<string>();
+    for (let i = 0; i < 20; i++) {
+      const seed = `boss:${i}`;
+      const team = select(seed);
+      expect(team).toEqual(select(seed));
+      expect(team.reduce((sum, e) => sum + e.xp, 0)).toBeLessThanOrEqual(alpha.moderate);
+      if (team[0]) leaders.add(team[0].templateId);
+    }
+    expect(leaders).toContain('chronoArchon');
+    expect(leaders.size).toBeGreaterThanOrEqual(5);
+    expect(mixedLevelRisk([1, 1, 1, 20], { low: 6550, xp: 3100 })).toEqual({ min: 1, max: 20, belowLow: true });
+    expect(mixedLevelRisk([18, 18], { low: 10000, xp: 13000 })).toBeUndefined();
   });
   it('offers every expansion enemy on deterministic Tower floors without legendary escorts', () => {
     const seen = new Set<string>();

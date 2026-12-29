@@ -33,6 +33,7 @@ import {
   makeArchetypeSlot,
   makeCustomSlot,
   makeTemplateSlot,
+  mixedLevelRisk,
   removeSlot,
   resolveAcademyHeroes,
   resolveArenas,
@@ -50,6 +51,17 @@ const PORTRAITS_DIR = resolve(import.meta.dirname, '../../public/assets/art/port
 
 describe('battle lobby model', () => {
   const content = appContent();
+
+  it('flags wide spreads even in budget and below-Low auto matches for smaller spreads', () => {
+    const budget = { low: 500, xp: 600 };
+    expect(mixedLevelRisk([1, 1, 1, 20], budget, false)).toEqual({ min: 1, max: 20, belowLow: false });
+    expect(mixedLevelRisk([6, 1], budget, true)).toBeDefined();
+    const short = { low: 500, xp: 499 };
+    expect(mixedLevelRisk([4, 5], short, true)).toEqual({ min: 4, max: 5, belowLow: true });
+    expect(mixedLevelRisk([4, 5], short, false)).toBeUndefined();
+    expect(mixedLevelRisk([4, 4], short, true)).toBeUndefined();
+    expect(mixedLevelRisk([4, 5], { low: 500, xp: 500 }, true)).toBeUndefined();
+  });
 
   it('displays equipped AC including Defense and the Dexterity modifier', () => {
     const initial = createInitialBattleConfig(content);

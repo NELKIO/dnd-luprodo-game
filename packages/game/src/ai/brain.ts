@@ -24,6 +24,7 @@ import { damageOf, healEffectOf } from '../client/common';
 import { damageFactor, inAntimagic, spellBlocked } from './magic';
 import { scoreCandidates } from './score';
 import { type AiDifficulty, battleDifficulty, hasControlEffect } from './tactics';
+import { trackWallProgress } from './walls';
 
 export type { AiDifficulty } from './tactics';
 
@@ -35,9 +36,11 @@ export function applyWithAiReactions(
   map: CompiledMap,
   difficulty: AiDifficulty = battleDifficulty(state),
 ) {
-  return applyCommand(state, cmd, content, map, {
+  const result = applyCommand(state, cmd, content, map, {
     decideAiReaction: (st, pr) => evaluateAiReaction(st, pr, content, map, difficulty),
   });
+  if (result.ok) trackWallProgress(result.state, result.events);
+  return result;
 }
 
 export interface AiReactionOptions {

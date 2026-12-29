@@ -379,12 +379,42 @@ describe('SRD 5.2.1: circle IX', () => {
       }
     }
   });
+  it('requires four distinct visible points only on Meteor Swarm submission', () => {
+    const { state, hero, foe } = fixture();
+    const action = 'meteorSwarm';
+    const cmd = { t: 'useAction', actor: hero.id, action, slotLevel: 9 } as const;
+    const slots = [0, 0, 0, 0, 0, 0, 0, 0, 1];
+    hero.resources.spellSlot = { max: 1, current: 1, byLevelMax: [...slots], byLevel: slots };
+    startCombat(state, { participants: [hero.id] }, content, []);
+    expect(effectiveAction(required(content.actions[action]), cmd, hero).targeting).toMatchObject({
+      minPoints: 4,
+      maxPoints: 4,
+    });
+    expect(validateAction(state, hero.id, action, {}, cmd, content, map).ok).toBe(true);
+    const points = [0, 0.15, 0.3, 0.45].map((dx) => ({ ...foe.pos, x: foe.pos.x + dx }));
+    const submit = (targets: TargetSpec) => applyCommand(state, { ...cmd, targets }, content, map);
+    for (const targets of [
+      {},
+      { point: foe.pos },
+      { point: foe.pos, points },
+      ...[0, 1, 2, 3].map((n) => ({ points: points.slice(0, n) })),
+      { points: [...points, { ...foe.pos, x: 11 }] },
+      { points: [...points.slice(0, 3), { ...foe.pos }] },
+    ])
+      expect(submit(targets)).toMatchObject({ ok: false, reasons: [{ code: 'invalidPoint' }] });
+    expect(hero.resources.spellSlot.current).toBe(1);
+    expect(submit({ points }).ok).toBe(true);
+    expect(submit({ point: foe.pos, points: points.slice(1) }).ok).toBe(true);
+    applyStatus(state, hero.id, 'blinded', { sourceId: foe.id }, content, []);
+    expect(submit({ points })).toMatchObject({ ok: false, reasons: [{ code: 'noLineOfSight' }] });
+  });
   it('resolves four overlapping meteors as one save and two damage types', () => {
     const { foe, cast, events } = fixture();
     foe.pos.x = 23;
     foe.hp.max = foe.hp.current = 500;
     foe.abilities.dex = 1;
     cast('meteorSwarm', { points: [21, 22, 23, 24].map((x) => ({ ...foe.pos, x })) });
+    expect(events.filter((e) => e.t === 'roll' && e.roll.kind === 'save')).toHaveLength(1);
     expect(events.filter((e) => e.t === 'damage').map((d) => [d.target, d.type, d.parts[0]?.rolls.length])).toEqual([
       [foe.id, 'fire', 20],
       [foe.id, 'bludgeoning', 20],

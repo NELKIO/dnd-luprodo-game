@@ -1,5 +1,6 @@
 import type { ContentBundle } from '../types/content';
 import type { Ability, DamageType } from '../types/core';
+import type { Creature } from '../types/state';
 
 /** The two level-three selections must be first- or second-circle Wizard evocations. */
 export function savantOptions(content: ContentBundle, maxLevel = 2, school = 'evocation'): string[] {
@@ -91,8 +92,25 @@ export function mysticArcanumOptions(content: ContentBundle, circle: 6 | 7 | 8 |
   return [...new Set(spells)].sort((a, b) => Number(b === preferred) - Number(a === preferred));
 }
 
+/** Pact Magic qualifies for general caster feats, but is not the Spellcasting feature. */
+export function featSpellcasting(content: ContentBundle, classes: Creature['classes']) {
+  let spellcasting = false;
+  for (const { classId, subclassId, level } of classes) {
+    if (level < 1) continue;
+    const cls = content.classes[classId];
+    const sub = subclassId && cls && level >= cls.subclassLevel ? content.subclasses[subclassId] : undefined;
+    for (const source of [cls?.spellcasting, sub?.classId === classId ? sub.spellcasting : undefined]) {
+      if (!source) continue;
+      if (source.progression !== 'pact') return { spellcasting: true, spellcastingFeature: true };
+      spellcasting = true;
+    }
+  }
+  return { spellcasting, spellcastingFeature: false };
+}
+
 export interface FeatPrerequisite {
   spellcasting?: true;
+  requiresSpellcasting?: true;
   armorProf?: 'light' | 'medium' | 'heavy' | 'shield';
   abilityMin?: { abilities: readonly Ability[]; min: number };
 }
@@ -129,7 +147,7 @@ export const FEAT_ABILITY_OPTIONS: Record<string, Ability[]> = {
 };
 const min13 = (...abilities: Ability[]): FeatPrerequisite => ({ abilityMin: { abilities, min: 13 } });
 export const FEAT_PREREQUISITES: Readonly<Record<string, FeatPrerequisite>> = {
-  boonOfSpellRecall: { spellcasting: true },
+  boonOfSpellRecall: { requiresSpellcasting: true },
   warCaster: { spellcasting: true },
   spellSniper: { spellcasting: true },
   elementalAdept: { spellcasting: true },
@@ -152,11 +170,17 @@ export const FEAT_PREREQUISITES: Readonly<Record<string, FeatPrerequisite>> = {
 
 export function checkFeatPrerequisite(
   featId: string,
-  ctx: { spellcasting: boolean; armor: readonly string[]; abilities?: Partial<Record<Ability, number>> },
+  ctx: {
+    spellcasting: boolean;
+    spellcastingFeature?: boolean;
+    armor: readonly string[];
+    abilities?: Partial<Record<Ability, number>>;
+  },
 ): boolean {
   const req = FEAT_PREREQUISITES[featId];
   if (!req) return true;
   if (req.spellcasting && !ctx.spellcasting) return false;
+  if (req.requiresSpellcasting && !(ctx.spellcastingFeature ?? ctx.spellcasting)) return false;
   if (req.armorProf && !ctx.armor.includes(req.armorProf)) return false;
   if (req.abilityMin && ctx.abilities) {
     const { abilities, min } = req.abilityMin;

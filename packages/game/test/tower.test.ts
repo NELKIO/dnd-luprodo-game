@@ -1,5 +1,5 @@
 import { loadBundle, STAGE0_PACKS } from '@luprodo/content';
-import { type GameState, queries } from '@luprodo/rules';
+import { type GameState, newTurnState, queries, validateAction } from '@luprodo/rules';
 import { describe, expect, it } from 'vitest';
 import { validateBattleConfig } from '../src/battle/config';
 import { createArchetypeDraft, PRESET_ACADEMY_HEROES } from '../src/creator/builder';
@@ -70,7 +70,147 @@ function memory() {
   };
 }
 
+function reload(active: TowerRunState) {
+  const store = memory();
+  expect(saveTowerArchive({ active, records: [] }, store)).toBe(true);
+  return loadTowerArchive(content, store).active;
+}
+
 describe('Academy spire', () => {
+  it('keeps permanent Wish loss after the IX slot is restored and the archive reloaded', () => {
+    const draft = createArchetypeDraft('classWizard', content, { level: 20 });
+    for (const key of ['spells', 'preparedSpells'] as const)
+      draft[key] = (draft[key] ?? []).map((id) => (id === 'timeStop' ? 'wish' : id));
+    const run = createTowerRun({ party: [draft], seed: 'tw4', startLevel: 20 }, content);
+    const battle = createTowerBattleSession(run, content, { autoAi: false });
+    const cast = battle.send({
+      t: 'useAction',
+      actor: 'spire_0',
+      action: 'wish',
+      variant: 'restore',
+      slotLevel: 9,
+      targets: {},
+    });
+    if (!cast.ok) throw Error(JSON.stringify(cast.reasons));
+    const stress = { backlash: true, strengthDays: 7 };
+    expect(cast.state.entities.spire_0).toMatchObject({ wishLost: true, wishStress: stress });
+    const next = reload(chooseTowerShrine(offer(win(run, cast.state), 'aegis'), 'ritual', content));
+    battle.dispose();
+    if (!next) throw Error('archive lost');
+    const floor = createTowerBattleSession(next, content, { autoAi: false });
+    const state = structuredClone(floor.getState());
+    const actor = state.entities.spire_0;
+    if (!actor || !state.combat) throw Error('missing wizard');
+    expect(actor).toMatchObject({ wishLost: true, wishStress: stress });
+    expect(actor.resources.spellSlot?.byLevel?.[8]).toBe(1);
+    state.combat.index = state.combat.order.findIndex((x) => x.entityId === actor.id);
+    state.combat.turn = newTurnState(state, actor.id, floor.content);
+    const canWish = () =>
+      validateAction(state, actor.id, 'wish', {}, { variant: 'restore', slotLevel: 9 }, floor.content, floor.map).ok;
+    expect(canWish()).toBe(false);
+    delete actor.wishLost;
+    expect(canWish()).toBe(true);
+    floor.dispose();
+  });
+  it.each(['rest', 'brew', 'ritual'] as const)(
+    'preserves a spent Pearl and consequences through %s, leveling and v1 migration',
+    (choice) => {
+      const draft = createArchetypeDraft('classCleric', content, { level: 3 });
+      draft.magicItems = ['pearlOfPower'];
+      const run = createTowerRun({ party: [draft], seed: 'pearl' }, content);
+      const battle = createTowerBattleSession(run, content, { autoAi: false });
+      const state = structuredClone(battle.getState());
+      const c = state.entities.spire_0;
+      const pearl = Object.values(state.items).find((i) => i.defId.startsWith('relic:pearlOfPower:'));
+      const pool = c?.resources.spellSlot;
+      if (!state.combat || !c || !pearl || !pool?.byLevel) throw Error('missing pearl');
+      pool.byLevel[0] = (pool.byLevel[0] ?? 0) - 2;
+      pool.current -= 2;
+      state.combat.index = state.combat.order.findIndex((x) => x.entityId === c.id);
+      state.combat.turn = newTurnState(state, c.id, battle.content);
+      battle.debug.load(state);
+      const used = battle.send({
+        t: 'useAction',
+        actor: c.id,
+        action: String(pearl.defId),
+        itemId: pearl.id,
+        targets: {},
+      });
+      if (!used.ok) throw Error(JSON.stringify(used.reasons));
+      expect(used.state.items[pearl.id]?.charges).toBe(0);
+      const actor = used.state.entities[c.id];
+      if (!actor) throw Error('missing hero');
+      actor.divineInterventionCooldown = 5;
+      actor.wishLost = true;
+      actor.wishStress = { backlash: true, strengthDays: 6 };
+      const won = win(run, used.state);
+      battle.dispose();
+      const h = won.party[0];
+      if (!h) throw Error('missing hero');
+      expect(h.charges).toEqual({ 'relic:pearlOfPower': 0 });
+      h.charges = { [pearl.defId]: 0 };
+      const saved = reload(won);
+      if (!saved) throw Error('archive lost');
+      expect(saved.party[0]?.charges).toEqual({ 'relic:pearlOfPower': 0 });
+      const ready = reload(chooseTowerShrine(offer(saved, 'aegis'), choice, content));
+      if (!ready) throw Error('floor lost');
+      const next = snapshot(ready);
+      const item = Object.values(next.items).find((i) => i.defId.startsWith('relic:pearlOfPower:'));
+      expect(item?.defId).not.toBe(pearl.defId);
+      expect(item?.charges).toBe(0);
+      expect(next.entities[c.id]).toMatchObject({
+        wishLost: true,
+        wishStress: actor.wishStress,
+        divineInterventionCooldown: 5,
+      });
+    },
+  );
+  it('round-trips an actual created slot, spent points and heart HP after leveling', () => {
+    const draft = createArchetypeDraft('classSorcerer', content, { level: 3 });
+    const run = createTowerRun({ party: [draft], seed: 'create-slot' }, content);
+    const battle = createTowerBattleSession(run, content, { autoAi: false });
+    const state = structuredClone(battle.getState());
+    if (!state.combat) throw Error('missing combat');
+    const actor = 'spire_0';
+    state.combat.index = state.combat.order.findIndex((x) => x.entityId === actor);
+    state.combat.turn = newTurnState(state, actor, battle.content);
+    battle.debug.load(state);
+    const created = battle.send({ t: 'useAction', actor, action: 'createSlot', variant: 'slot1', targets: {} });
+    if (!created.ok) throw Error(JSON.stringify(created.reasons));
+    const ready = chooseTowerShrine(offer(win(run, created.state), 'heart'), 'brew', content);
+    battle.dispose();
+    expect(reload(ready)).toEqual(ready);
+    const h = ready.party[0];
+    expect(h?.resources.spellSlot?.createdSlots).toEqual([1, 0, 0]);
+    const points = h?.resources.sorceryPoints;
+    if (!points) throw Error('missing points');
+    expect(points.current).toBe(points.max - 2);
+    points.max++;
+    expect(reload(ready)).toBeNull();
+  });
+  it('rejects forged HP, missing or extra resources, capacities, charges and invalid consequences', () => {
+    const draft = createArchetypeDraft('classWizard', content, { level: 20 });
+    draft.magicItems = ['wandOfMagicMissiles'];
+    const run = createTowerRun({ party: [draft], seed: 'archive', startLevel: 20 }, content);
+    const h = run.party[0];
+    if (!h) throw Error('missing wizard');
+    h.charges = { 'relic:wandOfMagicMissiles': 2 };
+    expect(reload(run)).toEqual(run);
+    const resources = { ...h.resources };
+    delete resources.spellSlot;
+    for (const patch of [
+      { hp: 999999, maxHp: 999999 },
+      { resources },
+      { resources: {} },
+      { resources: { ...h.resources, fake: { current: 1, max: 1 } } },
+      { charges: { 'relic:wandOfMagicMissiles': 8 } },
+      { charges: { 'relic:pearlOfPower': 1 } },
+      { wishLost: 1 },
+      { wishStress: { backlash: true, strengthDays: 9 } },
+      { divineInterventionCooldown: -1 },
+    ])
+      expect(reload({ ...run, party: [{ ...h, ...patch } as typeof h] }), JSON.stringify(patch)).toBeNull();
+  });
   it('replays the same arena, AI lineup, initiative and rewards without touching the run or roster', () => {
     const a = start('лёд', 4);
     const b = start('лёд', 4);
@@ -138,6 +278,10 @@ describe('Academy spire', () => {
     const far = { ...iron, floor: 70, phase: 'boon' as const, boons: Object.keys(TOWER_BOONS) as TowerBoonId[] };
     const hero = far.party[0];
     if (!hero) throw new Error('no hero');
+    // The synthetic completed deck includes wisdom, crown and one heart.
+    advanceTowerHero(hero, 3, content);
+    hero.maxHp += 8;
+    hero.hp += 8;
     hero.draft.consumables = Array(20).fill(POTION);
     hero.draft.magicItems = ['potionOfSuperiorHealing'];
     expect(towerBoonChoices(far).sort()).toEqual(['heart', 'valor', 'ward']);

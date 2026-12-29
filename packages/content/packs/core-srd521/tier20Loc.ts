@@ -30,8 +30,8 @@ const entries: Record<string, Text> = {
   boonOfFortitude: [
     'Дар стойкости',
     'Boon of Fortitude',
-    'Максимум ОЗ увеличивается на 40. Когда вы восстанавливаете ОЗ броском костей, добавьте к результату модификатор Телосложения (минимум 1).',
-    'Gain 40 maximum HP. When you regain HP from a healing roll, add your CON modifier (minimum 1) to the result.',
+    'Максимум ОЗ увеличивается на 40. К каждому броску на восстановление ОЗ, в том числе к каждой Кости Хитов на коротком отдыхе, добавьте модификатор Телосложения (минимум 0).',
+    'Gain 40 maximum HP. Add your CON modifier (minimum 0) to each healing roll, including each Hit Die rolled during a Short Rest.',
   ],
   boonOfIrresistibleOffense: [
     'Дар неудержимого натиска',
@@ -60,14 +60,14 @@ const entries: Record<string, Text> = {
   boonOfSpellRecall: [
     'Дар сохранения заклинаний',
     'Boon of Spell Recall',
-    'Требуется умение накладывать заклинания. При использовании ячейки I–IV круга бросьте 1d4. Если выпал круг ячейки, она не расходуется.',
-    'Requires spellcasting. When casting with a level 1–4 slot, roll 1d4. If the result matches the slot level, keep the slot.',
+    'Требуется классовое умение «Использование заклинаний». Одной Магии договора недостаточно. При использовании ячейки I–IV круга бросьте 1d4. Если выпал круг ячейки, она не расходуется.',
+    'Requires the Spellcasting feature. Pact Magic alone does not qualify. When casting with a level 1–4 slot, roll 1d4. If the result matches the slot level, keep the slot.',
   ],
   boonOfTheNightSpirit: [
     'Дар духа ночи',
     'Boon of the Night Spirit',
-    'При тусклом свете или в темноте, в том числе в облаке тумана, вы сопротивляетесь всему урону, кроме психического и излучения. В таком освещении бонусным действием можно стать невидимым до следующего действия, бонусного действия или реакции.',
-    'In Dim Light or Darkness, including a fog cloud, resist all damage except psychic and radiant. In those conditions, use a Bonus Action to become Invisible until you next take an action, Bonus Action or Reaction.',
+    'В сумерках или во тьме вы сопротивляетесь всему урону, кроме психического и излучения. В таком освещении бонусным действием можно стать невидимым до следующего действия, бонусного действия или реакции.',
+    'In Dim Light or Darkness, resist all damage except psychic and radiant. In those conditions, use a Bonus Action to become Invisible until you next take an action, Bonus Action or Reaction.',
   ],
   boonOfTruesight: [
     'Дар истинного зрения',
@@ -114,8 +114,8 @@ const entries: Record<string, Text> = {
   holyNimbus: [
     'Священный нимб',
     'Holy Nimbus',
-    'Бонусным действием окружите себя ярким солнечным светом на 9 м на 1 минуту. Враги, начинающие ход в ауре, получают 10 + бонус мастерства урона излучением. Вы совершаете с преимуществом спасброски против заклинаний исчадий и нежити. Раз за долгий отдых, затем за ячейку V круга.',
-    'As a Bonus Action, shed bright sunlight for 9 m for 1 minute. Enemies starting their turn in the aura take 10 + proficiency bonus radiant damage. You have advantage on saves against spells cast by Fiends and Undead. Once per Long Rest, then spend a level 5 slot to reuse.',
+    'Бонусным действием на 10 минут наполните Ауру защиты ярким солнечным светом (радиус 9 м). Вы можете погасить нимб раньше без действия. Враг, начинающий ход в ауре, получает урон излучением, равный сумме вашего модификатора Харизмы и бонуса мастерства. Вы совершаете с преимуществом все спасброски, к которым вас принуждают исчадия или нежить. Раз за долгий отдых, затем за ячейку V круга.',
+    'As a Bonus Action, fill your Aura of Protection (9 m radius) with bright sunlight for 10 minutes. You can dismiss it early without an action. An enemy starting its turn in the aura takes Radiant damage equal to your Charisma modifier plus your Proficiency Bonus. You have Advantage on all saving throws forced by Fiends or Undead. Once per Long Rest, then spend a level 5 slot to reuse.',
   ],
   foeSlayer: [
     'Убийца врагов',
@@ -170,7 +170,7 @@ const powers: Record<string, Text> = {
   boonNightSpiritVeil: [
     'Покров ночи',
     'Night Veil',
-    'При тусклом свете или в темноте станьте невидимым до следующего действия, бонусного действия или реакции.',
+    'В сумерках или во тьме станьте невидимым до следующего действия, бонусного действия или реакции.',
     'In Dim Light or Darkness, become Invisible until your next action, Bonus Action or Reaction.',
   ],
   natureMagician: [
@@ -191,11 +191,11 @@ const powers: Record<string, Text> = {
     'Вне боя обратитесь к божеству. За минуту задайте до трёх вопросов с ответом «да» или «нет». Ответы даёт Мастер.',
     'Outside combat, consult your deity. Ask up to three yes-or-no questions in one minute. The DM provides the answers.',
   ],
-  nimbusWard: [
-    'Защита нимба',
-    'Nimbus Ward',
-    'Преимущество на спасбросок против заклинания исчадия или нежити.',
-    'Advantage on the save against a spell cast by a Fiend or Undead.',
+  dismissHolyNimbus: [
+    'Погасить священный нимб',
+    'Dismiss Holy Nimbus',
+    'Завершите действие Священного нимба досрочно, не тратя действие.',
+    'End Holy Nimbus early without spending an action.',
   ],
 };
 export function tier20Loc(lang: 'ru' | 'en') {
@@ -229,8 +229,8 @@ export function tier20Loc(lang: 'ru' | 'en') {
     if (id === 'boonOfRecovery') put('reaction', id, ['Последний рубеж', 'Last Stand', text[2], text[3]]);
   }
   for (const [id, text] of Object.entries(powers)) {
-    put(id === 'nimbusWard' ? 'reaction' : 'action', id, text);
-    if (id === 'commune' || id === 'nimbusWard') put('status', id, text);
+    put('action', id, text);
+    if (id === 'commune') put('status', id, text);
   }
   for (let n = 1; n <= 10; n++)
     loc[A.variant('boonRecoverVitality', String(n), {}).name] = ru ? `Лечение: ${n}d10` : `Heal ${n}d10`;

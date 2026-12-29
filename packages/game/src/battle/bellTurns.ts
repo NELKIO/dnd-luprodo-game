@@ -25,6 +25,7 @@ import {
   validateReactionDecision,
 } from '@luprodo/rules';
 import { applyWithAiReactions, evaluateAiReaction } from '../ai/brain';
+import { trackWallProgress } from '../ai/walls';
 import { evaluateBellAtRoundEnd } from './bellObjective';
 
 // The rules API exposes the two halves of a turn, but advanceTurn itself immediately
@@ -37,7 +38,8 @@ function closeRound({ s, content, out }: Draft) {
   for (const c of Object.values(s.entities)) {
     if (c.summon && c.summon.sourceAction !== 'fingerOfDeath') despawnSummon(s, c.id, content, out, { silent: true });
   }
-  for (const { entityId } of s.combat?.order ?? []) {
+  for (const { entityId, thiefReflexesSlot } of s.combat?.order ?? []) {
+    if (thiefReflexesSlot) continue;
     const c = s.entities[entityId];
     if (!c) continue;
     removeStatuses(s, c.id, 'notYetActed', content, out);
@@ -70,23 +72,44 @@ function remainingAlly(s: GameState, actor: string, done: Set<string>) {
 }
 
 function advance(d: Draft, skipGroup = false, hops = 0) {
-  const { s, content, map, out, decideAiReaction } = d;
+  const { s, content, out } = d;
   const b = s.combat;
   if (!b || s.pendingReaction) return;
   const actor = b.turn.actorId;
   emit(s, out, { t: 'turnEnded', actor });
   if (checkCombatEnd(d)) return;
+  // Time Stop repeats this very slot, including a suspended shared turn. Keep
+  // the zero counter through the final stopped turn (reactions are still frozen).
+  const extra = b.extraTurns;
+  if (extra) {
+    const caster = s.entities[actor];
+    if (
+      extra.actorId === actor &&
+      extra.remaining > 0 &&
+      caster?.life.state === 'alive' &&
+      !caster.fled &&
+      !isBanished(s, caster, content)
+    ) {
+      extra.remaining--;
+      startSlot(d, actor, hops);
+      return;
+    }
+    delete b.extraTurns;
+  }
+  // groupDone is the rules wire format for a contiguous block of NORMAL
+  // slots. A Reflexes slot is a singleton, never a member of that block.
+  const reflexes = b.order[b.index]?.thiefReflexesSlot;
   const done = new Set(b.groupDone);
-  if (s.entities[actor]) done.add(actor);
+  if (!reflexes && s.entities[actor]) done.add(actor);
   b.groupDone = [...done];
   if (b.groupTurns) {
     delete b.groupTurns[actor];
     if (!Object.keys(b.groupTurns).length) delete b.groupTurns;
   }
-  const ally = !skipGroup && remainingAlly(s, actor, done);
+  const ally = !skipGroup && !reflexes && remainingAlly(s, actor, done);
   let wrapped = false;
   if (ally) {
-    b.index = b.order.findIndex((o) => o.entityId === ally);
+    b.index = b.order.findIndex((o) => !o.thiefReflexesSlot && o.entityId === ally);
     const saved = b.groupTurns?.[ally];
     if (saved && b.groupTurns) {
       b.turn = { ...saved, reactionUsed: { ...b.turn.reactionUsed } };
@@ -99,16 +122,19 @@ function advance(d: Draft, skipGroup = false, hops = 0) {
     delete b.groupDone;
     delete b.groupTurns;
     // Switching back to an earlier ally must not give a later one another turn.
-    if (!skipGroup)
-      b.index = Math.max(
-        b.index,
-        b.order.findLastIndex((o) => done.has(o.entityId)),
-      );
+    if (!skipGroup && !reflexes) {
+      for (let i = b.index + 1; i < b.order.length; i++) {
+        const slot = b.order[i];
+        if (!slot || slot.thiefReflexesSlot) break;
+        if (done.has(slot.entityId)) b.index = i;
+      }
+    }
     for (let i = 0; i < b.order.length; i++) {
       b.index = (b.index + 1) % b.order.length;
       if (b.index === 0) {
         if (closeRound(d)) return;
         b.round++;
+        if (b.round === 2) b.order = b.order.filter((entry) => !entry.thiefReflexesSlot);
         wrapped = true;
       }
       const entry = b.order[b.index];
@@ -118,6 +144,7 @@ function advance(d: Draft, skipGroup = false, hops = 0) {
   }
   if (wrapped) {
     for (const c of Object.values(s.entities)) {
+      if (c.life.state === 'dead') c.life.deadRounds = (c.life.deadRounds ?? 0) + 1;
       if (c.summon?.expiresAtRound !== undefined && c.summon.expiresAtRound <= b.round)
         despawnSummon(s, c.id, content, out);
     }
@@ -126,11 +153,18 @@ function advance(d: Draft, skipGroup = false, hops = 0) {
   }
   const next = b.order[b.index]?.entityId;
   if (!next) throw new Error('battle.noCombatants');
-  const wasAlive = s.entities[next]?.life.state === 'alive' && !s.entities[next]?.fled;
   if (wrapped) {
     emit(s, out, { t: 'roundStarted', round: b.round });
     roundStartRules(s, out, content);
   }
+  startSlot(d, next, hops);
+}
+
+function startSlot(d: Draft, next: string, hops: number) {
+  const { s, content, map, out, decideAiReaction } = d;
+  const b = s.combat;
+  if (!b) return;
+  const wasAlive = s.entities[next]?.life.state === 'alive' && !s.entities[next]?.fled;
   b.turn = newTurnState(s, next, content, b.turn);
   emit(s, out, { t: 'turnStarted', actor: next });
   if (turnStartRules(s, next, content, map, out, decideAiReaction) === 'paused') return;
@@ -195,7 +229,7 @@ export function applyBellCommand(
         const b = s.combat;
         if (!b) return applyWithAiReactions(state, cmd, content, map);
         b.groupTurns = { ...b.groupTurns, [actor]: b.turn };
-        b.index = b.order.findIndex((o) => o.entityId === cmd.actor);
+        b.index = b.order.findIndex((o) => !o.thiefReflexesSlot && o.entityId === cmd.actor);
         b.turn = newTurnState(s, cmd.actor, content, b.turn);
         emit(s, out, { t: 'turnStarted', actor: cmd.actor });
         turnStartRules(s, cmd.actor, content, d.map, out, decideAiReaction);
@@ -215,5 +249,6 @@ export function applyBellCommand(
       advance(d);
     if (!s.pendingReaction) checkCombatEnd(d);
   }
+  trackWallProgress(s, out);
   return { ok: true, state: s, events: out };
 }

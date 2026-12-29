@@ -83,6 +83,7 @@
   "ui.hud.npcSpeed.label": "Скорость боя: {speed}",
   "ui.hud.npcSpeed.tooltip": "Скорость боя: 1x → 1.5x → 2x",
   "ui.hud.tab.core": "Основное",
+  "ui.hud.requiredPoints": "Выберите {needed} точки: {picked}/{needed}",
   "ui.hud.points": "Выберите до {needed} точек удара · {picked}/{needed}",
   "ui.hud.removePoint": "Убрать точку {n}",
   "ui.hud.healingLeft": "Осталось лечения: {remaining}/{pool} ОЗ",

@@ -124,6 +124,16 @@ describe('tier 20', () => {
       ).toBe(false);
     }
   });
+  it('does not offer or accept Spell Recall for Pact Magic alone', () => {
+    const d = createArchetypeDraft('classWarlock', content, { level: 20 });
+    const cls = content.classes.warlock;
+    if (!cls) throw Error('warlock');
+    const options = levelOptions(content, cls, 20, d);
+    expect(options.epicBoons).not.toContain('boonOfSpellRecall');
+    expect(options.featSlots.find((s) => s.level === 19)?.options).not.toContain('boonOfSpellRecall');
+    d.extraFeats = { ...d.extraFeats, 19: { featId: 'boonOfSpellRecall', featAbility: 'cha' } };
+    expect(validateCharacterDraft(d, content).ok).toBe(false);
+  });
   it('keeps v1 codes, free signature preparations, and reports volatile roster writes', () => {
     const d = createArchetypeDraft('classWizard', content, { level: 20 });
     const code = encodeCharacterCode(d);
@@ -219,6 +229,7 @@ describe('tier 20', () => {
     expect(slots.find((x) => x.choice.action === 'meteorSwarm')).toMatchObject({
       enabled: true,
       core: true,
+      minPoints: 4,
       maxPoints: 4,
     });
     s.input.beginAction({ action: 'meteorSwarm' });
@@ -229,8 +240,11 @@ describe('tier 20', () => {
     s.input.key('Backspace');
     s.input.pointerDown({ point: points[0] }, 'left');
     expect(s.input.snapshot().mode).toMatchObject({ points: points.slice(0, 3) });
-    expect(s.input.snapshot().canConfirm).toBe(true);
+    expect(s.input.snapshot().canConfirm).toBeFalsy();
+    expect(s.input.confirmTargeting?.()).toBe(false);
+    expect(s.getState().entities.classWizard?.resources.spellSlot?.byLevel?.[8]).toBe(1);
     s.input.pointerDown({ point: points[3] }, 'left');
+    expect(s.input.snapshot().canConfirm).toBe(true);
     expect(s.input.confirmTargeting?.()).toBe(true);
     expect(s.getState().entities.classWizard?.resources.spellSlot?.byLevel?.[8]).toBe(0);
   });

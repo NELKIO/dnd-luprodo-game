@@ -1,9 +1,11 @@
+import { loadBundle, STAGE0_PACKS } from '@luprodo/content';
 import {
   type Command,
   type Creature,
   findPath,
   footprintRadius,
   type GameEvent,
+  isGameState,
   newTurnState,
   type StatusInstance,
 } from '@luprodo/rules';
@@ -12,6 +14,8 @@ import {
   applySessionCommand,
   type BattleConfig,
   buildBattleScenario,
+  createArchetypeDraft,
+  createBattleSession,
   evaluateBellAtRoundEnd,
   validateBattleConfig,
 } from '../src';
@@ -82,7 +86,77 @@ function match(objective = config.objective) {
   };
 }
 
+function apexBell(seed: string, hero: 'classRogue' | 'classWizard') {
+  const draft = createArchetypeDraft(hero, loadBundle(STAGE0_PACKS), { level: 20 });
+  if (hero === 'classRogue') draft.subclassId = 'thief';
+  const battle = createBattleSession(
+    {
+      ...config,
+      mode: 'pve',
+      localPlayerId: 'p1',
+      seed,
+      preset: 'sakura',
+      alpha: [{ slotId: 'hero_0', team: 'alpha', controller: 'p1', source: { kind: 'custom', draft } }],
+      beta: [{ slotId: 'boss', team: 'beta', controller: 'ai', source: { kind: 'template', templateId: 'bandit' } }],
+    },
+    { autoAi: false },
+  );
+  const send = (cmd: Command = { t: 'endTurn', actor: battle.getState().combat?.turn.actorId ?? '' }) => {
+    const result = applySessionCommand(battle.getState(), cmd, battle.content, battle.map);
+    if (!result.ok) throw Error(JSON.stringify(result.reasons));
+    expect(isGameState(result.state)).toBe(true);
+    battle.debug.load(result.state);
+    return result.state;
+  };
+  return { battle, send };
+}
+
 describe('Third Bell', () => {
+  it.each(['bell2', 'bell3', 'bell4'])('executes each initiative slot exactly once in %s', (seed) => {
+    const { battle, send } = apexBell(seed, 'classRogue');
+    try {
+      const entries = battle.vm.initiative().entries;
+      expect(new Set(entries.map((e) => e.slotKey)).size).toBe(3);
+      if (seed !== 'bell4')
+        expect(entries.map((e) => e.initiative)).toEqual(seed === 'bell2' ? [29, 19, 18] : [18, 17, 8]);
+      const normal = entries.filter((e) => !e.slotKey.endsWith(':reflexes'));
+      expect(normal).toHaveLength(2);
+      for (const [round, order] of [
+        [1, entries],
+        [2, normal],
+      ] as const) {
+        for (const [i, expected] of order.entries()) {
+          const vm = battle.vm.initiative();
+          expect(vm.round).toBe(round);
+          expect(vm.entries).toHaveLength(order.length);
+          expect(vm.entries.find((e) => e.current)?.slotKey).toBe(expected.slotKey);
+          expect(vm.entries.map((e) => e.acted)).toEqual(order.map((_, j) => j < i));
+          send();
+        }
+        expect(battle.getState().flags['bell.lastScoredRound']).toBe(round);
+      }
+    } finally {
+      battle.dispose();
+    }
+  });
+  it('bell2: exhausts Time Stop before advancing or scoring and keeps every snapshot valid', () => {
+    const { battle, send } = apexBell('bell2', 'classWizard');
+    try {
+      const actor = 'hero_0';
+      let s = send({ t: 'useAction', actor, action: 'timeStop', slotLevel: 9, targets: {} });
+      for (let remaining = 2; remaining >= 0; remaining--) {
+        expect(s.combat?.extraTurns).toMatchObject({ actorId: actor, remaining });
+        expect(s.combat?.turn.actorId).toBe(actor);
+        expect(s.flags['bell.lastScoredRound']).toBe(0);
+        s = send();
+      }
+      expect(s.combat?.extraTurns).toBeUndefined();
+      expect(s.combat?.turn.actorId).toBe('boss');
+      expect(send().combat?.round).toBe(2);
+    } finally {
+      battle.dispose();
+    }
+  });
   it('uses the sanctuary floor, symmetric reachable approaches and opt-in config only', () => {
     const m = match();
     expect(m.s.flags).toMatchObject({

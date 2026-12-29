@@ -278,9 +278,6 @@ export function validateCharacterDraft(d: CharacterDraft, content: ContentBundle
   const seenFeats = new Set<string>();
   if (bg.originFeat) seenFeats.add(featTradition(bg.originFeat));
   if (opts.originFeatId) seenFeats.add(featTradition(opts.originFeatId));
-  const sub =
-    typeof d.subclassId === 'string' && d.level >= cls.subclassLevel ? content.subclasses[d.subclassId] : undefined;
-  const hasSpellcastingFeature = Boolean(cls.spellcasting || (sub?.classId === cls.id && sub.spellcasting));
   const baseValid = abilityMap(base) && ABILITIES.every((a) => Object.hasOwn(base, a) && Number.isInteger(base[a]));
   const bonusValid = abilityMap(bonuses);
   const totals =
@@ -298,7 +295,7 @@ export function validateCharacterDraft(d: CharacterDraft, content: ContentBundle
       }
       if (
         !checkFeatPrerequisite(slot.featId, {
-          spellcasting: hasSpellcastingFeature,
+          ...opts.casting,
           armor: opts.armor,
           ...(totals ? { abilities: totals } : {}),
         })
@@ -622,7 +619,13 @@ export function buildCreatureTemplate(draft: CharacterDraft, content: ContentBun
 
 function isolatedDefinitions(draft: CharacterDraft, bundle: ContentBundle) {
   return draft.magicItems?.length
-    ? { ...bundle, features: { ...bundle.features }, items: { ...bundle.items }, actions: { ...bundle.actions } }
+    ? {
+        ...bundle,
+        loc: { en: { ...bundle.loc.en }, ru: { ...bundle.loc.ru } },
+        features: { ...bundle.features },
+        items: { ...bundle.items },
+        actions: { ...bundle.actions },
+      }
     : bundle;
 }
 
@@ -810,14 +813,15 @@ export function createDefaultDraft(
       }
     }
     const used = new Set(Object.values(extraFeats).map((s) => s.featId));
-    const hasSpellcasting = Boolean(cls.spellcasting || content.subclasses[subclassId ?? '']?.spellcasting);
-    const fallbackFeat = choices.feats.find(
-      (f) =>
-        f !== 'asi' &&
-        !used.has(f) &&
-        featTradition(f) !== featTradition(bg.originFeat) &&
-        checkFeatPrerequisite(f, { spellcasting: hasSpellcasting, armor: choices.armor, abilities: totals }),
-    );
+    const fallbackFeat = choices.featSlots
+      .find((slot) => slot.level === featLevel)
+      ?.options.find(
+        (f) =>
+          f !== 'asi' &&
+          !used.has(f) &&
+          featTradition(f) !== featTradition(bg.originFeat) &&
+          checkFeatPrerequisite(f, { ...choices.casting, armor: choices.armor, abilities: totals }),
+      );
     if (fallbackFeat) extraFeats[featLevel] = { featId: fallbackFeat };
   }
   const electivePool = choices.spells.filter((id) => !choices.savantSpells.includes(id));

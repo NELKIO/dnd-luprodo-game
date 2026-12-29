@@ -69,7 +69,7 @@ function render(
   const entries = scores.map((initiative, i) => {
     const e = init.entries[i % init.entries.length];
     if (!e) throw new Error('missing initiative');
-    return { ...e, initiative, entityId: `p${i}` };
+    return { ...e, initiative, entityId: `p${i}`, slotKey: `p${i}:normal` };
   });
   const session: GameSession = {
     ...base,

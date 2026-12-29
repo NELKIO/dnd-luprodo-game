@@ -101,7 +101,16 @@ export function saveFailureChance(
   );
   const prep = prepareD20(
     state,
-    { kind: 'save', who, ability, advantage, disadvantage, target: { kind: 'DC', value: dc }, event: { action } },
+    {
+      kind: 'save',
+      who,
+      source,
+      ability,
+      advantage,
+      disadvantage,
+      target: { kind: 'DC', value: dc },
+      event: { action },
+    },
     content,
     applied,
   );

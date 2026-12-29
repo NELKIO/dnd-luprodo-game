@@ -929,6 +929,14 @@ export function matchPartyLevel(config: BattleConfig, content: ContentBundle, le
   return { ...config, alpha };
 }
 
+export function mixedLevelRisk(levels: number[], budget: { low: number; xp: number }, autoMatched: boolean) {
+  if (levels.length < 2) return;
+  const min = Math.min(...levels);
+  const max = Math.max(...levels);
+  const belowLow = autoMatched && budget.xp < budget.low;
+  if (max - min >= 5 || (max > min && belowLow)) return { min, max, belowLow };
+}
+
 export function encounterBudget(config: BattleConfig, content: ContentBundle) {
   const { low, high, moderate } = measureAlphaStrength(config.alpha, content);
   let xp = 0;

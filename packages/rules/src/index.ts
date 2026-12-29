@@ -260,6 +260,7 @@ export {
   FEAT_ABILITY_OPTIONS,
   FEAT_PREREQUISITES,
   type FeatPrerequisite,
+  featSpellcasting,
   INVOCATION_MIN_LEVEL,
   INVOCATION_PREREQUISITE,
   mysticArcanumOptions,

@@ -56,6 +56,7 @@ import {
   makeCustomSlot,
   makeTemplateSlot,
   matchPartyLevel,
+  mixedLevelRisk,
   randomSeed,
   removeSlot,
   resolveAcademyHeroes,
@@ -407,6 +408,13 @@ export function BattleLobby(props: BattleLobbyProps) {
   const pickerTeam = drawer === 'alpha' || drawer === 'beta' ? drawer : null;
   const heroTab = drawer === 'beta' ? betaHeroTab : alphaTab;
   const levels = config.alpha.map((s) => slotStats(s, content).level).filter((level): level is number => !!level);
+  const risk =
+    config.mode !== 'pvp' &&
+    mixedLevelRisk(
+      levels,
+      budget,
+      config.beta.length > 0 && config.beta.every((s) => s.slotId.startsWith('beta_auto_')),
+    );
   const levelRange = new Set(levels).size > 1 ? `${Math.min(...levels)}–${Math.max(...levels)}` : levels[0];
   const weather = config.field?.weather ?? field?.weather;
   const showTable = !online || !!lobby;
@@ -1040,6 +1048,12 @@ export function BattleLobby(props: BattleLobbyProps) {
                 {t('ui.lobby.ctrl.ai')}: {t(`ui.lobby.aiDifficulty.${config.aiDifficulty ?? 'tactician'}`)}
               </span>
             </div>
+            {risk && (
+              <div className="bl-budget bl-budget--risk" role="status" data-mixed-levels>
+                <Glyph name="warning" /> {t('ui.lobby.mixedLevels', { min: risk.min, max: risk.max })}
+                {risk.belowLow && ` · ${t('ui.lobby.belowLow', { xp: budget.xp, low: budget.low })}`}
+              </div>
+            )}
             {config.mode !== 'pvp' && budget.high > 0 && budget.xp > budget.high && (
               <div className="bl-budget" role="status" data-over-budget>
                 <Glyph name="warning" /> {labels.high}: {budget.xp} / {budget.high} {labels.xp}

@@ -15,6 +15,12 @@ test('Тач: выбор цели не выполняет действие, уд
   const seq = () =>
     page.evaluate(() => (window as unknown as { __luprodo: { state(): { seq: number } } }).__luprodo.state().seq);
   const before = await seq();
+  const portrait = page.locator('.lp-init.is-hostile .lp-init__frame').first();
+  await expect(portrait).toHaveAccessibleName(/.+ · Инициатива -?\d+/);
+  await portrait.tap();
+  const caption = page.locator('.lp-init-caption');
+  await expect(caption).toBeInViewport({ ratio: 1 });
+  await expect(caption).toHaveText((await portrait.getAttribute('aria-label')) ?? '');
   const slot = page.locator('.lp-hand-ribbon .lp-slot').first();
   await slot.tap();
   await page.locator('.lp-init.is-hostile .lp-init__frame').first().tap();

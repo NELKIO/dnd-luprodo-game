@@ -202,7 +202,15 @@ export const level20Actions = [
     targeting: self,
     resolution: auto,
     limits: { per: 'longRest', count: 1 },
-    outcomes: { always: [{ e: 'applyStatus', status: 'holyNimbus', duration: { minutes: 1 } }] },
+    outcomes: { always: [{ e: 'applyStatus', status: 'holyNimbus', duration: { minutes: 10 } }] },
+  }),
+  A.action('dismissHolyNimbus', {
+    icon: 'holyNimbus',
+    tags: [],
+    economy: 'free',
+    targeting: self,
+    resolution: auto,
+    outcomes: { always: [{ e: 'removeStatus', from: 'self', status: 'holyNimbus' }] },
   }),
   A.action('commune', {
     icon: 'divine-intervention',
@@ -229,20 +237,25 @@ export const level20Statuses = [
   A.status('holyNimbus', {
     icon: 'holyNimbus',
     groups: ['magical'],
-    modifiers: [{ m: 'grant', reactions: ['nimbusWard'] }],
+    modifiers: [
+      { m: 'grant', actions: ['dismissHolyNimbus'] },
+      {
+        m: 'rollMode',
+        on: { roll: 'save' },
+        mode: 'advantage',
+        when: { p: 'creatureType', who: 'attacker', in: ['fiend', 'undead'] },
+      },
+    ],
     auras: [
       { radius: { m: 9 }, affects: 'all', modifiers: [{ m: 'tag', tags: ['brightLight', 'sunlight'] }] },
       {
         radius: { m: 9 },
         affects: 'enemies',
-        onTurnStart: [{ e: 'damage', type: 'radiant', amount: { sum: [10, { pb: 'self' }] } }],
+        onTurnStart: [
+          { e: 'damage', type: 'radiant', amount: { sum: [{ abilityMod: 'cha', of: 'source' }, { pb: 'source' }] } },
+        ],
       },
     ],
-  }),
-  A.status('nimbusWard', {
-    icon: 'holyNimbus',
-    modifiers: [{ m: 'rollMode', on: { roll: 'save' }, mode: 'advantage', when: { p: 'action', isSpell: true } }],
-    endsOn: [{ event: 'saveRolled', as: 'actor' }],
   }),
 ];
 // Like Portent and Power Word Heal, these decisions need prompt metadata but
@@ -279,28 +292,5 @@ export const level20Reactions = [
     if: { p: 'hasFeature', who: 'self', feature: 'boonOfEnergyResistance' },
     // The choice carries both the damage type and target; no fixed damage packet.
     do: [{ e: 'resource', who: 'self', res: 'reaction', delta: -1 }],
-  }),
-  // The caster is bound as `attacker` in beforeAction, but not in a save modifier.
-  // This automatic observer costs no reaction and covers area spells too.
-  A.reaction('nimbusWard', {
-    icon: 'holyNimbus',
-    window: 'beforeAction',
-    scope: { observerWithin: { m: 1600 } },
-    prompt: 'auto',
-    cost: [],
-    if: {
-      all: [
-        { p: 'action', isSpell: true },
-        { p: 'creatureType', who: 'attacker', in: ['fiend', 'undead'] },
-      ],
-    },
-    do: [
-      {
-        e: 'applyStatus',
-        to: 'self',
-        status: 'nimbusWard',
-        duration: { until: 'endOfTurn', whose: 'attacker', which: 'current' },
-      },
-    ],
   }),
 ];

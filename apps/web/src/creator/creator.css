@@ -823,6 +823,12 @@
   border-bottom: 1px solid var(--bronze);
   box-shadow: 0 6px 12px var(--ink);
 }
+.cc-magic-tools .cc-reset-choice {
+  color: var(--gold);
+  border-color: currentColor;
+  white-space: normal;
+  justify-content: center;
+}
 .cc-magic-tools input {
   flex: 1;
   min-width: 0;
@@ -1783,6 +1789,11 @@
   .cc-tools .cc-seg button {
     min-height: 42px;
   }
+  /* Leave the entire navigation rail (including Sheet) tappable below the header. */
+  .cc-tools .cc-popover {
+    top: calc(100% + 56px);
+    max-height: calc(100dvh - 100% - 64px - env(safe-area-inset-bottom));
+  }
   .cc-tabpanel .cc-swatch {
     min-height: 0;
   }
@@ -1867,6 +1878,8 @@
     inset-inline: 12px;
     margin-inline: auto;
     max-width: calc(100% - 24px);
+  }
+  .cc-head :where(.cc-presets, .cc-advisor) .cc-popover {
     max-height: calc(100dvh - 124px);
   }
   .cc-body {

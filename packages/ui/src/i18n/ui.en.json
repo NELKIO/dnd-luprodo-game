@@ -83,6 +83,7 @@
   "ui.hud.npcSpeed.label": "Combat speed: {speed}",
   "ui.hud.npcSpeed.tooltip": "Combat speed: 1x → 1.5x → 2x",
   "ui.hud.tab.core": "Core",
+  "ui.hud.requiredPoints": "Pick {needed} points: {picked}/{needed}",
   "ui.hud.points": "Choose up to {needed} impact points · {picked}/{needed}",
   "ui.hud.removePoint": "Remove point {n}",
   "ui.hud.healingLeft": "Healing left: {remaining}/{pool} HP",

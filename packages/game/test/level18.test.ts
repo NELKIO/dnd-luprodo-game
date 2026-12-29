@@ -110,7 +110,7 @@ describe('tier 18', () => {
     cast(lock, 'powerWordKill', { entities: [boss.id] });
     expect(lock.resources.mysticArcanum9?.current).toBe(0);
     expect(lock.resources.spellSlot).toEqual(pact);
-    cast(wizard, 'meteorSwarm', { points: [{ x: 20, y: 0, z: 10 }] }, 9);
+    cast(wizard, 'meteorSwarm', { points: [18, 19, 20, 21].map((x) => ({ x, y: 0, z: 10 })) }, 9);
     expect(wizard.resources.spellSlot?.byLevel?.[8]).toBe(0);
     expect(boss.hp.current).toBeLessThan(boss.hp.max);
   });
@@ -134,6 +134,10 @@ describe('tier 18', () => {
     turn(b, wizard);
     const meteor = scoreCandidates(state, wizard.id, content, map).find((c) => c.tag === 'aoe:meteorSwarm')?.cmd;
     if (meteor?.t !== 'useAction' || !meteor.targets.points?.length) throw Error('no safe impact');
+    expect(new Set(meteor.targets.points.map((p) => JSON.stringify(p))).size).toBe(4);
+    expect(
+      validateAction(state, wizard.id, meteor.action, meteor.targets, { slotLevel: 9 }, content, map, 'submit').ok,
+    ).toBe(true);
     for (const p of meteor.targets.points)
       for (const id of party) {
         const { x, z } = actorOf(b, id).pos;

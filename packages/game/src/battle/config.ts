@@ -1,9 +1,11 @@
 import { BATTLE_ENEMIES, ENCOUNTER_PRESETS, MYTHIC_BOSSES } from '@luprodo/content';
 import {
   type ContentBundle,
+  createRng,
   DEFAULT_HOUSE_RULES,
   type HouseRules,
   type MapDef,
+  nextU32,
   type PlayerId,
   queries,
   type WeatherId,
@@ -56,6 +58,15 @@ export function battleBudget(levels: readonly number[]) {
   };
 }
 
+/** Warn about vulnerable low-level slots independently of the aggregate XP cap. */
+export function mixedLevelRisk(levels: readonly number[], budget: { low: number; xp: number }, autoMatched = true) {
+  if (levels.length < 2) return;
+  const min = Math.min(...levels);
+  const max = Math.max(...levels);
+  const belowLow = autoMatched && budget.xp < budget.low;
+  if (max - min >= 5 || (max > min && belowLow)) return { min, max, belowLow };
+}
+
 interface EncounterEnemy {
   templateId: string;
   cr: number;
@@ -88,6 +99,7 @@ export function matchHighLevelEnemies<T extends EncounterEnemy>(
   cap: number,
   profile: ReadonlySet<string> | null,
   variation: number,
+  seed?: string,
 ): T[] {
   const level = Math.floor(alpha.avgLevel);
   const high = alpha.high ?? (BATTLE_HIGH_XP[level] ?? 0) * alpha.count;
@@ -158,7 +170,7 @@ export function matchHighLevelEnemies<T extends EncounterEnemy>(
         usedRoles.size * 0.55 -
         Math.abs(desired - members.length) * 1.5 +
         preferred(lead) * 0.6 +
-        (level >= 8 && !solo ? lead.cr * 1.5 : 0) +
+        (level >= 8 && !solo ? Math.min(lead.cr, 17) * 1.5 : 0) +
         (solo && level >= 5 && members.length === 1 ? 4 : 0);
       const prev = formations.get(signature);
       if (!prev || prev.score < score) formations.set(signature, { members, xp, score });
@@ -190,6 +202,21 @@ export function matchHighLevelEnemies<T extends EncounterEnemy>(
             ? e.cr === best.cr && (level === 14 || preferred(e) === preferred(best))
             : e.cr >= Math.min(best.cr, Math.max(8, best.cr - 2)),
       );
+      // Rotate the starting leader, not the finished squad list: successive
+      // variants still visit every affordable peer before repeating a boss.
+      if (best.cr >= 17 && peers.length > 1) {
+        const key = seed ?? `${alpha.avgLevel}:${alpha.count}:${cap}:${[...(profile ?? [])].sort().join(',')}`;
+        // Preserve the four-boss showcase when the full L17/18 catalog
+        // is available. Seeded encounters also rotate in the Chrono Archon.
+        const showcase =
+          seed === undefined &&
+          level <= 18 &&
+          peers.filter((e) => classicMythics.has(e.templateId)).length === classicMythics.size;
+        const span = showcase ? classicMythics.size : peers.length;
+        const head = peers.splice(0, span);
+        const offset = nextU32(createRng(`leader:${key}`)) % span;
+        peers.unshift(...head.slice(offset), ...head.slice(0, offset));
+      }
       // Round-robin across leaders first, then across their distinct escorts.
       const groups = peers.map((lead) => valid.filter((f) => f.members[0] === lead));
       const choices = Array.from({ length: Math.max(...groups.map((group) => group.length)) }, (_, i) =>

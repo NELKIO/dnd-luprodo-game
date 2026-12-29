@@ -334,6 +334,33 @@ describe('combat log reading position', () => {
 });
 
 describe('touch and desktop tactical preview', () => {
+  it('requires all four Meteor Swarm centers even when a partial preview is legal', () => {
+    const base = createMockSession('combat');
+    for (const n of [0, 1, 2, 3, 4, 3]) {
+      const snap: InputSnapshot = {
+        ...base.input.snapshot(),
+        mode: {
+          kind: 'targeting',
+          targeting: 'area',
+          actor: 'pim',
+          choice: { action: 'meteorSwarm' },
+          picked: [],
+          points: Array.from({ length: n }, (_, x) => ({ x, y: 0, z: 1 })),
+          needed: 4,
+          minPoints: 4,
+        },
+        canConfirm: n > 0,
+      };
+      const input = { ...base.input, mode: snap.mode, snapshot: () => snap };
+      const html = render({ ...base, input, vm: { ...base.vm, hoverInfo: () => target } });
+      expect(html).toContain(`Выберите 4 точки: ${n}/4`);
+      const confirm = html.match(/<button[^>]*lp-targeting__confirm[^>]*>/)?.[0];
+      expect(confirm).toBeDefined();
+      expect(confirm?.includes('disabled')).toBe(n < 4);
+      expect(html.match(/class="lp-targeting__pick"/g) ?? []).toHaveLength(n);
+      expect(html).toContain('lp-btn--ghost');
+    }
+  });
   it('TapPreview disables the implicit active circle and never replays beginAction for a stale double tap', () => {
     const base = createMockSession('combat');
     const snap: InputSnapshot = {

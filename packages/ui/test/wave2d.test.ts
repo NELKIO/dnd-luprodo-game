@@ -211,6 +211,7 @@ describe('2D-3: Индикатор призывов в полосе инициа
             ...baseInit.entries,
             {
               entityId: summonId,
+              slotKey: `${summonId}:normal`,
               name: { text: 'Духовное оружие' },
               faction: 'party',
               initiative: 15,
@@ -276,6 +277,7 @@ describe('2D-3: Индикатор призывов в полосе инициа
             ...baseInit.entries,
             {
               entityId: summonId,
+              slotKey: `${summonId}:normal`,
               name: { text: 'Духовное оружие' },
               portrait: 'spiritual-weapon',
               faction: 'party',

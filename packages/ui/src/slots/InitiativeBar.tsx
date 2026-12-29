@@ -68,6 +68,10 @@ export function BellScore({ bell }: { bell: BellVM }) {
   );
 }
 
+function initiativeKey(entry: InitiativeEntryVM, index: number) {
+  return entry.slotKey ?? `entity:${entry.entityId}:${index}`;
+}
+
 export function InitiativeBar(_: SlotProps) {
   const t = useT();
   const data = useHudValue((vm, s) => {
@@ -78,7 +82,7 @@ export function InitiativeBar(_: SlotProps) {
     const legendary: Record<string, LegendaryPool[]> = {};
     for (const e of init.entries) {
       const ent = st.entities[e.entityId];
-      if (ent && e.life !== 'dead') {
+      if (ent && e.life !== 'dead' && !legendary[e.entityId]) {
         for (const id of LEGENDARY_POOLS) {
           const pool = ent.resources[id];
           const def = s.content.resources[id];
@@ -134,7 +138,15 @@ export function InitiativeBar(_: SlotProps) {
       }
     }
   }
-  const current = data.init.entries[data.init.currentIndex]?.entityId;
+  const [tapped, setTapped] = useState<string | null>(null);
+  const tappedEntry = mobile && !data.targeting && data.init.entries.find((e, i) => initiativeKey(e, i) === tapped);
+  useEffect(() => {
+    if (!tapped) return;
+    const timer = setTimeout(() => setTapped(null), 3000);
+    return () => clearTimeout(timer);
+  }, [tapped]);
+  const activeEntry = data.init.entries[data.init.currentIndex];
+  const current = activeEntry && initiativeKey(activeEntry, data.init.currentIndex);
   useEffect(() => {
     if (!mobile || !current) return;
     list.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
@@ -142,7 +154,8 @@ export function InitiativeBar(_: SlotProps) {
   if (!data.init.inCombat) return null;
   const portraits = data.init.entries.map((e, i) => (
     <InitEntry
-      key={`entity:${e.entityId}`}
+      key={initiativeKey(e, i)}
+      onTap={setTapped}
       e={e}
       index={i}
       inspected={!!e.inspected || data.inspected === e.entityId}
@@ -168,6 +181,11 @@ export function InitiativeBar(_: SlotProps) {
   return (
     <div className={`lp-initiative-wrap${data.init.bell ? ' lp-bell-stack' : ''}`}>
       {data.init.bell && <BellScore bell={data.init.bell} />}
+      {tappedEntry && (
+        <div className="lp-init-caption lp-frame" role="status">
+          {t(tappedEntry.name)} · {t('ui.hud.initiative', { n: tappedEntry.initiative })}
+        </div>
+      )}
       <div className="lp-initiative">
         <div className="lp-initiative__round">
           <span className="lp-initiative__roundlabel">{t('ui.hud.round', { n: data.init.round })}</span>
@@ -187,6 +205,7 @@ const InitEntry = memo(
     inspected: boolean;
     targeting: boolean;
     paired: boolean;
+    onTap(key: string): void;
     onHover(id: string | null): void;
     onFocus(id: string | null): void;
     summon?: SummonMeta | undefined;
@@ -228,6 +247,7 @@ const InitEntry = memo(
       .join(' ');
     const name = t(e.name);
     const bond = bondLabel(t, props.summon?.bond);
+    const initiative = t('ui.hud.initiative', { n: e.initiative });
     const frameTitle =
       canSwitchTurn && !e.current ? t('ui.initiative.switchTurn') : t('ui.hud.focusTarget', { who: name });
     const hpPct = e.hp && e.hp.max > 0 ? Math.max(0, Math.min(100, (e.hp.shown / e.hp.max) * 100)) : 0;
@@ -246,6 +266,7 @@ const InitEntry = memo(
         className={cls}
         style={{ '--i': props.index } as CSSProperties}
         data-init-entity={e.entityId}
+        data-init-slot={initiativeKey(e, props.index)}
         data-inspected={props.inspected ? '1' : undefined}
         data-summon={isSummon ? '1' : undefined}
       >
@@ -253,7 +274,7 @@ const InitEntry = memo(
           type="button"
           className="lp-init__frame lp-portrait-frame"
           data-lp-portrait-target="1"
-          aria-label={bond ? `${name} · ${bond}` : name}
+          aria-label={[name, initiative, bond].filter(Boolean).join(' · ')}
           aria-current={e.current ? 'true' : undefined}
           aria-pressed={props.inspected || undefined}
           title={props.targeting ? undefined : bond || frameTitle}
@@ -281,6 +302,7 @@ const InitEntry = memo(
               ev.currentTarget.blur();
               return targetPortrait(session.input, pickOf(), mobile);
             }
+            if (mobile) props.onTap(initiativeKey(e, props.index));
             if (mobile && !party && props.inspected) return setWindows((w) => ({ ...w, sheet: e.entityId }));
             // Switching already emits turnStarted, including restored shared turns.
             if (!party || !canSwitchTurn) session.input.focus?.(e.entityId);
@@ -329,7 +351,7 @@ const InitEntry = memo(
                 ))}
             </span>
           )}
-          <span className="lp-init__score" title={t('ui.hud.initiative', { n: e.initiative })}>
+          <span className="lp-init__score" title={initiative}>
             {e.initiative}
           </span>
           {e.ac !== undefined && e.life !== 'dead' ? (

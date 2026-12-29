@@ -140,6 +140,13 @@ test('Manual 18 → 20 upgrade links to both apex choices and rolls them back at
   await choices.getByRole('button', { name: /Signature Spells/ }).click();
   await pick('[data-level-apply]');
   await expect(page.locator('[data-creator-capstone]')).toBeFocused();
+  await pick('[data-creator-circle-filter="9"]');
+  await page.locator('[data-creator-search]').fill('meteor');
+  await expect(page.locator('[data-creator-capstone]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Required choice hidden · Reset filter' }).click();
+  await expect(page.locator('[data-creator-search]')).toHaveValue('');
+  await expect(page.locator('[data-creator-circle-filter="0"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-creator-capstone]')).toBeVisible();
   const guide = page.locator('.cc-guide select');
   const boon = await guide.locator('option').filter({ hasText: 'Epic Boon' }).getAttribute('value');
   if (!boon) throw Error('Missing guided level 19 choice');
@@ -152,6 +159,138 @@ test('Manual 18 → 20 upgrade links to both apex choices and rolls them back at
   await pick('[data-creator-tab="skills"]');
   await expect(page.locator('[data-creator-boon-panel],[data-creator-capstone]')).toHaveCount(0);
   await expect(page.locator('[data-creator-errors="0"]')).toBeAttached();
+});
+
+async function browserBack(page: Page, discard: boolean) {
+  const dialog = page.waitForEvent('dialog');
+  const back = page.goBack();
+  const prompt = await dialog;
+  expect(prompt.type()).toBe('confirm');
+  if (discard) await prompt.accept();
+  else await prompt.dismiss();
+  await back;
+}
+
+test('Browser Back: cancel preserves a level 20 wizard and filters; reload recovers without saving', async ({
+  page,
+}) => {
+  await creator(page);
+  await page.locator('[data-creator-tab="class"]').click();
+  await page.locator('[data-creator-class="wizard"]').click();
+  await page.locator('[data-creator-level-pick="20"]').click();
+  await page.locator('[data-creator-name]').fill('Nova');
+  await page.locator('[data-creator-tab="skills"]').click();
+  await page.locator('[data-creator-circle-filter="9"]').click();
+  await page.locator('[data-creator-search]').fill('meteor');
+  await browserBack(page, false);
+  await expect(page).toHaveURL(/page=creator&lang=en/);
+  await expect(page.locator('[data-creator-upgrade]')).toContainText('20');
+  await expect(page.locator('[data-creator-search]')).toHaveValue('meteor');
+  await expect(page.locator('[data-creator-spell="meteorSwarm"]')).toBeVisible();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.reload();
+  await expect(page.locator('[data-creator-name]')).toHaveValue('Nova');
+  await expect(page.locator('[data-creator-upgrade]')).toContainText('20');
+  await expect(page.locator('[data-creator-roster]')).toHaveValue('');
+  await browserBack(page, true);
+  await expect(page.locator('[data-hub]')).toBeVisible();
+  await page.goForward();
+  await expect(page.locator('[data-creator-upgrade]')).toContainText('3');
+});
+
+test('Browser Back: cancelling Forward preserves its destination and the selected editor language', async ({
+  page,
+}) => {
+  await creator(page);
+  await page.locator('[data-creator-back]').click();
+  await page.goBack();
+  await page.locator('[data-creator-name]').fill('Nova');
+  await page.locator('[data-lang-btn="ru"]').click();
+  const forward = async (discard: boolean) => {
+    const dialog = page.waitForEvent('dialog');
+    const navigation = page.goForward();
+    const prompt = await dialog;
+    expect(prompt.message()).toContain('несохранённые');
+    if (discard) await prompt.accept();
+    else await prompt.dismiss();
+    await navigation;
+  };
+  await forward(false);
+  await expect(page).toHaveURL(/page=creator(?!.*lang=en)/);
+  await expect(page.locator('[data-creator-name]')).toHaveValue('Nova');
+  await forward(true);
+  await expect(page.locator('[data-hub]')).toBeVisible();
+});
+
+test('Browser Back: cancel preserves a renamed map, save clears the recovery draft', async ({ page }) => {
+  await page.goto('/?lang=en');
+  await page.locator('[data-menu-map-editor]').click();
+  const name = page.locator('.me-name');
+  await name.fill('Courtyard 20');
+  await browserBack(page, false);
+  await expect(page).toHaveURL(/page=map-editor&lang=en/);
+  await expect(name).toHaveValue('Courtyard 20');
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.reload();
+  await expect(name).toHaveValue('Courtyard 20');
+  expect(await page.evaluate(() => localStorage.getItem('luprodo:customMaps:v1'))).toBeNull();
+  await page.locator('.me-save').click();
+  await page.goBack();
+  await expect(page.locator('[data-hub]')).toBeVisible();
+  await page.goForward();
+  await expect(name).not.toHaveValue('Courtyard 20');
+});
+
+test.describe('Mobile Tools', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test('Escape, outside tap and build code import dismiss Tools', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await creator(page);
+    const tools = page.locator('.cc-tools');
+    const toggle = tools.locator('summary');
+    await toggle.tap();
+    await page.keyboard.press('Escape');
+    await expect(tools).not.toHaveAttribute('open');
+    await expect(toggle).toBeFocused();
+    await toggle.tap();
+    await page.locator('[data-creator-name]').tap();
+    await expect(tools).not.toHaveAttribute('open');
+    await toggle.tap();
+    await tools.locator('[data-share-code]').tap();
+    await expect(tools).not.toHaveAttribute('open');
+    const code = await page.evaluate(() => navigator.clipboard.readText());
+    expect(code).toMatch(/^LUPRODO/);
+    await toggle.tap();
+    page.once('dialog', (dialog) => dialog.accept(code));
+    await tools.locator('[data-import-code]').tap();
+    await expect(tools).not.toHaveAttribute('open');
+    await expect(page.locator('.cc-head')).toBeFocused();
+    await page.locator('.cc-sheet-toggle').tap();
+    await expect(page.locator('[data-sheet-hp]')).toBeVisible();
+  });
+  test('JSON import closes Tools and Sheet accepts a real tap', async ({ page }) => {
+    await page.goto('/?lang=ru');
+    await page.locator('[data-menu-creator]').tap();
+    const tools = page.locator('.cc-tools');
+    const toggle = tools.locator('summary');
+    await toggle.tap();
+    const download = page.waitForEvent('download');
+    await page.locator('[data-creator-export]').tap();
+    const file = await (await download).path();
+    await expect(page.locator('[data-creator-toast]')).toBeVisible();
+    if ((await tools.getAttribute('open')) === null) await toggle.tap();
+    await expect(tools).toHaveAttribute('open', '');
+    const sheet = page.locator('.cc-sheet-toggle');
+    const bounds = await sheet.boundingBox();
+    const popover = await tools.locator('.cc-popover').boundingBox();
+    if (!bounds || !popover) throw Error('Missing Sheet or Tools');
+    expect(popover.y).toBeGreaterThanOrEqual(bounds.y + bounds.height);
+    await tools.locator('input[type=file]').setInputFiles(file);
+    await expect(tools).not.toHaveAttribute('open');
+    await expect(page.locator('.cc-head')).toBeFocused();
+    await sheet.tap();
+    await expect(page.locator('[data-sheet-hp]')).toBeVisible();
+  });
 });
 
 test('Blocked storage never reports a durable save; declining discard keeps the edited hero', async ({ page }) => {
@@ -197,6 +336,8 @@ test('JSON preview leaves the original sheet intact; deletion cannot transfer to
   expect(await page.evaluate((k) => localStorage.getItem(k), key)).toBe(original);
   await page.reload();
   if (await page.locator('[data-menu-creator]').count()) await page.locator('[data-menu-creator]').click();
+  await expect(roster).toHaveValue('');
+  page.once('dialog', (dialog) => dialog.accept());
   await presets.click();
   await page.locator('[data-creator-new]').click();
   await name.fill('Beryl');
@@ -212,6 +353,47 @@ test('JSON preview leaves the original sheet intact; deletion cannot transfer to
   await page.locator('[data-creator-delete]').click();
   await expect(page.locator('[data-creator-delete]')).toContainText('Beryl');
   await expect(roster.locator('option')).toHaveCount(2);
+});
+
+test('Thief’s Reflexes: only the current initiative slot highlights, without duplicate keys', async ({ page }) => {
+  test.setTimeout(90000);
+  const keyWarnings: string[] = [];
+  page.on('console', (message) => {
+    if (/same key|unique .*key/i.test(message.text())) keyWarnings.push(message.text());
+  });
+  await creator(page);
+  const click = (selector: string) => page.locator(selector).first().click();
+  await click('[data-creator-tab="class"]');
+  await click('[data-creator-class="rogue"]');
+  await click('[data-creator-level-pick="20"]');
+  await click('[data-creator-subclass="thief"]');
+  await click('[data-creator-battle]');
+  await click('[data-team="alpha"] .bl-recruit');
+  await click('[data-alpha-tab="archetypes"]');
+  await click('[data-archetype-level="1"]');
+  await click('[data-pick-archetype="classWizard"]');
+  await expect(page.locator('[data-mixed-levels]')).toContainText('1–20');
+  await page.locator('[data-team="alpha"] [data-slot-remove]').last().click();
+  await expect(page.locator('[data-mixed-levels]')).toHaveCount(0);
+  const remove = '[data-team="beta"] [data-slot-remove]';
+  while (await page.locator(remove).count()) await click(remove);
+  await click('[data-team="beta"] .bl-recruit');
+  await click('[data-beta-tab="bestiary"]');
+  await click('[data-bestiary-enemy="scout"]');
+  await page.locator('[data-battle-seed]').fill('apex-20');
+  await click('[data-battle-start]');
+  await expect(page.locator('[data-game][data-ready="1"]')).toBeVisible({ timeout: 60000 });
+  const reflexes = page.locator('[data-init-slot$=":reflexes"]');
+  await expect(reflexes).toBeVisible({ timeout: 60000 });
+  const id = await reflexes.getAttribute('data-init-entity');
+  const turns = page.locator(`[data-init-entity="${id}"]`);
+  await expect(turns).toHaveCount(2);
+  const active = page.locator('.lp-init.is-current:has([aria-current="true"])');
+  await expect(active).toHaveAttribute('data-init-slot', `${id}:normal`);
+  await click('button.lp-endturn');
+  await click('button.lp-endturn.is-confirming');
+  await expect(active).toHaveAttribute('data-init-slot', `${id}:reflexes`);
+  expect(keyWarnings).toEqual([]);
 });
 
 async function startWizard(page: Page) {
@@ -320,10 +502,20 @@ test('Meteor Swarm: All → Core → Show all → four real map clicks → confi
   await click('[data-action="meteorSwarm"]');
   const chip = page.locator('[data-impact-count]');
   await expect(chip).toHaveAttribute('data-impact-count', '0');
+  const confirm = page.locator('.lp-targeting__confirm');
+  await expect(chip).toContainText('Pick 4 points: 0/4');
+  await expect(confirm).toBeDisabled();
   for (const [i, x] of [540, 610, 680, 750].entries()) {
     await page.mouse.click(x, 340);
     await expect(chip).toHaveAttribute('data-impact-count', String(i + 1));
+    await expect(chip).toContainText(`Pick 4 points: ${i + 1}/4`);
+    if (i < 3) await expect(confirm).toBeDisabled();
   }
+  await expect(confirm).toBeEnabled();
+  await chip.locator('button').last().click();
+  await expect(confirm).toBeDisabled();
+  await page.mouse.click(750, 340);
+  await expect(confirm).toBeEnabled();
   await click('.lp-targeting__confirm');
   if (await page.locator('.lp-targeting [role=alert]').count()) await click('.lp-targeting__confirm');
   await expect

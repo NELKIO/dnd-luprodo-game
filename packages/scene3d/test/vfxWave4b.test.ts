@@ -373,7 +373,7 @@ it('dispatches declarations, reactions, natural 20s and staggered AoE contacts v
       seq: ++seq,
       actor,
       action: 'meteorSwarm',
-      targets: { point: centers[0], points: centers },
+      targets: { point: centers[0], points: centers.slice(1) },
     };
     const damage = [3, 0, 2, 1].map(
       (i): GameEvent => ({

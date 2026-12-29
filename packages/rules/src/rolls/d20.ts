@@ -55,6 +55,8 @@ export interface D20TestParams {
   who: EntityId;
   /** Цель атаки (её `against`-модификаторы и КД). */
   against?: EntityId;
+  /** Creature forcing this save, bound as `attacker` so `source` still names the status originator. */
+  source?: EntityId;
   /** Характеристика спасброска/проверки; для проверки навыка по умолчанию — характеристика навыка. Для атаки — `attack.ability`. */
   ability?: Ability;
   skill?: string;
@@ -204,7 +206,10 @@ export function prepareD20(
     ...p.event,
   };
   const own = collectModifiers(state, p.who, content, {
-    ...(p.against !== undefined ? { roles: { target: p.against } } : {}),
+    roles: {
+      target: p.against,
+      attacker: p.kind === 'save' || p.kind === 'concentration' ? p.source : undefined,
+    },
     event,
   });
   const theirs =

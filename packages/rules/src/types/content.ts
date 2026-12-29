@@ -287,7 +287,7 @@ export interface ActionDef extends Provenance {
   costs?: { res: ResourceId; amount: number; level?: number | 'chosenSlot' }[];
   /** Доступность (+ объяснение в UI). */
   requires?: Condition;
-  targeting: Targeting;
+  targeting: ActionTargeting;
   resolution: ActionResolution;
   outcomes: ActionOutcomes;
   spell?: SpellInfo;
@@ -321,6 +321,10 @@ export type Targeting =
       range?: Distance;
       filter?: Condition;
     };
+
+/** Effective actions can require a minimum number of centers in addition to the pack's maximum. */
+export type ActionTargeting =
+  Exclude<Targeting, { type: 'area' }> | (Extract<Targeting, { type: 'area' }> & { minPoints?: number });
 
 // ─── §7. Статусы и модификаторы ──────────────────────────────────────────────
 

@@ -621,7 +621,12 @@ export function createViewModels(deps: VmDeps): ViewModels {
     let blockMinIndex = cs.index;
     for (let i = 0; i < cs.order.length; i++) {
       const id = cs.order[i]?.entityId;
-      if (id && (groupSet.has(id) || doneSet.has(id))) {
+      if (
+        !cs.order[cs.index]?.thiefReflexesSlot &&
+        !cs.order[i]?.thiefReflexesSlot &&
+        id &&
+        (groupSet.has(id) || doneSet.has(id))
+      ) {
         blockMinIndex = Math.min(blockMinIndex, i);
       }
     }
@@ -842,17 +847,23 @@ export function createViewModels(deps: VmDeps): ViewModels {
       reasons,
       ...(def.spell ? { spellLevel: def.spell.level } : {}),
       ...(upcast ? { upcast, slotOptions: slotOptions(c, def, upcast) } : {}),
-      ...(t.type === 'area' && t.maxPoints ? { maxPoints: t.maxPoints } : {}),
+      ...(t.type === 'area' && t.maxPoints ? { maxPoints: t.maxPoints, minPoints: t.minPoints ?? 1 } : {}),
       ...(mass && t.type === 'creature' ? { healingPool: mass.pool ?? 700 } : {}),
       ...(upcastHints ? { upcastHints } : {}),
       ...(variants?.length ? { variants } : {}),
       concentration: def.spell?.concentration === true,
       ...(breaksConcentration ? { breaksConcentration } : {}),
-      ...(uses
-        ? { uses, usesDisplay: itemDef ? ('count' as const) : ('ratio' as const) }
-        : pool
-          ? { uses: { current: pool.current, max: pool.max }, usesDisplay: 'ratio' as const }
-          : {}),
+      ...(itemId && itemDef?.charges && !itemDef.use?.consume
+        ? {
+            uses: { current: s.items[itemId]?.charges ?? itemDef.charges.max, max: itemDef.charges.max },
+            usesDisplay: 'ratio' as const,
+            recharge: itemDef.charges.recharge,
+          }
+        : uses
+          ? { uses, usesDisplay: itemDef ? ('count' as const) : ('ratio' as const) }
+          : pool
+            ? { uses: { current: pool.current, max: pool.max }, usesDisplay: 'ratio' as const }
+            : {}),
       targeting: t.type,
       ...(range !== undefined ? { range } : {}),
       ...(t.type === 'area' ? { aoe: { shape: t.shape, size: toMeters(t.size) } } : {}),
@@ -1013,19 +1024,21 @@ export function createViewModels(deps: VmDeps): ViewModels {
       const faction = c?.faction ?? 'hostile';
       const linked = faction === 'party' && prevParty;
       prevParty = faction === 'party';
-      const inTurnGroup = tg.inMultiGroup && (tg.groupSet.has(o.entityId) || tg.doneSet.has(o.entityId));
-      const turnDone = tg.doneSet.has(o.entityId);
+      const normalBlock = !o.thiefReflexesSlot && !cs.order[cs.index]?.thiefReflexesSlot;
+      const turnDone = normalBlock && tg.doneSet.has(o.entityId);
+      const inCurrentBlock = normalBlock && (tg.groupSet.has(o.entityId) || turnDone);
+      const inTurnGroup = tg.inMultiGroup && inCurrentBlock;
       const canSwitchTurn =
         inTurnGroup &&
         !turnDone &&
         cs.turn.actorId !== o.entityId &&
         tg.canLocalSwitch &&
         (deps.localPlayerId === undefined || controllable(c, deps.localPlayerId, s));
-      const inCurrentBlock = tg.groupSet.has(o.entityId) || turnDone;
       const acted = inCurrentBlock ? turnDone : i < tg.blockMinIndex;
       const resolvedPortrait = resolveEntityPortrait(c);
       const shown = c ? shownHp(c) : 0;
       return {
+        slotKey: `${o.entityId}:${o.thiefReflexesSlot ? 'reflexes' : 'normal'}`,
         entityId: o.entityId,
         name: nameOf(s, o.entityId),
         ...(resolvedPortrait ? { portrait: resolvedPortrait } : {}),

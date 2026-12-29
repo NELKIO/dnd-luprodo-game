@@ -137,12 +137,13 @@ for (const mobile of [false, true]) {
           }
           const boss = Object.values(state.entities).find((c) => c.templateId === 'ancientMagmaWyrm');
           if (!boss || !mage.actions.includes('meteorSwarm')) throw Error('Missing target or Meteor Swarm');
+          const { x, y, z } = boss.pos;
           const sent = session.send({
             t: 'useAction',
             actor,
             action: 'meteorSwarm',
             slotLevel: 9,
-            targets: { points: [boss.pos] },
+            targets: { points: [boss.pos, { x: x + 1, y, z }, { x, y, z: z + 1 }, { x: x + 1, y, z: z + 1 }] },
           });
           if (!sent.ok) throw Error(JSON.stringify(sent.reasons));
           caster = actor;

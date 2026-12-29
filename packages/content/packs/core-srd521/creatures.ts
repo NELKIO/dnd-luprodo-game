@@ -495,7 +495,6 @@ export const hazards: HazardDef[] = [
     layer: 'cloud',
     blocksSight: true,
     duration: { hours: 1 },
-    modifiers: [{ m: 'tag', tags: ['dimLight'] }],
   }),
   A.hazard('grease', {
     layer: 'ground',

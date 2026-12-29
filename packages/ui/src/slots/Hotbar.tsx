@@ -156,7 +156,18 @@ const SlotButton = memo(function SlotButton(props: {
   const label = s.weaponName ? `${name} (${t(s.weaponName)})` : name;
   const arcanumCost = s.costs.find((c) => c.resource?.startsWith('mysticArcanum'));
   const arcanum = arcanumCost?.resource && session.content.resources[arcanumCost.resource];
-  const usesLabel = arcanum && s.uses ? t('ui.hud.arcanumUses', { name: { key: arcanum.name }, ...s.uses }) : undefined;
+  const usesLabel =
+    arcanum && s.uses
+      ? t('ui.hud.arcanumUses', { name: { key: arcanum.name }, ...s.uses })
+      : s.choice.itemId && s.uses && s.usesDisplay === 'ratio'
+        ? [
+            t('ui.fact.charges'),
+            t('ui.hud.uses', s.uses),
+            typeof s.recharge === 'string' && t(`ui.recharge.${s.recharge}`),
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        : undefined;
   const cls = [
     'lp-slot',
     `is-${s.economy}`,

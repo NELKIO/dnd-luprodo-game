@@ -6,8 +6,8 @@ const texts: Record<string, Text> = {
   meteorSwarm: [
     'Метеоритный дождь',
     'Meteor Swarm',
-    'В этом режиме выберите от одной до четырёх разных видимых точек в пределах 1600 м. В каждой сфере радиусом 12 м — 20d6 урона огнём и 20d6 дробящего урона. Ловкость: половина. В пересечении сфер цель получает урон только один раз.',
-    'In this mode choose one to four distinct visible points within 1600 m. Each 12 m radius sphere deals 20d6 fire and 20d6 bludgeoning damage. DEX for half. Overlapping spheres hit a creature only once.',
+    'Выберите четыре разные видимые точки в пределах 1600 м. В каждой сфере радиусом 12 м — 20d6 урона огнём и 20d6 дробящего урона. Ловкость: половина. В пересечении сфер цель получает урон только один раз.',
+    'Choose four distinct visible points within 1600 m. Each 12 m radius sphere deals 20d6 fire and 20d6 bludgeoning damage. DEX for half. Overlapping spheres hit a creature only once.',
   ],
   powerWordKill: [
     'Слово силы: смерть',
