@@ -158,7 +158,7 @@ describe('S4 seasonal presets', () => {
   });
 
   it('keeps blue paths and red AoE edges distinct against sunlit limestone', () => {
-    const settings = resolveS4Settings('high', { preset: 'sakura' });
+    const settings = resolveS4Settings('high', { preset: 'sakura', visualStyle: 'classic' });
     expect(settings.bloom).toMatchObject({ threshold: 1.35, intensity: 0.22 });
     expect(resolveS4Settings('low', { preset: 'sakura' }).bloom.enabled).toBe(false);
     expect(settings.outline.color).toBe('#1e1c2e');
@@ -291,8 +291,8 @@ describe('S4 seasonal presets', () => {
 
 describe('S4 settings, anti-flicker & scene3d option mapping', () => {
   it('resolves 450p high / 360p low presets with zero MSAA and calm dither/bloom', () => {
-    const high = resolveS4Settings('high');
-    const low = resolveS4Settings('low');
+    const high = resolveS4Settings('high', { visualStyle: 'classic' });
+    const low = resolveS4Settings('low', { visualStyle: 'classic' });
     expect(high.internalHeight).toBe(450);
     expect(low.internalHeight).toBe(360);
     expect(low.internalHeight).toBeLessThan(high.internalHeight);
@@ -367,9 +367,9 @@ describe('S4 settings, anti-flicker & scene3d option mapping', () => {
   });
 
   it('builds Scene3DOptions using dynamic-perspective cameraRigs, internalHeight, pixelated, no multisampling', () => {
-    const settings = resolveS4Settings('high');
+    const settings = resolveS4Settings('high', { visualStyle: 'classic' });
     const opts = buildScene3DOptions(settings);
-    expect(opts.materialMode).toBe('toon');
+    expect(opts.materialMode).toBe('pbr');
     expect(opts.internalHeight).toBe(settings.internalHeight);
     expect(opts.pixelated).toBe(true);
     expect(opts.multisampling).toBe(0);
@@ -537,7 +537,7 @@ describe('S4 shaders, postprocess, and materials', () => {
       vignette,
     } as unknown as PostprocessContext;
 
-    const highPost = installS4Post(composer, ctx, resolveS4Settings('high'));
+    const highPost = installS4Post(composer, ctx, resolveS4Settings('high', { visualStyle: 'classic' }));
     expect(toneMapping.mode).toBe(ToneMappingMode.NEUTRAL);
     expect(highlightOutline.blurPass.enabled).toBe(false);
     expect(highlightHover.blurPass.enabled).toBe(false);
@@ -556,12 +556,12 @@ describe('S4 shaders, postprocess, and materials', () => {
     expect(highPost.sanitize?.fragmentShader).toContain('s4SanitizeColor');
     expect(highPost.outline?.fragmentShader).toContain('s4SanitizeColor');
     expect(highPost.paletteDither?.fragmentShader).toContain('s4SanitizeColor');
-    highPost.applyPreset(resolveS4Settings('high', { preset: 'sakura' }));
+    highPost.applyPreset(resolveS4Settings('high', { preset: 'sakura', visualStyle: 'classic' }));
     expect(highPost.bloom?.intensity).toBeCloseTo(0.22);
     expect(highPost.bloom?.luminanceMaterial.threshold).toBeCloseTo(1.35);
     expect(vignette.darkness).toBe(0.04);
     expect(highPost.paletteDither?.uniforms.get('uPalette')?.value).toEqual(packPaletteUniform(S4_PALETTE_SAKURA));
-    highPost.applyPreset(resolveS4Settings('high'));
+    highPost.applyPreset(resolveS4Settings('high', { visualStyle: 'classic' }));
     expect(highPost.bloom?.intensity).toBeCloseTo(0.28);
     expect(highPost.bloom?.luminanceMaterial.threshold).toBeCloseTo(1.2);
     expect(vignette.darkness).toBe(0.16);
@@ -642,7 +642,7 @@ describe('S4 shaders, postprocess, and materials', () => {
       vignette: { offset: 0.28, darkness: 0.42 },
     } as unknown as PostprocessContext;
 
-    const post = installS4Post(composer, ctx, resolveS4Settings('high'), source);
+    const post = installS4Post(composer, ctx, resolveS4Settings('high', { visualStyle: 'classic' }), source);
     expect(post.teamInk).toBeInstanceOf(TeamInk);
     expect(post.teamInk?.inputColorSpace).toBe(THREE.SRGBColorSpace);
     const shader = post.teamInk?.fragmentShader ?? '';
@@ -839,14 +839,16 @@ describe('S4 renderer preset lifecycle', () => {
       expect(explicit.visualStyle).toBe('classic');
       explicit.dispose();
       const fromQuery = createS4Renderer(ctx);
-      expect(fromQuery.visualStyle).toBe('ink');
+      expect(fromQuery.visualStyle).toBe('painterly');
       fromQuery.dispose();
       vi.stubGlobal('location', { search: '?style=not-valid' });
       const renderer = createS4Renderer(ctx);
-      expect(renderer.visualStyle).toBe('monolith');
+      expect(renderer.visualStyle).toBe('grimdark');
       const hooks = factory.mock.calls.at(-1)?.[1].hooks;
-      const metal = new THREE.MeshToonMaterial();
+      const metal = new THREE.MeshStandardMaterial();
+      const toon = new THREE.MeshToonMaterial();
       hooks?.material?.('metal', metal);
+      hooks?.material?.('metal', toon);
       hooks?.postprocess?.(
         { addPass: (pass: EffectPass) => passes.push(pass) } as unknown as EffectComposer,
         { camera, toneMapping: {}, vignette: {} } as unknown as PostprocessContext,
@@ -858,37 +860,43 @@ describe('S4 renderer preset lifecycle', () => {
       mask?.addEventListener('dispose', released);
       const ramps = new Set<THREE.Texture>();
       const colors = new Set<string>();
-      for (const style of ['classic', 'ink', 'astral', 'monolith', 'hd2d', 'classic'] as const) {
+      for (const style of ['classic', 'painterly', 'realism', 'grimdark', 'diorama', 'classic'] as const) {
         renderer.setVisualStyle(style);
         const s = renderer.settings;
         expect(renderer.visualStyle).toBe(style);
         expect(setRenderProfile).toHaveBeenLastCalledWith(s);
-        const pixel = style === 'classic' || style === 'hd2d';
+        const pixel = style === 'classic';
         expect(s.pixelated).toBe(pixel);
-        expect(s.internalHeight).toBe(style === 'classic' ? 450 : style === 'hd2d' ? 720 : undefined);
+        expect(s.internalHeight).toBe(pixel ? 450 : undefined);
         expect(s.multisampling).toBe(pixel ? 0 : 2);
         expect(s.paletteDither.enabled).toBe(pixel);
         expect(post?.paletteDither?.uniforms.get('uDitherParams')?.value.w).toBe(Number(pixel));
         expect(post?.outline?.uniforms.get('uOutlineParams')?.value.z).toBe(s.outline.silhouetteStrength);
         expect(post?.bloom?.intensity).toBeCloseTo(s.bloom.intensity);
         expect(post?.teamInk?.mask).toBe(mask);
-        expect(metal.gradientMap?.image.width).toBe(style === 'ink' ? 3 : 4);
-        if (metal.gradientMap) ramps.add(metal.gradientMap);
-        if (style === 'ink')
-          expect(s.outline).toMatchObject({ color: '#141218', silhouetteStrength: 0.92, creaseStrength: 0.55 });
-        if (style === 'astral') expect(s.outline.silhouetteStrength).toBe(0.35);
-        if (style === 'monolith') expect(s.bloom).toMatchObject({ intensity: 0.55, threshold: 0.95 });
-        if (style === 'hd2d') expect(s.paletteDither.strength).toBe(0.25);
+        expect(toon.gradientMap?.image.width).toBe(4);
+        if (toon.gradientMap) ramps.add(toon.gradientMap);
+        expect(metal.metalness).toBeCloseTo(0.86);
+        expect(metal.roughness).toBeCloseTo(0.255);
+        expect(post?.outline?.uniforms.get('uOutlineStyle')?.value.y).toBe(Number(pixel));
+        expect(post?.teamInk?.enabled).toBe(pixel);
+        expect(post?.macro?.active.value).toBe(Number(style === 'diorama'));
+        expect(post?.contact?.uniforms.get('uOptics')?.value.x > 0).toBe(!pixel);
+        expect(buildScene3DOptions(s).overlayStyle?.pixelSnap).toBe(pixel ? 0.125 : 0);
+        expect((buildScene3DOptions(s).overlayStyle?.softness ?? 0) > 0).toBe(!pixel);
+        if (style === 'realism') expect(scene.three.scene.environmentIntensity).toBe(0.85);
+        if (style === 'grimdark') expect(s.bloom).toMatchObject({ intensity: 0.55, threshold: 0.95 });
         colors.add(sun.color.getHexString());
       }
       expect(colors.size).toBe(5);
       expect(passes).toHaveLength(3);
-      expect(ramps.size).toBe(2);
+      expect(ramps.size).toBe(1); // Only classic allocates a ramp, shared across every switch.
       const releaseRamp = vi.fn();
       for (const ramp of ramps) ramp.addEventListener('dispose', releaseRamp);
       renderer.dispose();
       renderer.dispose();
-      expect(releaseRamp).toHaveBeenCalledTimes(2);
+      expect(releaseRamp).toHaveBeenCalledOnce();
+      toon.dispose();
       expect(released).toHaveBeenCalledOnce();
       expect(unsubscribe).toHaveBeenCalledOnce();
       metal.dispose();
@@ -921,7 +929,7 @@ describe('S4 renderer preset lifecycle', () => {
       const explicit = createS4Renderer(ctx, { settings: { preset: 'twilight' } });
       expect(explicit.preset).toBe('twilight');
       explicit.dispose();
-      const renderer = createS4Renderer(ctx);
+      const renderer = createS4Renderer(ctx, { visualStyle: 'classic' });
       expect(renderer.preset).toBe('sakura');
       await renderer.init();
       const trees = root.getObjectByName('s4:sakura-trees');

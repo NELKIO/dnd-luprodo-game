@@ -390,7 +390,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     opts.multisampling = 0;
     opts.maxFps = opts.maxFps && opts.maxFps > 0 ? Math.min(30, opts.maxFps) : 30;
     opts.maxPixelRatio = 1;
-    if (ctx.softwareRenderer) opts.shadows = false;
+    opts.shadows = false;
   }
   function applyResolution() {
     ctx.canvas.style.imageRendering = pixelated ? 'pixelated' : 'auto';
@@ -424,6 +424,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   renderer.toneMapping = usePost ? THREE.NoToneMapping : THREE.AgXToneMapping;
   renderer.toneMappingExposure = 1;
   const scene = ctx.scene;
+  scene.environmentIntensity = 0.32;
   const fogDensity = opts.fogDensity ?? Math.min(0.02, (map.def.lighting.fog ?? 0.012) * 0.9);
   const indoor = map.def.lighting.mood?.includes('indoor') || map.def.brushes.some((b) => b.tags?.includes('indoor'));
   const fogColor = indoor ? (map.def.id === 'throneHall' ? '#422039' : '#513852') : FOG_COLOR;
@@ -563,7 +564,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     envRt?.dispose();
     envRt = pmrem.fromEquirectangular(environmentSource);
     scene.environment = envRt.texture;
-    scene.environmentIntensity = 0.32;
+    // Exposure and IBL strength belong to the skin, including after context restoration.
   }
   let detachInput: (() => void) | null = null;
   let unsubState: (() => void) | null = null;
@@ -1099,18 +1100,19 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       const loader = assets;
       // Детализация камня (только pbr).
       let detail: DetailMaps | null = null;
-      if (opts.materialMode === 'pbr') {
+      const rich = high && opts.materialMode === 'pbr';
+      if (rich) {
         try {
-          // Бесшовный «грунт» без собственного рисунка плит: рисунок и сетка 2 м — от кита, детализация — только
-          // зерно камня. На `low` без нормалей детализации (−3 выборки на пиксель камня).
           const set = await loader.pbr('dirt');
           detail = {
             albedo: set.map,
-            normal: high ? set.normalMap : null,
-            scale: 1.6,
-            strength: 0.22,
-            normalStrength: 0.35,
+            normal: set.normalMap,
+            arm: set.arm,
+            scale: 2.45,
+            strength: 0.32,
+            normalStrength: 0.38,
           };
+          mats.setTerrainDetail?.(detail);
         } catch (err) {
           if (!disposed) console.warn('scene3d.detail', err);
         }
@@ -1131,7 +1133,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       if (gone()) return;
       for (const r of results) if (r.status === 'rejected') console.warn('scene3d.asset', r.reason);
 
-      if (opts.materialMode === 'pbr') {
+      if (rich) {
         try {
           const hdr = await loader.hdri('qwantani_dusk_2_puresky_2k');
           if (!disposed) {

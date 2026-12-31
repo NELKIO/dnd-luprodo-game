@@ -97,11 +97,11 @@ describe('SkinHost (S4)', () => {
     const { host, real } = setup();
     await host.show(DEFAULT_SKIN);
     expect(real.setVisualStyle).toHaveBeenCalledBefore(real.sync);
-    applyVisualStyle('monolith');
+    applyVisualStyle('grimdark');
     expect(real.sync).toHaveBeenCalledOnce();
     host.dispose();
     applyVisualStyle('classic');
-    expect(real.setVisualStyle.mock.calls).toEqual([['ink'], ['monolith']]);
+    expect(real.setVisualStyle.mock.calls).toEqual([['painterly'], ['grimdark']]);
   });
 
   it('starts in sakura and changes the atmosphere in place without touching state', async () => {

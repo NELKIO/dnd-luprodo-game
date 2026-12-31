@@ -1,5 +1,5 @@
 /** S4 live styles share the scene, camera, passes, animation and input subscriptions. */
-import type { OverlayState, PickResult } from '@luprodo/game';
+import { type OverlayState, type PickResult, readRenderStyle } from '@luprodo/game';
 import type { Renderer, RendererContext } from '@luprodo/render-core';
 import type { GameEvent, GameState, Vec3 } from '@luprodo/rules';
 import { type CharacterAppearance3D, createScene3D, type Scene3D, type Scene3DHooks } from '@luprodo/scene3d';
@@ -8,10 +8,16 @@ import { createS4MaterialHook, retuneS4Lighting } from './materials';
 import type { S4PresetId } from './palette';
 import { installS4Post, type S4Post } from './post';
 import { buildSakuraTrees, createSakuraPetals, isOutdoorMap } from './sakuraDecor';
-import { buildScene3DOptions, resolveS4Settings, S4_PRESETS, type S4Settings, type VisualStyleId } from './settings';
+import {
+  buildScene3DOptions,
+  overlayFor,
+  resolveS4Settings,
+  S4_HIDDEN_DECOR,
+  type S4Settings,
+  type VisualStyleId,
+} from './settings';
 import {
   createLightStabilizer,
-  hideMicroDecor,
   renderHeightOf,
   type S4LightStabilizer,
   snapOrthoCameraToRenderGrid,
@@ -44,20 +50,6 @@ export interface S4Renderer extends Renderer {
   readonly lights: S4LightStabilizer;
 }
 
-function preferredStyle(): VisualStyleId {
-  const valid = (value: string | null) =>
-    value === 'classic' || value === 'astral' || value === 'ink' || value === 'monolith' || value === 'hd2d'
-      ? value
-      : undefined;
-  const preview = valid(new URLSearchParams(globalThis.location?.search).get('style'));
-  if (preview) return preview;
-  try {
-    return valid(globalThis.localStorage?.getItem('luprodo.visualStyle.v1')) ?? 'astral';
-  } catch {
-    return 'astral';
-  }
-}
-
 export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions = {}): S4Renderer {
   const query = new URLSearchParams(globalThis.location?.search).get('preset');
   const mapDef = ctx.session.map.def;
@@ -70,9 +62,14 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
     (['provincialRoad', 'caravanAmbush'].includes(mapDef.id) && !isDarkTime);
   const preset =
     opts.settings?.preset ?? (query === 'twilight' || query === 'sakura' ? query : sunny ? 'sakura' : 'twilight');
-  const visualStyle = opts.visualStyle ?? opts.settings?.visualStyle ?? preferredStyle();
+  const visualStyle = opts.visualStyle ?? opts.settings?.visualStyle ?? readRenderStyle();
   const settings = resolveS4Settings(ctx.quality, { ...opts.settings, preset, visualStyle });
-  const materials = createS4MaterialHook(settings.toonSteps, settings.preset, visualStyle);
+  const materials = createS4MaterialHook(
+    settings.toonSteps,
+    settings.preset,
+    visualStyle,
+    () => settings.quality === 'high',
+  );
   let trees: ReturnType<typeof buildSakuraTrees> | undefined;
   let petals: ReturnType<typeof createSakuraPetals> | undefined;
   let ready = false;
@@ -106,6 +103,9 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
   // Ground scatter assumes a continuous courtyard; otherwise tufts hang in the rifts.
   if (spire || overVoid) options.decorDensity = 0;
   if (opts.appearances) options.appearances = opts.appearances;
+  options.onContextRestored = () => {
+    if (ready) applyAtmosphere();
+  };
   const scene = createScene3D(ctx, options);
   // The actual WebGL backend is known only after creating the drawing context.
   // Resolve before init builds materials and passes, and retain the budget on live switches.
@@ -121,8 +121,16 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
   function applyAtmosphere() {
     // The Spire stage grades its own sky and existing three lights. Even a forced
     // spring preset must not replace that rig, scatter petals or grow trees.
+    for (const name of S4_HIDDEN_DECOR) {
+      const obj = scene.root.getObjectByName(name);
+      if (obj) obj.visible = !settings.antiFlicker.hiddenDecor.includes(name);
+    }
+    if (settings.antiFlicker.stableLights) {
+      stabilizer.collect(scene.root);
+      stabilizer.apply();
+    } else stabilizer.clear();
+    retuneS4Lighting(scene, settings.preset, settings.visualStyle, spire);
     if (spire) return;
-    retuneS4Lighting(scene, settings.preset, settings.visualStyle);
     const spring = settings.preset === 'sakura';
     const outdoor = isOutdoorMap(mapDef) && !overVoid;
     // The trade road has its own groves. The courtyard layout would put a
@@ -131,7 +139,7 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
       spring && outdoor && ctx.session.map.def.id !== 'provincialRoad' && ctx.session.map.def.id !== 'caravanAmbush';
     if (showSakura && !trees) {
       const size = ctx.session.map.def.size;
-      trees = buildSakuraTrees(size, materials.toonRamp);
+      trees = buildSakuraTrees(size, materials.toonRamp, materials.hook);
       petals = createSakuraPetals(size);
       scene.root.add(trees, petals.mesh);
       scene.refreshOccluders?.();
@@ -162,10 +170,8 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
       Object.assign(settings, resolved);
       scene.setRenderProfile(settings);
       materials.setVisualStyle(next, settings.toonSteps);
-      trees?.traverse((node) => {
-        if (node instanceof THREE.Mesh && node.material instanceof THREE.MeshToonMaterial)
-          node.material.gradientMap = materials.toonRamp;
-      });
+      options.overlayStyle = overlayFor(settings);
+      scene.overlay?.setStyle(options.overlayStyle);
       post?.applyPreset(settings);
       if (ready) applyAtmosphere();
     },
@@ -185,7 +191,7 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
       settings.bloom = resolved.bloom;
       materials.setPreset(next);
       // До init стиль прочитает сама сцена; после — меняем уже созданный слой без пересборки.
-      options.overlayStyle = S4_PRESETS[next].overlay;
+      options.overlayStyle = overlayFor(settings);
       scene.overlay?.setStyle(options.overlayStyle);
       post?.applyPreset(settings);
       if (ready) applyAtmosphere();
@@ -200,12 +206,6 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
       if (!scene.presentApi) return; // освобождён посреди загрузки (F9)
       ready = true;
       applyAtmosphere();
-      const anti = settings.antiFlicker;
-      hideMicroDecor(scene.root, anti.hiddenDecor);
-      if (anti.stableLights) {
-        stabilizer.collect(scene.root);
-        stabilizer.apply();
-      }
     },
     sync: (state: GameState) => scene.sync(state),
     stagesMovement: scene.stagesMovement,

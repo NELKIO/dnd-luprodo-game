@@ -1,5 +1,6 @@
 /** Только визуальный декор S4: не участвует в навигации и выборе целей. */
 import type { MapDef } from '@luprodo/rules';
+import type { MaterialHook } from '@luprodo/scene3d';
 import * as THREE from 'three';
 import { createPixelToonRamp } from './palette';
 
@@ -32,19 +33,24 @@ const GROVE = [
 ] as const;
 
 /** Два инстанс-меша на дерево: конические сегменты древесины и ярусы соцветий. */
-export function buildSakuraTrees({ w, d }: CourtSize = DEFAULT_COURT, ramp?: THREE.DataTexture) {
+export function buildSakuraTrees({ w, d }: CourtSize = DEFAULT_COURT, ramp?: THREE.DataTexture, hook?: MaterialHook) {
   const grove = new THREE.Group();
   grove.name = 's4:sakura-trees';
   const wood = new THREE.CylinderGeometry(0.65, 1, 1, 7);
   const bloom = new THREE.DodecahedronGeometry(1);
-  const material = new THREE.MeshToonMaterial({ gradientMap: ramp ?? createPixelToonRamp(4) });
+  const material = hook
+    ? new THREE.MeshStandardMaterial()
+    : new THREE.MeshToonMaterial({ gradientMap: ramp ?? createPixelToonRamp(4) });
+  const bark = hook ? new THREE.MeshStandardMaterial() : material;
+  hook?.('wood', bark);
+  hook?.('foliage', material);
   const transform = new THREE.Object3D();
   const color = new THREE.Color();
   const delta = new THREE.Vector3();
   const batches: THREE.InstancedMesh[] = [];
 
   function batch(geometry: THREE.BufferGeometry, capacity: number, name: string) {
-    const mesh = new THREE.InstancedMesh(geometry, material, capacity);
+    const mesh = new THREE.InstancedMesh(geometry, geometry === wood ? bark : material, capacity);
     mesh.name = name;
     mesh.count = 0;
     mesh.castShadow = true;
@@ -133,7 +139,8 @@ export function buildSakuraTrees({ w, d }: CourtSize = DEFAULT_COURT, ramp?: THR
       for (const mesh of batches) mesh.dispose();
       wood.dispose();
       bloom.dispose();
-      if (!ramp) material.gradientMap?.dispose();
+      if (!ramp && material instanceof THREE.MeshToonMaterial) material.gradientMap?.dispose();
+      if (bark !== material) bark.dispose();
       material.dispose();
     },
   });

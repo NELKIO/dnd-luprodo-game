@@ -103,6 +103,8 @@ export {
   PALETTE,
 } from './materials/palette';
 export { atlasAverages, mutePixels, type RecolorRule, recolorPixels } from './materials/recolor';
+export { createStudioMaterials } from './materials/studio';
+export { createSurfaceLibrary } from './materials/surfaces';
 export {
   createOcclusionCutaway,
   type OcclusionCutaway,

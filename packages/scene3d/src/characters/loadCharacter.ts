@@ -14,6 +14,7 @@ import * as THREE from 'three';
 import type { AssetLoader } from '../assets';
 import type { MaterialFactory, MaterialHook, MaterialKind } from '../materials/palette';
 import { type RecolorRule, recolorTexture } from '../materials/recolor';
+import { cloneSurface } from '../materials/surfaces';
 import { cloneRig, disposeSkeletons } from '../skinned';
 import { SpellGeometry, TAU } from '../vfx/spellGeometry';
 import {
@@ -1113,7 +1114,7 @@ function createSpiritualWeaponCharacter(
   };
   const makeMat = (req: Parameters<MaterialFactory['get']>[0], baseOpacity: number, baseEmissiveIntensity: number) => {
     // Клонируем материал фабрики для индивидуального fade при смерти (без мутации кэша и с сохранением S4-хука).
-    const m = mats.get(req).clone();
+    const m = cloneSurface(mats.get(req));
     m.transparent = true;
     m.opacity = baseOpacity;
     const em = m as THREE.Material & { emissiveIntensity?: number };

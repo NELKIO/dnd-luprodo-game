@@ -1,275 +1,20 @@
-/* Shared art direction. Keep the skin's original tokens intact for Classic. */
-[data-visual-style="astral"] {
-  --vs-base: #0d1118;
-  --vs-raised: #151c28;
-  --vs-panel: linear-gradient(125deg, var(--vs-raised), var(--vs-base) 85%);
-  --vs-text: #e8eef7;
-  --vs-muted: #a9bacf;
-  --vs-line: rgba(168, 194, 228, 0.24);
-  --vs-edge: #788da9;
-  --vs-mark: #5fa8ff;
-  --vs-detail: #d4a359;
-  --vs-action: #25578e;
-  --vs-title: "Spectral", Georgia, serif;
-  --vs-body: "Manrope", system-ui, sans-serif;
-  --vs-radius: 3px;
-  --vs-depth: inset 0 0 0 2px var(--vs-base), inset 0 0 0 3px var(--vs-line), 0 6px 18px var(--vs-shade);
-  --vs-grade: saturate(0.82) contrast(1.05) hue-rotate(7deg);
+/* Typography is independent of the scene renderer. Colour and framing belong to the HUD skin. */
+:root {
+  --lp-display: "Spectral", Georgia, serif;
+  --lp-body: "Manrope", system-ui, sans-serif;
+  --lp-numbers: "JetBrains Mono", monospace;
 }
-[data-visual-style="ink"] {
-  --vs-base: #f2ece0;
-  --vs-raised: #e6dcc9;
-  --vs-panel: var(--vs-base);
-  --vs-text: #161419;
-  --vs-muted: #594f45;
-  --vs-line: rgba(22, 20, 25, 0.38);
-  --vs-edge: var(--vs-text);
-  --vs-mark: #a1281f;
-  --vs-detail: #9d7432;
-  --vs-action: #bf3226;
-  --vs-title: "Yeseva One", Georgia, serif;
-  --vs-body: "IBM Plex Sans", system-ui, sans-serif;
-  --vs-radius: 0;
-  --vs-depth: 4px 4px 0 var(--vs-edge), inset 0 0 0 1px var(--vs-edge);
-  --vs-grade: saturate(0.58) sepia(0.32) contrast(1.1);
-  --vs-ok: #176444;
-  --vs-bad: #a1281f;
-  --vs-warn: #774a10;
-  --vs-weight: 400;
-  --vs-scheme: light;
-}
-[data-visual-style="monolith"] {
-  --vs-base: #08090c;
-  --vs-raised: #191b20;
-  --vs-panel: rgba(8, 9, 12, 0.84);
-  --vs-text: #f6f7f9;
-  --vs-muted: #b6b7c1;
-  --vs-line: rgba(246, 247, 249, 0.2);
-  --vs-edge: var(--vs-line);
-  --vs-mark: #f5c542;
-  --vs-detail: #ff657e;
-  --vs-action: #e11d48;
-  --vs-title: "Unbounded", system-ui, sans-serif;
-  --vs-body: "Onest", system-ui, sans-serif;
-  --vs-radius: 0;
-  --vs-depth: inset 3px 0 var(--vs-action);
-  --vs-grade: saturate(0.66) contrast(1.13) brightness(0.93);
-}
-[data-visual-style="hd2d"] {
-  --vs-base: #0f162a;
-  --vs-raised: #202f50;
-  --vs-panel: rgba(15, 22, 42, 0.88);
-  --vs-text: #f6f2e8;
-  --vs-muted: #c1cbe2;
-  --vs-line: rgba(232, 206, 152, 0.42);
-  --vs-edge: #dfc58e;
-  --vs-mark: #f3d9a2;
-  --vs-detail: #6ae4bc;
-  --vs-action: #284f9d;
-  --vs-title: "Literata", Georgia, serif;
-  --vs-body: "Rubik", system-ui, sans-serif;
-  --vs-radius: 9px;
-  --vs-depth: inset 0 0 0 3px var(--vs-base), inset 0 0 0 4px var(--vs-line), 0 6px 20px var(--vs-shade);
-  --vs-grade: saturate(1.17) contrast(1.04) brightness(1.04);
-  --vs-ok: var(--vs-detail);
-}
-[data-visual-style]:not([data-visual-style="classic"]) {
-  --vs-shade: rgba(2, 4, 10, 0.46);
-  --vs-on-action: #ffffff;
-  --vs-num: "JetBrains Mono", monospace;
-  --vs-wash: color-mix(in srgb, var(--vs-mark) 13%, var(--vs-raised));
-  --vs-mint: #8bdfb8;
-  --vs-rose: #ff948c;
-  --vs-amber: #ffcb82;
-  --vs-success: var(--vs-ok, var(--vs-mint));
-  --vs-error: var(--vs-bad, var(--vs-rose));
-  --vs-warning: var(--vs-warn, var(--vs-amber));
-}
-
-/* The extra attribute specificity intentionally wins over late-loading S4 preset CSS. */
-.lp-ui--bg3[data-visual-style]:not([data-visual-style="classic"]) {
-  color-scheme: var(--vs-scheme, dark);
-  --hand-metal: var(--vs-base);
-  --ui-bg: var(--vs-base);
-  --ui-bg-2: var(--vs-raised);
-  --ui-bg-3: color-mix(in srgb, var(--vs-base) 65%, transparent);
-  --ui-text: var(--vs-text);
-  --ui-text-strong: var(--vs-text);
-  --ui-text-dim: var(--vs-muted);
-  --ui-accent: var(--vs-mark);
-  --ui-accent-2: var(--vs-detail);
-  --ui-accent-text: var(--vs-base);
-  --ui-danger: var(--vs-error);
-  --ui-ok: var(--vs-success);
-  --ui-warn: var(--vs-warning);
-  --ui-line: var(--vs-line);
-  --ui-focus: var(--vs-mark);
-  --ui-glow: color-mix(in srgb, var(--vs-mark) 26%, transparent);
-  --ui-panel-bg: var(--vs-panel);
-  --ui-frame-image: none;
-  --ui-frame-color: var(--vs-edge);
-  --ui-frame-width: 1px;
-  --ui-radius: var(--vs-radius);
-  --ui-radius-sm: min(4px, var(--vs-radius));
-  --ui-shadow: var(--vs-depth);
-  --ui-shadow-color: var(--vs-shade);
-  --ui-font-title: var(--vs-title);
-  --ui-font-body: var(--vs-body);
-  --ui-font-num: var(--vs-num);
-  --ui-title-weight: var(--vs-weight, 700);
-  --ui-title-color: var(--vs-text);
+.lp-ui.lp-ui--bg3 {
+  --ui-font-title: var(--lp-display);
+  --ui-font-body: var(--lp-body);
+  --ui-font-num: var(--lp-numbers);
+  --ui-title-weight: 700;
   --ui-title-spacing: 0;
-  --ui-title-shadow: none;
-  --ui-tip-bg: var(--vs-base);
-  --ui-tip-frame-image: none;
-  --ui-tip-frame-width: 1px;
-  --ui-tip-radius: var(--vs-radius);
-  --ui-tip-shadow: var(--vs-depth);
-  --ui-hover-bg: var(--vs-base);
-  --ui-btn-frame: var(--vs-line);
-  --ui-btn-bg: var(--vs-raised);
-  --ui-btn-bg-hover: var(--vs-wash);
-  --ui-btn-primary-bg: var(--vs-action);
-  --ui-btn-primary-text: var(--vs-on-action);
-  --ui-btn-radius: var(--vs-radius);
-  --ui-slot-bg: var(--vs-raised);
-  --ui-slot-key-bg: var(--vs-base);
-  --ui-slot-badge-bg: var(--vs-base);
-  --ui-slot-frame: var(--vs-line);
-  --ui-slot-active: var(--vs-mark);
-  --ui-slot-radius: var(--ui-radius-sm);
-  --ui-portrait-bg: var(--vs-raised);
-  --ui-portrait-radius: var(--vs-radius);
-  --ui-portrait-frame: var(--vs-edge);
-  --ui-portrait-selected: var(--vs-mark);
-  --ui-portrait-rim: inset 0 0 0 1px var(--vs-line);
-  --ui-portrait-filter: none;
-  --ui-orb-shell: var(--vs-base);
-  --ui-orb-rim: var(--vs-mark);
-  --ui-orb-bezel: var(--vs-edge);
-  --ui-orb-track: var(--vs-line);
-  --ui-move-color: var(--vs-mark);
-  --ui-move-plan: var(--vs-detail);
-  --ui-vn-bubble-c1: var(--vs-base);
-  --ui-vn-bubble-c2: var(--vs-raised);
-  --ui-vn-chronicle-c1: var(--vs-raised);
-  --ui-vn-chronicle-c2: var(--vs-base);
-  --ui-vn-opt-bg: var(--vs-base);
-  --ui-vn-opt-hover: var(--vs-wash);
-  --ui-vn-border: var(--vs-edge);
-  --ui-vn-border-soft: var(--vs-line);
-  --ui-vn-text: var(--vs-text);
-  --ui-vn-ribbon-bg: var(--vs-action);
-  --ui-vn-ribbon-ink: var(--vs-on-action);
-  --ui-vn-check-ink: var(--vs-mark);
-  --ui-vn-check-border: var(--vs-line);
-  --bg3-member-bg: var(--vs-panel);
-  --bg3-member-border: var(--vs-line);
-  --bg3-member-level: var(--vs-muted);
-  --bg3-status-bg: var(--vs-panel);
-  --bg3-status-border: var(--vs-line);
-  --bg3-status-turn: var(--vs-text);
-  --bg3-rim: inset 0 0 0 1px var(--vs-line);
-  --bg3-dock-bg: var(--vs-panel);
-  --bg3-dock-border: var(--vs-edge);
-  --bg3-dock-shadow: var(--vs-shade);
-  --bg3-dock-wash: transparent;
-  --bg3-wait-bg: var(--vs-raised);
-  --bg3-react-bg: var(--vs-base);
-  --bg3-react-frame-image: none;
-  --bg3-react-btn-bg: var(--vs-action);
-  --bg3-react-btn-hover: color-mix(in srgb, var(--vs-action) 85%, var(--vs-base));
-  --bg3-react-btn-border: var(--vs-edge);
-  --bg3-react-btn-text: var(--vs-on-action);
-  --bg3-react-seg-bg: var(--vs-action);
 }
-.lp-ui--bg3[data-visual-style]:not([data-visual-style="classic"])
-  :is(.lp-hotbar, .lp-member, .lp-member__frame, .lp-init__frame, .lp-resource-strip, .lp-topbar__mode) {
-  border-radius: var(--vs-radius);
-  box-shadow: none;
-}
-.lp-ui--bg3[data-visual-style]:not([data-visual-style="classic"]) .lp-endturn.is-ready {
-  background: var(--vs-action);
-  color: var(--vs-on-action);
-  text-shadow: none;
-  border: 1px solid var(--vs-mark);
-  box-shadow:
-    inset 0 0 0 3px var(--vs-action),
-    inset 0 0 0 4px var(--vs-line);
-}
-.lp-ui--bg3[data-visual-style]:not([data-visual-style="classic"])
-  :is(.lp-tactical-orb__hp, .lp-tactical-orb__ac, .lp-init__ac, .lp-actorcard__ac, .lp-init__score) {
-  font-family: var(--vs-num);
+.lp-ui--bg3 :is(.lp-tactical-orb__hp, .lp-tactical-orb__ac, .lp-init__ac, .lp-actorcard__ac, .lp-init__score) {
+  font-family: var(--ui-font-num);
   font-variant-numeric: tabular-nums;
 }
-.lp-ui--bg3[data-visual-style="astral"] .lp-member.is-selected {
-  box-shadow: inset 3px 0 var(--vs-mark);
-}
-.lp-ui.lp-ui--bg3[data-visual-style="ink"] {
-  --ui-text-shadow: none;
-  --ui-orb-shell: var(--vs-text);
-  --ui-frame-width: 2px;
-  --rarity-artifact: var(--vs-error);
-  --rarity-common: var(--vs-text);
-  --rarity-uncommon: var(--vs-success);
-  --rarity-rare: #244e87;
-  --rarity-veryRare: #703486;
-  --rarity-legendary: var(--vs-warn);
-  --ui-cutin-ink: var(--vs-on-action);
-  --ui-cutin-dim: var(--vs-raised);
-}
-.lp-ui--bg3[data-visual-style="ink"] .lp-tactical-orb__movepill {
-  background: var(--vs-base);
-}
-.lp-ui--bg3[data-visual-style="ink"] .lp-tactical-orb__hp {
-  color: var(--vs-on-action);
-}
-.lp-ui--bg3[data-visual-style="ink"] :is(.lp-member, .lp-btn, .lp-area--dock) {
-  border-color: var(--vs-edge);
-  border-bottom-width: 3px;
-}
-.lp-ui--bg3[data-visual-style="ink"] .lp-endturn {
-  outline: 2px solid var(--vs-action);
-  outline-offset: 2px;
-}
-.lp-ui.lp-ui--bg3[data-visual-style="monolith"] {
-  --ui-title-size: 17px;
-  --ui-cutin-title-size: 30px;
-}
-.lp-ui--bg3[data-visual-style="monolith"]:not(.lp-mobile) .lp-area--dock {
-  margin: 0;
-  border: 0;
-  box-shadow: none;
-  padding: 8px 14px;
-}
-.lp-ui--bg3[data-visual-style="monolith"] :is(.lp-resource-strip, .lp-hotbar, .lp-member) {
-  border-color: transparent;
-}
-.lp-ui--bg3[data-visual-style="monolith"] .lp-endturn {
-  font-family: var(--vs-body);
-  border-radius: 0;
-}
-.lp-ui.lp-ui--bg3[data-visual-style="hd2d"] .lp-area--dock {
-  border-top: 1px solid var(--vs-edge);
-  box-shadow:
-    inset 0 3px var(--vs-base),
-    inset 0 4px var(--vs-line),
-    0 -6px 20px var(--vs-shade);
-}
-.lp-ui.lp-ui--bg3[data-visual-style="hd2d"] .lp-endturn.is-ready {
-  background: radial-gradient(ellipse at top, var(--vs-action), var(--vs-base));
-}
-
-.lp-ui--bg3.lp-mobile[data-visual-style]:not([data-visual-style="classic"])
-  :is(.lp-hand-icon, .lp-hand-tool, .lp-hand-health, .lp-hand-sheet) {
-  box-shadow: none;
-  border-color: var(--vs-line);
-  border-radius: var(--vs-radius);
-}
-.lp-ui--bg3.lp-mobile[data-visual-style="ink"] .lp-hand-health {
-  color: var(--vs-text);
-}
-/* Shared compact selector, including fallback colours for Classic. */
 .lp-style-picker {
   box-sizing: border-box;
   min-width: 0;
@@ -277,19 +22,19 @@
   display: flex;
   align-items: stretch;
   padding: 2px;
-  border: 1px solid var(--vs-line, var(--ui-line, var(--hub-line)));
-  background: var(--vs-base, var(--ui-bg, var(--hub-panel)));
-  border-radius: var(--vs-radius, 5px);
+  border: 1px solid var(--ui-line, var(--hub-line));
+  background: var(--ui-bg, var(--hub-panel));
+  border-radius: 5px;
 }
 :is(.hub-bar, .lp-settings) .lp-style-picker button {
-  flex: auto;
+  flex: 1 1 auto;
   justify-content: center;
-  white-space: nowrap;
   padding: 0 7px;
   min-width: 0;
   min-height: 34px;
   cursor: pointer;
-  font: 600 12px var(--vs-body, var(--ui-font-body, system-ui));
+  font: 600 12px / 1.15 var(--lp-body);
+  text-wrap: balance;
   border-radius: var(--ui-radius-sm, 2px);
   border: 1px solid transparent;
   color: inherit;
@@ -299,8 +44,8 @@
   border-color: currentColor;
 }
 :is(.hub-bar, .lp-settings) .lp-style-picker button[aria-pressed="true"] {
-  background: var(--vs-mark, var(--ui-accent, var(--hub-accent)));
-  color: var(--vs-base, var(--ui-accent-text, var(--hub-panel)));
+  background: var(--ui-accent, var(--hub-accent));
+  color: var(--ui-accent-text, var(--hub-panel));
 }
 .lp-scale-steps {
   display: flex;
@@ -326,7 +71,7 @@
   background: var(--ui-bg);
   font-family: var(--ui-font-num);
 }
-.lp-mobile .lp-style-picker {
+.lp-settings .lp-style-picker {
   flex-wrap: wrap;
 }
 .lp-mobile .lp-settings .lp-style-picker button {

@@ -1,6 +1,6 @@
 import type { CharacterAppearance } from '@luprodo/game';
 import * as THREE from 'three';
-import type { MaterialHook } from '../materials/palette';
+import type { MaterialHook, MaterialKind } from '../materials/palette';
 import { type Point, Sculpt, TAU } from '../sculpt';
 import { sanitizeGeometryNormals } from '../vfx/spellGeometry';
 import { cloakFabric, eyes, face, headwear, mantle, marks, replacesEars, skin, whiskers } from './customCostume';
@@ -57,8 +57,12 @@ export function proportions(a: CharacterAppearance3D) {
   };
 }
 
-function hook(m: THREE.Material, opts: Options) {
-  const next = opts.materialHook?.('character', m);
+function hook(m: THREE.Material, opts: Options, kind: MaterialKind = 'character') {
+  if (m instanceof THREE.MeshStandardMaterial) {
+    m.roughness = kind === 'metal' ? 0.26 : kind === 'cloth' ? 0.86 : 0.63;
+    m.metalness = kind === 'metal' ? 0.84 : 0;
+  }
+  const next = opts.materialHook?.(kind, m);
   if (next && next !== m) {
     m.dispose();
     return next;
@@ -880,7 +884,11 @@ export function buildHairMesh(style: Style, color = '#57352c', opts: Options = {
     template = locks(style, singleBraid);
     templates.set(cut, template);
   }
-  const mat = hook(new THREE.MeshToonMaterial({ color, vertexColors: true }), opts);
+  const mat = hook(
+    new THREE.MeshStandardMaterial({ color, vertexColors: true }),
+    opts,
+    style === 'hood' ? 'cloth' : 'character',
+  );
   const hair = new THREE.Mesh(template.clone(), mat);
   // Silhouette variants share a template; only deform the owned geometry, not the cached scalp.
   const portrait = opts.portraitId;
@@ -946,7 +954,7 @@ export function buildHairMesh(style: Style, color = '#57352c', opts: Options = {
     }
     const ribbons = new THREE.Mesh(
       bow.geometry(),
-      hook(new THREE.MeshToonMaterial({ color: opts.accentColor ?? '#e8bc58', vertexColors: true }), opts),
+      hook(new THREE.MeshStandardMaterial({ color: opts.accentColor ?? '#e8bc58', vertexColors: true }), opts, 'metal'),
     );
     ribbons.name = 'hair:ribbons';
     hair.add(ribbons);
@@ -960,7 +968,7 @@ export function buildHairMesh(style: Style, color = '#57352c', opts: Options = {
       s.rod('#4a2d22', [0, 0.8, -0.38], [0.015, 0.84, -0.43], 0.175, 0.175, 8);
       s.rod('#e8bc58', [0.01, 0.825, -0.41], [0.025, 0.865, -0.465], 0.185, 0.185, 8);
     }
-    hair.add(new THREE.Mesh(s.geometry(), hook(new THREE.MeshToonMaterial({ vertexColors: true }), opts)));
+    hair.add(new THREE.Mesh(s.geometry(), hook(new THREE.MeshStandardMaterial({ vertexColors: true }), opts)));
   }
   return hair;
 }
@@ -1029,7 +1037,8 @@ function sculptToon(
   tag: 'appearanceSpecies' | 'appearanceOutfit',
   glow?: { emissive: THREE.Color; emissiveIntensity: number },
 ): THREE.Mesh {
-  const mat = hook(new THREE.MeshToonMaterial({ color, vertexColors: true, ...glow }), opts);
+  const kind = /:(plates|trim)$/.test(name) ? 'metal' : tag === 'appearanceOutfit' ? 'cloth' : 'character';
+  const mat = hook(new THREE.MeshStandardMaterial({ color, vertexColors: true, ...glow }), opts, kind);
   const mesh = new THREE.Mesh(s.geometry(), mat);
   mesh.name = name;
   mesh.castShadow = mesh.receiveShadow = !glow;
@@ -1997,7 +2006,7 @@ function dressHead(root: THREE.Object3D, state: Look, a: CharacterAppearance3D, 
   if (state.faceKey === key) return;
   clearParts(state.faceParts);
   const add = (sculpt: Sculpt, name: string, color = white, glow = 0) => {
-    const material = new THREE.MeshToonMaterial({
+    const material = new THREE.MeshStandardMaterial({
       color,
       vertexColors: true,
       emissive: color,
@@ -2037,10 +2046,14 @@ export function applyCharacterAppearance(root: THREE.Object3D, a: CharacterAppea
     if (b.slot === 'cloakColor') b.mesh.visible = a.cloakStyle === undefined;
     const value = a[b.slot];
     if (b.value === value) continue;
-    const m = b.source.clone() as THREE.MeshToonMaterial;
+    const m = b.source.clone() as THREE.MeshStandardMaterial;
     m.color.set(value);
     b.owned?.dispose();
-    b.owned = hook(m, opts);
+    b.owned = hook(
+      m,
+      opts,
+      b.slot === 'accentColor' ? 'metal' : b.slot === 'skinTone' || b.slot === 'hairColor' ? 'character' : 'cloth',
+    );
     b.value = value;
     assign(b, b.owned);
   }
@@ -2070,8 +2083,9 @@ export function applyCharacterAppearance(root: THREE.Object3D, a: CharacterAppea
     delete state.cape;
     if (a.cloakStyle !== 'none' && (a.cloakStyle || !state.bindings.some((b) => b.slot === 'cloakColor'))) {
       const mat = hook(
-        new THREE.MeshToonMaterial({ color: a.cloakColor, vertexColors: true, side: THREE.DoubleSide }),
+        new THREE.MeshStandardMaterial({ color: a.cloakColor, vertexColors: true, side: THREE.DoubleSide }),
         opts,
+        'cloth',
       );
       state.cape = new THREE.Mesh(a.cloakStyle ? cloakFabric(a) : cape(), mat);
       state.cape.name = 'appearance:cape';
@@ -2079,7 +2093,14 @@ export function applyCharacterAppearance(root: THREE.Object3D, a: CharacterAppea
       state.chest.add(state.cape);
       if (a.cloakStyle === 'royal' || a.cloakStyle === 'furMantle') {
         const detail = mantle(a);
-        const trim = new THREE.Mesh(detail.geometry(), hook(new THREE.MeshToonMaterial({ vertexColors: true }), opts));
+        const trim = new THREE.Mesh(
+          detail.geometry(),
+          hook(
+            new THREE.MeshStandardMaterial({ vertexColors: true }),
+            opts,
+            a.cloakStyle === 'royal' ? 'metal' : 'cloth',
+          ),
+        );
         trim.name = `cloak:${a.cloakStyle}`;
         state.cape.add(trim);
       }

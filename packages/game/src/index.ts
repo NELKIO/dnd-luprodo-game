@@ -35,6 +35,7 @@ export {
   PRESENTATION_TIMEOUT_PER_EVENT_MS,
   type PresentationQueueImpl,
 } from './client/presentation';
+export * from './client/renderStyle';
 export * from './client/turnFork';
 export * from './creator/appearance';
 export * from './creator/builder';

@@ -1,7 +1,8 @@
 import { createLoop } from '@luprodo/render-core';
 import * as THREE from 'three';
 import { academySeal } from '../arena';
-import { createToonRamp, type MaterialHook } from '../materials/palette';
+import type { MaterialHook } from '../materials/palette';
+import { createStudioMaterials } from '../materials/studio';
 import { Sculpt, TAU } from '../sculpt';
 import { applyCharacterAppearance, type CharacterAppearance3D, disposeAppearance, disposeParts } from './appearance3d';
 import { forge } from './armory';
@@ -40,7 +41,10 @@ const DEFAULT_APPEARANCE: CharacterAppearance3D = {
 };
 
 function applyHook(mat: THREE.Material, materialHook?: MaterialHook): THREE.Material {
-  const next = materialHook?.('character', mat);
+  const next = materialHook?.(
+    mat instanceof THREE.MeshStandardMaterial && mat.metalness >= 0.45 ? 'metal' : 'character',
+    mat,
+  );
   if (next && next !== mat) {
     mat.dispose();
     return next;
@@ -48,11 +52,7 @@ function applyHook(mat: THREE.Material, materialHook?: MaterialHook): THREE.Mate
   return mat;
 }
 
-function toonMat(color: string, gradientMap: THREE.DataTexture, extra?: Partial<THREE.MeshToonMaterialParameters>) {
-  return new THREE.MeshToonMaterial({ color, gradientMap, ...extra });
-}
-
-function buildPedestal(gradientMap: THREE.DataTexture) {
+function buildPedestal(materialHook: MaterialHook) {
   const group = new THREE.Group();
   group.name = 'preview:pedestal';
 
@@ -72,17 +72,18 @@ function buildPedestal(gradientMap: THREE.DataTexture) {
     s.gem('#f5cb70', x, -0.04, z, 0.065, 0.055, 0.065, -a);
   }
 
-  const baseMesh = new THREE.Mesh(s.geometry(), new THREE.MeshToonMaterial({ vertexColors: true, gradientMap }));
+  const baseMesh = new THREE.Mesh(s.geometry(), new THREE.MeshStandardMaterial({ vertexColors: true }));
+  materialHook('stone', baseMesh.material);
   baseMesh.name = 'preview:pedestalBase';
   baseMesh.receiveShadow = true;
   group.add(baseMesh);
 
-  const sealMat = new THREE.MeshToonMaterial({
+  const sealMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    gradientMap,
     emissive: new THREE.Color('#4f95e8'),
     emissiveIntensity: 0.95,
   });
+  materialHook('metal', sealMat);
   const sealMesh = new THREE.Mesh(academySeal(), sealMat);
   sealMesh.name = 'preview:pedestalSeal';
   sealMesh.position.y = 0.009;
@@ -106,13 +107,13 @@ interface HeroRig {
  * Tagged with `userData.appearanceSlot` so `applyCharacterAppearance` dyes all slots
  * and attaches sculpted hair + flowing cape automatically.
  */
-function buildHeroRig(gradientMap: THREE.DataTexture): HeroRig {
+function buildHeroRig(): HeroRig {
   const root = new THREE.Group();
   root.name = 'preview:hero';
   root.scale.set(0.76, 0.9, 0.76);
 
   const part = (name: string, geo: THREE.BufferGeometry, slot: string | null, color = '#ffffff'): THREE.Mesh => {
-    const mesh = new THREE.Mesh(geo, toonMat(color, gradientMap));
+    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 0.68 }));
     mesh.name = name;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -305,8 +306,10 @@ function buildWeaponMesh(kind: string, materialHook?: MaterialHook): THREE.Mesh 
 
   const isArcane = id.includes('staff');
   const mat = applyHook(
-    new THREE.MeshToonMaterial({
+    new THREE.MeshStandardMaterial({
       vertexColors: true,
+      metalness: isArcane || /spear|javelin|whip/.test(id) ? 0 : 0.86,
+      roughness: isArcane ? 0.62 : 0.26,
       ...(isArcane ? { emissive: new THREE.Color('#2864a8'), emissiveIntensity: 0.35 } : {}),
     }),
     materialHook,
@@ -350,7 +353,10 @@ function buildShieldMesh(kind: string, materialHook?: MaterialHook): THREE.Mesh 
     0.008,
   );
   s.gem('#f7d67e', 0, 0.02, 0.06, 0.09, 0.12, 0.04);
-  const mat = applyHook(new THREE.MeshToonMaterial({ vertexColors: true }), materialHook);
+  const mat = applyHook(
+    new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.82, roughness: 0.3 }),
+    materialHook,
+  );
   const mesh = new THREE.Mesh(s.geometry(), mat);
   mesh.name = `preview:shield:${kind}`;
   mesh.castShadow = true;
@@ -373,11 +379,7 @@ function buildRangedMesh(kind: string, materialHook?: MaterialHook): THREE.Objec
     bow.traverse((node) => {
       if (!(node instanceof THREE.Mesh)) return;
       const src = node.material as THREE.MeshStandardMaterial;
-      node.material = applyHook(
-        new THREE.MeshToonMaterial({ color: src.color, vertexColors: src.vertexColors }),
-        materialHook,
-      );
-      src.dispose();
+      node.material = applyHook(src, materialHook);
       node.castShadow = true;
     });
     return bow;
@@ -386,7 +388,7 @@ function buildRangedMesh(kind: string, materialHook?: MaterialHook): THREE.Objec
     weapon.name = `preview:ranged:${kind}`;
     return weapon;
   }
-  const mat = applyHook(new THREE.MeshToonMaterial({ vertexColors: true }), materialHook);
+  const mat = applyHook(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.66 }), materialHook);
   const mesh = new THREE.Mesh(s.geometry(), mat);
   mesh.name = `preview:ranged:${kind}`;
   mesh.castShadow = true;
@@ -419,7 +421,11 @@ function buildArmorMesh(kind: string, materialHook?: MaterialHook): THREE.Mesh {
     s.gem('#f2c866', 0, 0.09, 0.255, 0.085, 0.11, 0.035);
   }
 
-  const mat = applyHook(new THREE.MeshToonMaterial({ vertexColors: true }), materialHook);
+  const steel = !/leather|hide|mage|robe|cloth/.test(id);
+  const mat = applyHook(
+    new THREE.MeshStandardMaterial({ vertexColors: true, metalness: steel ? 0.86 : 0, roughness: steel ? 0.27 : 0.8 }),
+    materialHook,
+  );
   const mesh = new THREE.Mesh(s.geometry(), mat);
   mesh.name = `preview:armor:${kind}`;
   mesh.castShadow = true;
@@ -544,10 +550,7 @@ export function createCharacterPreviewStage(
   renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, 1.5));
   renderer.setSize(initW, initH, false);
   renderer.setClearColor(0x000000, 0);
-  renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
-  renderer.toneMapping = THREE.AgXToneMapping;
-  renderer.toneMappingExposure = 1.06;
 
   canvas.style.display = 'block';
   canvas.style.width = '100%';
@@ -561,14 +564,17 @@ export function createCharacterPreviewStage(
   camera.position.set(0, 1.48, 4.35);
   camera.lookAt(0, 0.92, 0);
 
-  // Warm cheerful `sakura` 3-point toon lighting + soft rim light.
+  const studio = createStudioMaterials(renderer, scene, opts.assetsBase);
+  renderer.shadowMap.enabled = studio.high;
+  if (!studio.high) renderer.setPixelRatio(1);
   const hemi = new THREE.HemisphereLight('#b6deff', '#e0c2ae', 1.15);
   scene.add(hemi);
 
   const keyLight = new THREE.DirectionalLight('#fff4da', 2.45);
   keyLight.position.set(3.2, 5.2, 3.8);
   keyLight.castShadow = true;
-  keyLight.shadow.mapSize.set(512, 512);
+  keyLight.shadow.mapSize.set(2048, 2048);
+  keyLight.shadow.radius = 3;
   keyLight.shadow.camera.near = 0.5;
   keyLight.shadow.camera.far = 14;
   keyLight.shadow.camera.left = -2;
@@ -587,23 +593,16 @@ export function createCharacterPreviewStage(
   rimLight.position.set(-1.1, 3.4, -3.8);
   scene.add(rimLight);
 
-  const toonRamp = createToonRamp(4);
-  const materialHook: MaterialHook = (_kind, mat) => {
-    const toon = mat as THREE.MeshToonMaterial;
-    if (toon.isMeshToonMaterial) {
-      toon.gradientMap = toonRamp;
-      toon.needsUpdate = true;
-    }
-  };
+  const materialHook = studio.hook;
 
   const turntable = new THREE.Group();
   turntable.name = 'preview:turntable';
   scene.add(turntable);
 
-  const pedestal = buildPedestal(toonRamp);
+  const pedestal = buildPedestal(materialHook);
   turntable.add(pedestal.group);
 
-  const hero = buildHeroRig(toonRamp);
+  const hero = buildHeroRig();
   turntable.add(hero.root);
 
   const baseChestY = hero.chest.position.y;
@@ -728,7 +727,7 @@ export function createCharacterPreviewStage(
       rimLight.dispose();
       scene.remove(keyLight, hemi, fillLight, rimLight);
       scene.clear();
-      toonRamp.dispose();
+      studio.dispose();
       renderer.dispose();
       renderer.forceContextLoss?.();
       canvas.remove();

@@ -125,7 +125,8 @@ function addSway(mat: THREE.Material, uTime: { value: number }, amp: number): vo
   )
     return;
   const prev = m.onBeforeCompile;
-  m.customProgramCacheKey = () => `scene3d-sway-${amp}`;
+  const key = m.customProgramCacheKey.bind(m);
+  m.customProgramCacheKey = () => `${key()}:scene3d-sway-${amp}`;
   m.onBeforeCompile = (shader, r) => {
     prev?.call(m, shader, r);
     shader.uniforms.uWindTime = uTime;

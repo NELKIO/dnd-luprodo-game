@@ -203,7 +203,6 @@ export class SkinHost {
       }
       renderer.setPreset?.(this.state.preset);
       renderer.setVisualStyle?.(currentVisualStyle());
-      if (!renderer.setVisualStyle) el.setAttribute?.('data-style-fallback', '');
       renderer.setNpcSpeed?.(this.state.npcSpeed);
       renderer.sync(session.getState());
       renderer.setOverlay(session.input.snapshot().overlay);

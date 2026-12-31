@@ -1,5 +1,5 @@
 /** Ступенчатый тун-свет и обратимый грейдинг материалов S4. */
-import type { MaterialHook, MaterialKind, Scene3D } from '@luprodo/scene3d';
+import { createSurfaceLibrary, type MaterialHook, type MaterialKind, type Scene3D } from '@luprodo/scene3d';
 import * as THREE from 'three';
 import { createPixelToonRamp, S4_LIGHTS_SAKURA, type S4PresetId } from './palette';
 import { S4_PRESETS, type VisualStyleId } from './settings';
@@ -53,55 +53,27 @@ export function createS4MaterialHook(
   toonSteps = 4,
   preset: S4PresetId = 'twilight',
   visualStyle: VisualStyleId = 'classic',
+  high: () => boolean = () => true,
 ): S4MaterialPatcher {
   // One shared texture per ramp, never resize an uploaded texture in place.
   const ramps = new Map<string, THREE.DataTexture>();
   function ramp(steps: number) {
-    const ink = visualStyle === 'ink';
-    const key = `${steps}:${ink}`;
+    const key = String(steps);
     let tex = ramps.get(key);
     if (!tex) {
       tex = createPixelToonRamp(steps);
-      if (ink) {
-        const data = tex.image.data as Uint8Array;
-        for (let i = 0; i < steps; i++) data.fill(Math.round(32 + (223 * i) / (steps - 1)), i * 4, i * 4 + 3);
-      }
       tex.userData.shared = true;
       ramps.set(key, tex);
     }
     return tex;
   }
   let toonRamp = ramp(toonSteps);
-  // Preserve references held by the character animator, material cache,
-  // occluders and equipment. Three's standard shader supplies the full GGX
-  // BRDF; albedo, skinning, fog, emissive and shadow bindings are shared.
+  // The actual quality is known after context creation, before the first mesh.
+  let surfaces: ReturnType<typeof createSurfaceLibrary> | undefined;
   function shade(kind: MaterialKind, mat: THREE.Material) {
-    if (!(mat instanceof THREE.MeshToonMaterial)) return;
-    mat.gradientMap = toonRamp;
-    const metal = kind === 'metal';
-    const actor = kind === 'character';
-    const physical = visualStyle === 'astral';
-    const rim = visualStyle === 'monolith';
-    mat.customProgramCacheKey = () => (physical ? 's4-ggx' : rim ? 's4-rim' : 's4-toon');
-    mat.onBeforeCompile = (shader) => {
-      // Supply the same uniform set even when returning to a cached program.
-      shader.uniforms.dfgLUT = new THREE.Uniform(null); // Three binds its shared split-sum lookup.
-      shader.uniforms.roughness = new THREE.Uniform(metal ? 0.26 : actor ? 0.39 : 0.8);
-      shader.uniforms.metalness = new THREE.Uniform(metal ? 0.62 : actor ? 0.12 : 0);
-      if (physical) {
-        shader.vertexShader = THREE.ShaderLib.standard.vertexShader;
-        shader.fragmentShader = THREE.ShaderLib.standard.fragmentShader;
-      } else if (rim) {
-        shader.fragmentShader = shader.fragmentShader.replace(
-          '#include <opaque_fragment>',
-          `
-          float rim = pow(1.0 - saturate(dot(normal, geometryViewDir)), 3.5);
-          outgoingLight += vec3(0.26, 0.52, 1.0) * rim * 1.15;
-          #include <opaque_fragment>`,
-        );
-      }
-    };
-    mat.needsUpdate = true;
+    surfaces ??= createSurfaceLibrary(visualStyle, toonRamp, high());
+    surfaces.apply(kind, mat);
+    if (mat instanceof THREE.MeshToonMaterial) mat.gradientMap = toonRamp;
   }
   const hsl = { h: 0, s: 0, l: 0 };
   const tintColor = new THREE.Color();
@@ -118,8 +90,20 @@ export function createS4MaterialHook(
     const l = THREE.MathUtils.clamp(hsl.l * g.light, 0.06, 0.95);
     color.setHSL(hsl.h, s, l);
     if (g.tint && g.tintMix) color.lerp(tintColor.set(g.tint), g.tintMix);
-    if (visualStyle === 'astral') color.lerp(base, kind === 'character' ? 0.24 : 0.4);
-    if (visualStyle === 'monolith' && kind !== 'character' && kind !== 'vfx') color.multiplyScalar(0.65);
+    if (visualStyle !== 'classic') {
+      color.copy(base);
+      if (kind === 'vfx') return;
+      if (kind === 'stone' || kind === 'ground') {
+        if (visualStyle === 'realism') color.multiply(tintColor.set('#b5c5d0'));
+        if (visualStyle === 'painterly') color.multiply(tintColor.set('#b6d6f1'));
+        if (visualStyle === 'diorama') color.multiply(tintColor.set('#a0b2ca'));
+      }
+      if (visualStyle === 'grimdark') {
+        const iron = kind === 'stone' || kind === 'ground' || kind === 'metal';
+        color.multiplyScalar(iron ? 0.62 : 1.04);
+        if (iron) color.multiply(tintColor.set('#bacde1'));
+      }
+    }
   }
 
   const hook: MaterialHook = (kind, mat) => {
@@ -142,6 +126,7 @@ export function createS4MaterialHook(
       visualStyle = next;
       toonSteps = steps;
       toonRamp = ramp(steps);
+      surfaces?.select(next, toonRamp);
       for (const [mat, { kind, color, base }] of originals) {
         shade(kind, mat);
         grade(kind, color, base);
@@ -155,12 +140,14 @@ export function createS4MaterialHook(
     dispose() {
       for (const mat of originals.keys()) mat.removeEventListener('dispose', forget);
       originals.clear();
+      surfaces?.dispose();
       for (const tex of ramps.values()) tex.dispose();
       ramps.clear();
     },
   };
 }
 
+const originalKeys = new WeakMap<THREE.DirectionalLight, THREE.Vector3>();
 const originalFog = new WeakMap<THREE.Fog | THREE.FogExp2, { color: THREE.Color; density: number }>();
 
 /** После init и при переключении. Нулевую плотность орто-камеры, выставленную scene3d, не повышаем. */
@@ -168,56 +155,80 @@ export function retuneS4Lighting(
   scene: Scene3D,
   preset: S4PresetId = 'twilight',
   style: VisualStyleId = 'classic',
+  preserveRig = false,
 ): void {
   const day = preset === 'sakura';
   const lights = { ...S4_PRESETS[preset].lights };
   switch (style) {
-    case 'astral':
+    case 'realism':
       Object.assign(lights, {
         sun: day ? '#fff1cc' : '#c3dcff',
-        sunIntensity: 3.65,
-        hemiIntensity: 1.58,
-        fill: '#9bc9ff',
-        fillIntensity: 0.8,
+        sunIntensity: day ? 4.65 : 2.85,
+        hemiIntensity: 0.78,
+        hemiSky: '#d3e2ef',
+        hemiGround: '#a3846a',
+        fill: '#abc8e8',
+        fillIntensity: 0.46,
+        skyTop: day ? '#3d77ad' : '#1a2643',
+        skyHorizon: day ? '#fae8cc' : '#a99096',
       });
       break;
-    case 'ink':
+    case 'painterly':
       Object.assign(lights, {
-        sun: '#fff0cc',
-        sunIntensity: 3.45,
-        fill: '#bb98ab',
-        fillIntensity: 0.32,
-        hemiSky: '#eddfce',
-        hemiIntensity: 0.82,
+        sun: '#ffdb90',
+        sunIntensity: 3.48,
+        fill: '#84dfec',
+        fillIntensity: 0.92,
+        hemiSky: '#9ddce8',
+        hemiGround: '#8670ca',
+        hemiIntensity: 1.42,
+        skyTop: '#376396',
+        skyMid: '#68bcca',
         skyHorizon: '#ffdfa8',
       });
       break;
-    case 'monolith':
+    case 'grimdark':
       Object.assign(lights, {
-        sun: '#ffbe91',
-        sunIntensity: 3.55,
-        fill: '#788fff',
-        fillIntensity: 0.94,
-        hemiSky: '#64609b',
-        hemiGround: '#190d27',
-        hemiIntensity: 0.48,
-        skyTop: '#090821',
-        skyMid: '#311c50',
-        skyHorizon: '#ac4663',
-        background: '#0a0716',
+        sun: '#a7c8f2',
+        sunIntensity: 2.45,
+        fill: '#ff8945',
+        fillIntensity: 0.56,
+        hemiSky: '#7995ad',
+        hemiGround: '#2c1f23',
+        hemiIntensity: 0.45,
+        skyTop: '#091223',
+        skyMid: '#223143',
+        skyHorizon: '#81605a',
+        background: '#10151d',
       });
       break;
-    case 'hd2d':
+    case 'diorama':
       Object.assign(lights, {
-        sun: day ? '#fff2cf' : '#ffdbc7',
-        sunIntensity: 3.2,
-        fill: '#8fa0ff',
-        fillIntensity: 0.65,
-        hemiGround: '#463463',
+        sun: '#ffe2bc',
+        sunIntensity: 4.12,
+        fill: '#a3c4ff',
+        fillIntensity: 1.15,
+        hemiSky: '#ebe2d4',
+        hemiGround: '#867161',
+        hemiIntensity: 1.18,
+        skyTop: '#403936',
+        skyMid: '#6c5848',
+        skyHorizon: '#b49471',
+        background: '#382e26',
       });
       break;
   }
   const threeScene = scene.three.scene;
+  const [ibl, exposure, density, mist] = {
+    realism: [0.85, 1.08, 0.008, day ? '#c3d6e3' : '#69778a'],
+    grimdark: [0.36, 0.95, 0.019, '#39485c'],
+    painterly: [0.46, 1.03, 0.011, '#98a9c5'],
+    diorama: [0.68, 1.12, 0.004, '#917d65'],
+    classic: [0, 1, 0, ''],
+  }[style] as [number, number, number, string];
+  threeScene.environmentIntensity = ibl;
+  if (scene.three.renderer) scene.three.renderer.toneMappingExposure = exposure;
+  if (preserveRig) return;
   const sky = scene.root.getObjectByName('sky') as THREE.Mesh | undefined;
   const indoor = sky?.userData.indoor === true;
   const springSky = !indoor && preset === 'sakura';
@@ -229,8 +240,8 @@ export function retuneS4Lighting(
       density: 'density' in fog ? fog.density : 0,
     };
     originalFog.set(fog, original);
-    fog.color.set(springSky ? S4_LIGHTS_SAKURA.fog : original.color);
-    if ('density' in fog && fog.density > 0) fog.density = original.density * (springSky ? 0.5 : 1);
+    fog.color.set(mist || (springSky ? S4_LIGHTS_SAKURA.fog : original.color));
+    if ('density' in fog && fog.density > 0) fog.density = density || original.density * (springSky ? 0.5 : 1);
   }
 
   const skyMat = sky?.material as THREE.ShaderMaterial | undefined;
@@ -255,9 +266,19 @@ export function retuneS4Lighting(
     if (dl === sun) {
       dl.color.set(lights.sun);
       dl.intensity = lights.sunIntensity;
-      dl.shadow.radius = 1;
-      dl.shadow.bias = -0.0005;
-      dl.shadow.normalBias = 0.04;
+      const origin = originalKeys.get(dl) ?? dl.position.clone();
+      originalKeys.set(dl, origin);
+      dl.position.copy(origin);
+      if (style === 'diorama')
+        dl.position
+          .sub(dl.target.position)
+          .multiply(new THREE.Vector3(0.32, 1.7, 0.32))
+          .setLength(60)
+          .add(dl.target.position);
+      dl.shadow.radius = style === 'classic' ? 1 : style === 'diorama' ? 3.8 : 2.4;
+      dl.shadow.bias = -0.00024;
+      dl.shadow.normalBias = 0.024;
+      dl.shadow.needsUpdate = true;
     } else {
       dl.color.set(lights.fill);
       dl.intensity = lights.fillIntensity;

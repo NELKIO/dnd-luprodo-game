@@ -11,6 +11,7 @@
 import type { Creature } from '@luprodo/rules';
 import * as THREE from 'three';
 import type { MaterialFactory, MaterialKind } from '../materials/palette';
+import { cloneSurface } from '../materials/surfaces';
 import { SpellGeometry, sanitizeGeometryNormals, TAU } from '../vfx/spellGeometry';
 import {
   type AnimState,
@@ -610,8 +611,8 @@ export function makeBuilder(
       const safeEm = opts.emissive
         ? Math.max(0, Math.min(4, Number.isFinite(opts.emissiveIntensity ?? 1) ? (opts.emissiveIntensity ?? 1) : 1))
         : 0;
-      const m = mats
-        .get({
+      const m = cloneSurface(
+        mats.get({
           kind: opts.vfx ? 'vfx' : 'character',
           color: opts.color,
           ...(opts.emissive ? { emissive: opts.emissive, emissiveIntensity: safeEm } : {}),
@@ -620,8 +621,8 @@ export function makeBuilder(
           ...(opts.transparent ? { transparent: true, opacity: opts.opacity ?? 0.85 } : {}),
           ...(opts.side !== undefined ? { side: opts.side } : {}),
           key: `proc:${keyPrefix}:m${matIndex++}`,
-        })
-        .clone();
+        }),
+      );
       if (opts.transparent) {
         m.transparent = true;
         m.opacity = opts.opacity ?? 0.85;

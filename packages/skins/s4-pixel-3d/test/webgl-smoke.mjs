@@ -25,7 +25,10 @@ try {
     const errors = [];
     page.on('pageerror', (error) => errors.push(String(error)));
     page.on('console', (message) => {
-      if (message.type() === 'warning') console.warn(profile, message.text());
+      if (message.type() === 'warning') {
+        console.warn(profile, message.text());
+        if (/shader|webglprogram|framebuffer|GL_INVALID/i.test(message.text())) errors.push(message.text());
+      }
       if (message.type() === 'error' || message.text().includes('INVALID_')) errors.push(message.text());
     });
     await page.route('http://scene.test/**', (route) => {
@@ -65,7 +68,7 @@ try {
       );
       proto.getParameter = getParameter;
       const resources = new Set();
-      for (const kind of ['Framebuffer', 'Renderbuffer']) {
+      for (const kind of ['Framebuffer', 'Renderbuffer', 'Texture']) {
         const create = proto[`create${kind}`];
         const release = proto[`delete${kind}`];
         proto[`create${kind}`] = function () {
@@ -87,15 +90,41 @@ try {
       );
       const low = profile === 'low' || (profile === 'detected' && software);
       if (renderer.scene3d.options.maxFps !== (low ? 30 : 0)) throw Error('Wrong frame limit');
+      if (renderer.visualStyle !== 'realism' || renderer.scene3d.options.materialMode !== 'pbr')
+        throw Error('Not PBR by default');
+      if (!!three.scene.environment === low) throw Error('Unexpected environment budget');
+      const sun = renderer.scene3d.root.getObjectByName('lights').children.find((light) => light.isDirectionalLight);
+      const meshes = [];
+      renderer.scene3d.root.traverse((node) => {
+        if (node.isMesh && node.material.isMeshStandardMaterial) meshes.push(node);
+      });
+      if (!meshes.length || !meshes.some((m) => m.material.userData.kind === 'ground'))
+        throw Error('Missing standard meshes or PBR terrain');
       const cycles = [];
       let now = 0;
       for (let cycle = 0; cycle < 3; cycle++) {
         const samples = [];
-        for (const style of ['astral', 'ink', 'monolith', 'hd2d', 'classic']) {
+        for (const style of ['realism', 'grimdark', 'painterly', 'diorama', 'classic']) {
+          const bindings = meshes.map((mesh) => mesh.material);
           renderer.setVisualStyle(style);
+          if (meshes.some((mesh, i) => mesh.material !== bindings[i] || !mesh.parent))
+            throw Error(`Replaced mesh or material: ${style}`);
+          if (!low && style !== 'classic' && (sun.shadow.mapSize.x !== 2048 || sun.shadow.radius <= 1))
+            throw Error(`Missing soft shadows: ${style}`);
           if (!!renderer.post.bloom === low || renderer.settings.bloom.enabled === low)
             throw Error(`Wrong bloom budget: ${style}`);
-          now += 16;
+          if (
+            !!renderer.post.contact === low ||
+            !!renderer.post.macro === low ||
+            three.renderer.shadowMap.enabled === low
+          )
+            throw Error(`Wrong quality budget: ${style}`);
+          if (
+            renderer.settings.outline.enabled !== (style === 'classic') ||
+            renderer.post.teamInk.enabled !== (style === 'classic')
+          )
+            throw Error(`Wrong ink: ${style}`);
+          now += 40;
           loop.tick(now);
           gl.finish();
           samples.push([
@@ -111,7 +140,7 @@ try {
         cycles.push(samples);
       }
       renderer.dispose();
-      if (resources.size) throw Error(`Unreleased framebuffer/renderbuffer handles: ${resources.size}`);
+      if (resources.size) throw Error(`Unreleased WebGL handles: ${Array.from(resources, (r) => r.constructor.name)}`);
       return { cycles, software };
     }, profile);
     await page.close();
@@ -123,10 +152,10 @@ try {
       assert.deepEqual(
         cycle.map((row) => row.slice(0, 4)),
         [
-          ['astral', limited ? 480 : 720, samples, 0],
-          ['ink', limited ? 480 : 720, samples, 0],
-          ['monolith', limited ? 480 : 720, samples, 0],
-          ['hd2d', limited ? 360 : 720, 0, 0],
+          ['realism', limited ? 480 : 720, samples, 0],
+          ['grimdark', limited ? 480 : 720, samples, 0],
+          ['painterly', limited ? 480 : 720, samples, 0],
+          ['diorama', limited ? 480 : 720, samples, 0],
           ['classic', 360, 0, 0],
         ],
       );

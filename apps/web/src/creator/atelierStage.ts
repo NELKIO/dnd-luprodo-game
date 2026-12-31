@@ -3,11 +3,12 @@ import { createLoop, disposeObject3D } from '@luprodo/render-core';
 import {
   applyCharacterAppearance,
   attachEquipmentVisuals,
-  createToonRamp,
+  createStudioMaterials,
   disposeAppearance,
-  type MaterialHook,
 } from '@luprodo/scene3d';
+import { currentVisualStyle, subscribeVisualStyle } from '@luprodo/ui';
 import * as THREE from 'three';
+import { ASSETS_BASE } from '../baseUrl';
 
 // The studio owns its camera and turntable. Costume, face, species and equipment
 // are the game's meshes, bound to the same named joints as the combat rig.
@@ -147,10 +148,14 @@ export function createAtelier(host: HTMLElement, initial: CharacterAppearance, e
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 30);
   const { root, chest, head } = mannequin();
   const base = pedestal();
-  const ramp = createToonRamp(5);
-  const materialHook: MaterialHook = (_, material) => {
-    if (material instanceof THREE.MeshToonMaterial) material.gradientMap = ramp;
-  };
+  const studio = createStudioMaterials(renderer, scene, ASSETS_BASE, currentVisualStyle());
+  const materialHook = studio.hook;
+  const unsubscribe = subscribeVisualStyle(() => studio.select(currentVisualStyle()));
+  base.traverse((node) => {
+    if (node instanceof THREE.Mesh && node.material instanceof THREE.MeshStandardMaterial)
+      materialHook('metal', node.material);
+  });
+  if (!studio.high) renderer.setPixelRatio(1);
   scene.add(root, base, new THREE.HemisphereLight('#fff1dd', '#d0b1c9', 0.86));
   function light(color: string, intensity: number, x: number, y: number, z: number) {
     const l = new THREE.DirectionalLight(color, intensity);
@@ -206,7 +211,8 @@ export function createAtelier(host: HTMLElement, initial: CharacterAppearance, e
     loop.stop();
     disposeAppearance(root);
     attachEquipmentVisuals(root, {});
-    ramp.dispose();
+    unsubscribe();
+    studio.dispose();
     disposeObject3D(scene);
     renderer.dispose();
     renderer.forceContextLoss();

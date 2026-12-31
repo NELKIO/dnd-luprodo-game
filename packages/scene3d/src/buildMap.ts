@@ -182,7 +182,7 @@ export function kitMaterial(
   const isDungeon = piece.startsWith('kaykit-dungeon/');
   const map = s.map ? (isDungeon ? dungeonAtlas(s.map) : s.map) : null;
   const glow = s.emissive && (s.emissive.r > 0.2 || s.emissive.g > 0.2) ? s.emissive : undefined;
-  const detail = (kind === 'stone' || kind === 'ground') && isDungeon ? kc.detail : null;
+  const detail = kind === 'stone' || kind === 'ground' || kind === 'meadow' ? kc.detail : null;
   return kc.mats.get({
     kind,
     source: src,

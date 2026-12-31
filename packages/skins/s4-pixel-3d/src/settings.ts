@@ -10,6 +10,7 @@
  *   дизеринг и сдержанный блум.
  */
 
+import type { RenderStyle as VisualStyleId } from '@luprodo/game';
 import { createRig, mergeOverlayStyle, OVERLAY_STYLES, type OverlayStyle } from '@luprodo/render-core';
 import type { Scene3DOptions } from '@luprodo/scene3d';
 import { PerspectiveCamera } from 'three';
@@ -72,7 +73,7 @@ export interface S4BloomSettings {
   radius: number;
 }
 
-export type VisualStyleId = 'classic' | 'ink' | 'astral' | 'monolith' | 'hd2d';
+export type { VisualStyleId };
 
 export interface S4Settings {
   preset: S4PresetId;
@@ -194,11 +195,25 @@ export const S4_PRESETS = {
   },
 } as const;
 
+export function overlayFor(settings: S4Settings): OverlayStyle {
+  const base = S4_PRESETS[settings.preset].overlay;
+  return settings.pixelated
+    ? base
+    : mergeOverlayStyle(base, {
+        pixelSnap: 0,
+        softness: 0.035,
+        glow: { strength: 0.18, width: 0.09 },
+        path: { width: 0.15 },
+        rings: { width: 0.085 },
+        highlight: { width: 0.09 },
+      });
+}
+
 export function resolveS4Settings(quality: 'low' | 'high', overrides: Partial<S4Settings> = {}): S4Settings {
   const high = quality === 'high';
   const preset = overrides.preset ?? 'twilight';
   const style = S4_PRESETS[preset];
-  const visualStyle = overrides.visualStyle ?? 'classic';
+  const visualStyle = overrides.visualStyle ?? 'realism';
   const base: S4Settings = {
     preset,
     visualStyle,
@@ -212,7 +227,7 @@ export function resolveS4Settings(quality: 'low' | 'high', overrides: Partial<S4
     initialZoom: 21,
     tacticalZoom: 34,
     decorDensity: high ? 1 : 0.7,
-    shadows: true,
+    shadows: high,
     toonSteps: 4,
     outline: {
       enabled: true,
@@ -241,43 +256,20 @@ export function resolveS4Settings(quality: 'low' | 'high', overrides: Partial<S4
       renderGridSnap: false,
     },
   };
-  if (visualStyle === 'hd2d') {
-    base.internalHeight = high ? 720 : 540;
-    Object.assign(base.paletteDither, { strength: 0.25, ditherSpread: 0.018, tiltShade: 0.035 });
-    Object.assign(base.bloom, { threshold: 1.08, intensity: 0.42 });
-    Object.assign(base.outline, { silhouetteStrength: 0.75, creaseStrength: 0.34 });
-  } else if (visualStyle !== 'classic') {
+  if (visualStyle !== 'classic') {
     base.internalHeight = undefined;
     base.pixelated = false;
     base.multisampling = 2;
-    base.paletteDither.enabled = false;
-    if (visualStyle === 'astral') {
-      Object.assign(base.outline, {
-        silhouetteStrength: 0.35,
-        creaseStrength: 0.12,
-        normalWeight: 0.35,
-        highlightStrength: 0.08,
-      });
-      Object.assign(base.bloom, { threshold: 1.12, intensity: 0.35, radius: 0.32 });
-    } else if (visualStyle === 'ink') {
-      base.toonSteps = 3;
-      Object.assign(base.outline, {
-        color: '#141218',
-        silhouetteStrength: 0.92,
-        creaseStrength: 0.55,
-        normalWeight: 1,
-        highlightStrength: 0.1,
-      });
-      Object.assign(base.bloom, { threshold: 1.45, intensity: 0.16 });
-    } else {
-      Object.assign(base.outline, {
-        color: '#080714',
-        silhouetteStrength: 0.82,
-        creaseStrength: 0.5,
-        highlightStrength: 0.38,
-      });
-      Object.assign(base.bloom, { threshold: 0.95, intensity: 0.55, radius: 0.55 });
-    }
+    base.paletteDither.enabled = base.outline.enabled = false;
+    base.antiFlicker.hiddenDecor = high ? [] : S4_HIDDEN_DECOR;
+    base.antiFlicker.stableLights = !high;
+    const bloom = {
+      realism: { threshold: 1.32, intensity: 0.19, radius: 0.29 },
+      grimdark: { threshold: 0.95, intensity: 0.55, radius: 0.55 },
+      painterly: { threshold: 1.06, intensity: 0.36, radius: 0.38 },
+      diorama: { threshold: 1.45, intensity: 0.14, radius: 0.24 },
+    };
+    Object.assign(base.bloom, bloom[visualStyle]);
   }
   return {
     ...base,
@@ -335,7 +327,7 @@ export function buildScene3DOptions(
   return {
     // Stable material identities across switches; the hook selects the
     // standard PBR shader or the ramp shader on these same material instances.
-    materialMode: 'toon',
+    materialMode: 'pbr',
     maxPixelRatio: settings.quality === 'low' ? 1 : Number.POSITIVE_INFINITY,
     maxFps: settings.quality === 'low' ? 30 : 0,
     decorDensity: settings.decorDensity,
@@ -347,7 +339,7 @@ export function buildScene3DOptions(
     fogDensity: 0.0016,
     postprocess: true,
     shadows: settings.shadows,
-    overlayStyle: S4_PRESETS[settings.preset].overlay,
+    overlayStyle: overlayFor(settings),
     cameraRigs: createS4CameraRigs(settings),
     ...extra,
   };

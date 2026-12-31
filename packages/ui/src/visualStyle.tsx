@@ -1,21 +1,16 @@
+import {
+  RENDER_STYLE_KEY as KEY,
+  readRenderStyle as readVisualStyle,
+  RENDER_STYLES as styles,
+  type RenderStyle as VisualStyleId,
+  parseRenderStyle as valid,
+} from '@luprodo/game';
 import { useLayoutEffect, useSyncExternalStore } from 'react';
 import { createT, type Lang } from './i18n/useT';
 
-const styles = ['astral', 'ink', 'monolith', 'hd2d', 'classic'] as const;
-export type VisualStyleId = (typeof styles)[number];
-const KEY = 'luprodo.visualStyle.v1';
-const valid = (value: unknown) => styles.find((id) => id === value);
-const listeners = new Set<() => void>();
+export { readVisualStyle, type VisualStyleId };
 
-export function readVisualStyle(search = globalThis.location?.search): VisualStyleId {
-  const override = valid(new URLSearchParams(search).get('style'));
-  if (override) return override;
-  try {
-    return valid(window.localStorage.getItem(KEY)) ?? 'astral';
-  } catch {
-    return 'astral';
-  }
-}
+const listeners = new Set<() => void>();
 
 // The document retains previews across SPA navigation, including in storage-restricted windows.
 export function currentVisualStyle() {

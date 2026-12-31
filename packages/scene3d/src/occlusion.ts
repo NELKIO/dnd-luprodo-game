@@ -7,6 +7,7 @@
  * общему материалу. Клоны материалов создаются лениво один раз на группу-окклюдер и освобождаются в `dispose()`.
  */
 import * as THREE from 'three';
+import { cloneSurface } from './materials/surfaces';
 
 const EPS = 1e-8;
 /** Отступ перед центром существа (м), чтобы стена позади бойца не затухала. */
@@ -156,7 +157,7 @@ function computeMeshWorldBox(mesh: THREE.Mesh): THREE.Box3 | null {
 }
 
 function cloneForFade(src: THREE.Material): THREE.Material {
-  const mat = src.clone();
+  const mat = cloneSurface(src);
   mat.transparent = true;
   mat.depthWrite = false;
   return mat;

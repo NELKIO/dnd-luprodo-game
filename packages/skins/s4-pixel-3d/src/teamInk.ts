@@ -68,6 +68,7 @@ export class TeamInk extends Effect {
   private readonly active = new THREE.Uniform(0);
   private readonly targetedEntities = new Set<string>();
   private readonly highlightedProps = new Set<string>();
+  enabled = true;
   private maskDirty = false;
   private elapsed = 0;
   private ping: string | undefined;
@@ -114,6 +115,10 @@ export class TeamInk extends Effect {
   }
   override update(renderer: THREE.WebGLRenderer, inputBuffer: THREE.WebGLRenderTarget, dt = 0) {
     if (Number.isFinite(dt) && dt > 0) this.elapsed += dt;
+    if (!this.enabled) {
+      this.active.value = 0;
+      return;
+    }
     this.pulse.value = 0.5 + 0.5 * Math.sin(this.elapsed * 5);
     // Keep mask strictly at internal render resolution (e.g. 450p), never Retina full-res.
     if (inputBuffer && inputBuffer.width > 0 && inputBuffer.height > 0) {

@@ -361,8 +361,9 @@ export function makeVisual(assets: AssetLoader, key: VisualKey, em: EquipmentMat
       m.castShadow = true;
       if (em.mats) {
         const src = m.material as THREE.MeshStandardMaterial;
+        const timber = /bow|staff|whip|spear|javelin/i.test(key) || def.proc === 'mace';
         m.material = em.mats.get({
-          kind: 'character',
+          kind: timber && src.metalness < 0.45 ? 'wood' : 'metal',
           source: src,
           vertexColors: src.vertexColors,
           ...(def.tint ? { tint: def.tint } : {}),

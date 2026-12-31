@@ -58,7 +58,9 @@ describe('UI preferences', () => {
     for (const html of [mount(), mount()]) {
       expect(html).toContain('--ui-scale:0.85');
       expect(html).toContain('is-reduced-motion');
-      expect(html).toContain('Visual Style');
+      expect(html).toContain('3D Render Style');
+      for (const label of ['PBR Realism', 'Dark Fantasy', 'Painterly 3D', 'Miniature Diorama', 'Pixel 3D'])
+        expect(html).toContain(label);
       for (const pct of [75, 85, 100, 115, 130]) expect(html).toContain(`${pct}%`);
     }
   });
@@ -89,20 +91,32 @@ describe('UI preferences', () => {
   it('previews valid URL styles without overwriting the saved choice', () => {
     const data = storage();
     vi.stubGlobal('document', { documentElement: { dataset: {} } });
-    expect(readVisualStyle('')).toBe('astral');
-    selectVisualStyle('monolith');
-    expect(document.documentElement.dataset.visualStyle).toBe('monolith');
+    expect(readVisualStyle('')).toBe('realism');
+    selectVisualStyle('grimdark');
+    expect(document.documentElement.dataset.visualStyle).toBe('grimdark');
     expect(window.history.replaceState).toHaveBeenCalledWith(
       { luprodoIndex: 2 },
       '',
-      new URL('https://example.org/?cp=combat&style=monolith'),
+      new URL('https://example.org/?cp=combat&style=grimdark'),
     );
-    for (const id of ['classic', 'astral', 'ink', 'hd2d', 'monolith'])
+    for (const id of ['classic', 'realism', 'painterly', 'diorama', 'grimdark'])
       expect(readVisualStyle(`?lang=en&style=${id}`)).toBe(id);
-    expect(readVisualStyle('?style=invalid')).toBe('monolith');
-    expect(readVisualStyle('')).toBe('monolith');
-    expect(data.get('luprodo.visualStyle.v1')).toBe('monolith');
+    expect(readVisualStyle('?style=invalid')).toBe('grimdark');
+    expect(readVisualStyle('')).toBe('grimdark');
+    expect(data.get('luprodo.visualStyle.v1')).toBe('grimdark');
+    for (const [legacy, id] of Object.entries({
+      astral: 'realism',
+      ink: 'painterly',
+      hd2d: 'diorama',
+      monolith: 'grimdark',
+      classic: 'classic',
+    })) {
+      expect(readVisualStyle(`?style=${legacy}`)).toBe(id);
+      data.set('luprodo.visualStyle.v1', legacy);
+      expect(readVisualStyle('')).toBe(id);
+      expect(data.get('luprodo.visualStyle.v1')).toBe(legacy);
+    }
     data.set('luprodo.visualStyle.v1', 'invalid');
-    expect(readVisualStyle('')).toBe('astral');
+    expect(readVisualStyle('')).toBe('realism');
   });
 });

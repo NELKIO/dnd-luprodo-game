@@ -10,7 +10,13 @@ export {
   createAdaptiveResolution,
   type PixelRatioHost,
 } from './adaptiveResolution';
-export { createThreeContext, disposeObject3D, type ThreeContext, type ThreeCtxOptions } from './bootstrap';
+export {
+  createThreeContext,
+  disposeObject3D,
+  isSoftwareWebGL,
+  type ThreeContext,
+  type ThreeCtxOptions,
+} from './bootstrap';
 export { createIsoFixedRig, type IsoFixedRigOptions } from './cameras/isoFixed';
 export { createOrbitRig, type OrbitRigOptions } from './cameras/orbit';
 export {

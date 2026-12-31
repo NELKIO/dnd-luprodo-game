@@ -11,6 +11,7 @@ import { campHearth } from './fieldSetDressing';
 import { hash01, type KitPlacement } from './kitMapping';
 import { PALETTE } from './materials/palette';
 import { atlasCellUv } from './materials/recolor';
+import { cloneSurface } from './materials/surfaces';
 import { Sculpt, TAU } from './sculpt';
 import { cloneRig, disposeSkeletons } from './skinned';
 
@@ -499,7 +500,7 @@ export function createProp(kc: KitContext, map: CompiledMap, p: MapProp, state: 
       barrel.traverse((n) => {
         const m = n as THREE.Mesh;
         if (m.isMesh) {
-          const mat = (m.material as THREE.Material).clone() as THREE.MeshStandardMaterial;
+          const mat = cloneSurface(m.material as THREE.MeshStandardMaterial);
           mat.color?.multiply(new THREE.Color('#b8644a'));
           m.material = mat;
         }

@@ -31,6 +31,7 @@ import {
   wave2dBossIdOf,
 } from './characters/loadCharacter';
 import { setSkinBatch } from './characters/skinBatch';
+import { cloneSurface } from './materials/surfaces';
 import { isStealthStatus, safeNpcSpeed, spawnChangeOf } from './present';
 import type { AuraSet } from './vfx/buff';
 import { dustRing, impactBurst } from './vfx/impact';
@@ -306,7 +307,7 @@ const STEALTH_SHADOW_MOIL_TINT = new THREE.Color('#1c0b2e');
 const STEALTH_STONE_TINT = new THREE.Color('#7b7772');
 
 function cloneStealthMaterial(mat: THREE.Material, mode: Exclude<StealthVisual, 'none'>): THREE.Material {
-  const c = mat.clone();
+  const c = cloneSurface(mat);
   const isGhost = mode === 'invisible' || mode === 'greaterInvisibility';
   const isShadow = mode === 'shadowOfMoil';
   const isStone = mode === 'turnedToStone';

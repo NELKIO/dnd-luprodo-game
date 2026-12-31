@@ -14,6 +14,7 @@
  */
 import type { PostprocessContext } from '@luprodo/scene3d';
 import { BlendFunction, BloomEffect, Effect, type EffectComposer, EffectPass, ToneMappingMode } from 'postprocessing';
+import { ContactEffect, MacroEffect } from './optics';
 import { PaletteDitherEffect } from './paletteDitherEffect';
 import { PixelOutlineEffect, S4_SANITIZE_COLOR_GLSL } from './pixelOutlineEffect';
 import { S4_PRESETS, type S4Settings } from './settings';
@@ -40,6 +41,8 @@ export class SanitizeHdrEffect extends Effect {
 }
 
 export interface S4Post {
+  contact: ContactEffect | null;
+  macro: MacroEffect | null;
   teamInk: TeamInk | null;
   sanitize: SanitizeHdrEffect | null;
   sanitizePass: EffectPass | null;
@@ -78,17 +81,15 @@ export function installS4Post(
 
   // ─── HDR-санитайзер (индекс 1): вычищает NaN/Inf/отрицательные значения ДО BloomEffect.update() ──
   let sanitize: SanitizeHdrEffect | null = new SanitizeHdrEffect();
-  let sanitizePass: EffectPass | null = new EffectPass(camera, sanitize);
+  const contact = settings.quality === 'high' ? new ContactEffect(camera) : null;
+  let sanitizePass: EffectPass | null = new EffectPass(camera, ...(contact ? [contact] : []), sanitize);
   composer.addPass(sanitizePass, 1);
 
   // ─── HDR-проход до тонмаппинга (индекс 2): 1px-обводка + опциональный блум ──
-  const hdrEffects: Effect[] = [];
-  let outline: PixelOutlineEffect | null = null;
+  const macro = settings.quality === 'high' ? new MacroEffect() : null;
+  let outline: PixelOutlineEffect | null = new PixelOutlineEffect(camera, settings.outline);
+  const hdrEffects: Effect[] = macro ? [macro, outline] : [outline];
   let bloom: BloomEffect | null = null;
-  if (settings.outline.enabled) {
-    outline = new PixelOutlineEffect(camera, settings.outline);
-    hdrEffects.push(outline);
-  }
   if (settings.bloom.enabled) {
     bloom = new BloomEffect({
       mipmapBlur: true,
@@ -113,7 +114,7 @@ export function installS4Post(
   const teamInk = source ? new TeamInk(camera, source) : null;
   // TeamInk already owns this display pass. Keep one shader and mask alive
   // across style changes; uDitherParams.w bypasses the entire palette search.
-  if (settings.paletteDither.enabled || teamInk) paletteDither = new PaletteDitherEffect(settings.paletteDither);
+  paletteDither = new PaletteDitherEffect(settings.paletteDither);
   if (paletteDither || teamInk) {
     ditherPass = new EffectPass(camera, ...(paletteDither ? [paletteDither] : []), ...(teamInk ? [teamInk] : []));
     composer.addPass(ditherPass);
@@ -121,8 +122,20 @@ export function installS4Post(
 
   function applyPreset(next: S4Settings) {
     const style = S4_PRESETS[next.preset];
-    ctx.vignette.darkness =
-      next.visualStyle === 'monolith' ? 0.32 : next.visualStyle === 'astral' ? 0.08 : style.vignette;
+    const look = next.visualStyle;
+    ctx.toneMapping.mode = {
+      realism: ToneMappingMode.AGX,
+      grimdark: ToneMappingMode.ACES_FILMIC,
+      painterly: ToneMappingMode.NEUTRAL,
+      diorama: ToneMappingMode.AGX,
+      classic: ToneMappingMode.NEUTRAL,
+    }[look];
+    ctx.vignette.darkness = { realism: 0.08, grimdark: 0.39, painterly: 0.1, diorama: 0.24, classic: style.vignette }[
+      look
+    ];
+    contact?.select(look);
+    if (macro) macro.active.value = Number(look === 'diorama');
+    if (teamInk) teamInk.enabled = look === 'classic';
     if (outline) {
       const o = next.outline;
       Object.assign(outline.options, o);
@@ -149,6 +162,8 @@ export function installS4Post(
 
   return {
     applyPreset,
+    contact,
+    macro,
     teamInk,
     sanitize,
     sanitizePass,
