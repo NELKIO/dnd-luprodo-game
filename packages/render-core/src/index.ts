@@ -18,11 +18,12 @@ export {
   type ThreeCtxOptions,
 } from './bootstrap';
 export { createIsoFixedRig, type IsoFixedRigOptions } from './cameras/isoFixed';
-export { createOrbitRig, type OrbitRigOptions } from './cameras/orbit';
+export { createOrbitRig, heroicOrbit, type OrbitRigOptions } from './cameras/orbit';
 export {
   BOOM_CLEARANCE,
   boundsFromMap,
   createRig,
+  DRAG_THRESHOLD_PX,
   mapHeightSamplers,
   type RigConfig,
   type RigInternals,

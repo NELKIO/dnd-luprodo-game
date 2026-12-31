@@ -5,11 +5,13 @@ import type { GameEvent, GameState, Vec3 } from '@luprodo/rules';
 import { type CharacterAppearance3D, createScene3D, type Scene3D, type Scene3DHooks } from '@luprodo/scene3d';
 import * as THREE from 'three';
 import { createS4MaterialHook, retuneS4Lighting } from './materials';
+import { type ResolvedMood, readSceneMood, resolveMoodProfile, type SceneMood, sceneMoodContext } from './mood';
 import type { S4PresetId } from './palette';
 import { installS4Post, type S4Post } from './post';
 import { buildSakuraTrees, createSakuraPetals, isOutdoorMap } from './sakuraDecor';
 import {
   buildScene3DOptions,
+  moodBloom,
   overlayFor,
   resolveS4Settings,
   S4_HIDDEN_DECOR,
@@ -32,8 +34,9 @@ export const S4_SHADOW_MAP_TYPE: THREE.ShadowMapType = THREE.PCFShadowMap;
 
 export interface S4RendererOptions {
   visualStyle?: VisualStyleId;
+  mood?: SceneMood;
   appearances?: Record<string, CharacterAppearance3D>;
-  settings?: Partial<S4Settings>;
+  settings?: Partial<Omit<S4Settings, 'profile'>>;
   followTurns?: boolean;
   autoStart?: boolean;
 }
@@ -42,6 +45,9 @@ export interface S4Renderer extends Renderer {
   readonly scene3d: Scene3D;
   readonly visualStyle: VisualStyleId;
   setVisualStyle(style: VisualStyleId): void;
+  readonly mood: SceneMood;
+  readonly resolvedMood: ResolvedMood;
+  setMood(mood: SceneMood): void;
   readonly preset: S4PresetId;
   setPreset(preset: S4PresetId): void;
   setNpcSpeed(mult: 1 | 1.5 | 2): void;
@@ -63,12 +69,16 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
   const preset =
     opts.settings?.preset ?? (query === 'twilight' || query === 'sakura' ? query : sunny ? 'sakura' : 'twilight');
   const visualStyle = opts.visualStyle ?? opts.settings?.visualStyle ?? readRenderStyle();
-  const settings = resolveS4Settings(ctx.quality, { ...opts.settings, preset, visualStyle });
+  let mood = opts.mood ?? readSceneMood();
+  let context = sceneMoodContext(mapDef);
+  const profile = resolveMoodProfile(preset, context, mood);
+  const settings = resolveS4Settings(ctx.quality, { ...opts.settings, preset, visualStyle, profile });
   const materials = createS4MaterialHook(
     settings.toonSteps,
     settings.preset,
     visualStyle,
     () => settings.quality === 'high',
+    profile,
   );
   let trees: ReturnType<typeof buildSakuraTrees> | undefined;
   let petals: ReturnType<typeof createSakuraPetals> | undefined;
@@ -79,6 +89,12 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
 
   const hooks: Partial<Scene3DHooks> = {
     material: materials.hook,
+    state(state) {
+      const next = sceneMoodContext(mapDef, state);
+      if (next.weather === context.weather && next.pressure === context.pressure) return;
+      context = next;
+      if (mood === 'auto') updateMood();
+    },
     postprocess: (composer, pctx) => {
       post = installS4Post(composer, pctx, settings, {
         session: ctx.session,
@@ -111,11 +127,21 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
   // Resolve before init builds materials and passes, and retain the budget on live switches.
   if (scene.quality === 'low') {
     if (settings.quality !== 'low') {
-      Object.assign(settings, resolveS4Settings('low', { ...opts.settings, preset, visualStyle }));
+      Object.assign(settings, resolveS4Settings('low', { ...opts.settings, preset, visualStyle, profile }));
       if (!spire && !overVoid) options.decorDensity = settings.decorDensity;
       scene.setRenderProfile(settings);
     }
     settings.shadows = scene.three.renderer.shadowMap.enabled;
+  }
+
+  function updateMood() {
+    settings.profile = resolveMoodProfile(settings.preset, context, mood);
+    if (settings.visualStyle === 'classic') return;
+    if (!opts.settings?.bloom)
+      Object.assign(settings.bloom, moodBloom(settings.profile, settings.visualStyle === 'diorama'));
+    materials.setPreset(settings.preset, settings.profile);
+    post?.applyMood(settings);
+    if (ready) retuneS4Lighting(scene, settings.preset, settings.visualStyle, spire, settings.profile);
   }
 
   function applyAtmosphere() {
@@ -129,7 +155,7 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
       stabilizer.collect(scene.root);
       stabilizer.apply();
     } else stabilizer.clear();
-    retuneS4Lighting(scene, settings.preset, settings.visualStyle, spire);
+    retuneS4Lighting(scene, settings.preset, settings.visualStyle, spire, settings.profile);
     if (spire) return;
     const spring = settings.preset === 'sakura';
     const outdoor = isOutdoorMap(mapDef) && !overVoid;
@@ -156,6 +182,17 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
       return scene;
     },
     settings,
+    get mood() {
+      return mood;
+    },
+    get resolvedMood() {
+      return settings.profile.mood;
+    },
+    setMood(next) {
+      if (disposed || next === mood) return;
+      mood = next;
+      updateMood();
+    },
     get visualStyle() {
       return settings.visualStyle;
     },
@@ -165,10 +202,12 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
         ...opts.settings,
         preset: settings.preset,
         visualStyle: next,
+        profile: settings.profile,
         shadows: settings.shadows,
       });
       Object.assign(settings, resolved);
       scene.setRenderProfile(settings);
+      materials.setPreset(settings.preset, settings.profile);
       materials.setVisualStyle(next, settings.toonSteps);
       options.overlayStyle = overlayFor(settings);
       scene.overlay?.setStyle(options.overlayStyle);
@@ -183,13 +222,15 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
       const resolved = resolveS4Settings(settings.quality, {
         ...opts.settings,
         preset: next,
+        profile: resolveMoodProfile(next, context, mood),
         visualStyle: settings.visualStyle,
       });
       settings.preset = next;
+      settings.profile = resolved.profile;
       settings.outline = resolved.outline;
       settings.paletteDither = resolved.paletteDither;
       settings.bloom = resolved.bloom;
-      materials.setPreset(next);
+      materials.setPreset(next, settings.profile);
       // До init стиль прочитает сама сцена; после — меняем уже созданный слой без пересборки.
       options.overlayStyle = overlayFor(settings);
       scene.overlay?.setStyle(options.overlayStyle);

@@ -51,6 +51,7 @@ export interface S4Post {
   paletteDither: PaletteDitherEffect | null;
   hdrPass: EffectPass | null;
   ditherPass: EffectPass | null;
+  applyMood(settings: S4Settings): void;
   applyPreset(settings: S4Settings): void;
   dispose(): void;
 }
@@ -120,20 +121,32 @@ export function installS4Post(
     composer.addPass(ditherPass);
   }
 
-  function applyPreset(next: S4Settings) {
+  function applyMood(next: S4Settings) {
     const style = S4_PRESETS[next.preset];
     const look = next.visualStyle;
+    const { day, vignette } = next.profile;
     ctx.toneMapping.mode = {
-      realism: ToneMappingMode.AGX,
-      grimdark: ToneMappingMode.ACES_FILMIC,
-      painterly: ToneMappingMode.NEUTRAL,
+      realism: day ? ToneMappingMode.NEUTRAL : ToneMappingMode.ACES_FILMIC,
       diorama: ToneMappingMode.AGX,
       classic: ToneMappingMode.NEUTRAL,
     }[look];
-    ctx.vignette.darkness = { realism: 0.08, grimdark: 0.39, painterly: 0.1, diorama: 0.24, classic: style.vignette }[
-      look
-    ];
-    contact?.select(look);
+    ctx.vignette.darkness = {
+      realism: vignette,
+      diorama: 0.18 + vignette * 0.38,
+      classic: style.vignette,
+    }[look];
+    contact?.select(look, next.profile);
+    if (bloom) {
+      bloom.luminanceMaterial.threshold = next.bloom.threshold;
+      bloom.intensity = next.bloom.intensity;
+      bloom.mipmapBlurPass.radius = next.bloom.radius;
+    }
+  }
+
+  function applyPreset(next: S4Settings) {
+    applyMood(next);
+    const look = next.visualStyle;
+    const style = S4_PRESETS[next.preset];
     if (macro) macro.active.value = Number(look === 'diorama');
     if (teamInk) teamInk.enabled = look === 'classic';
     if (outline) {
@@ -152,15 +165,11 @@ export function installS4Post(
     paletteDither?.setPalette(style.palette, style.tiltColor, next.paletteDither.tiltShade);
     paletteDither?.setStrength(next.paletteDither.strength);
     paletteDither?.setDitherSpread(next.paletteDither.ditherSpread);
-    if (bloom) {
-      bloom.luminanceMaterial.threshold = next.bloom.threshold;
-      bloom.intensity = next.bloom.intensity;
-      bloom.mipmapBlurPass.radius = next.bloom.radius;
-    }
   }
   applyPreset(settings);
 
   return {
+    applyMood,
     applyPreset,
     contact,
     macro,

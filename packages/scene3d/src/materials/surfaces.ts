@@ -34,7 +34,6 @@ const declarations = /* glsl */ `
   uniform sampler2D uSurface;
   uniform sampler2D uBrush;
   uniform vec4 uFinish;
-  uniform float uMasonry;
   vec4 projectTile(sampler2D tile, vec3 p, vec3 w, out vec3 slope) {
     vec4 x = texture2D(tile, p.zy), y = texture2D(tile, p.xz), z = texture2D(tile, p.xy);
     vec2 a = x.gb * 2.0 - 1.0, b = y.gb * 2.0 - 1.0, c = z.gb * 2.0 - 1.0;
@@ -49,19 +48,20 @@ const relief = /* glsl */ `
   vec4 grain = projectTile(uSurface,vSurfacePos/uFinish.x,wSurface,slope);
   float stain = grain.r-0.5;
   float impasto = 0.;
-  if (uLook.y > 0.5) {
+  if (uLook.y > 0.) {
     vec3 bristles;
     vec4 daub = projectTile(uBrush,vSurfacePos/clamp(uFinish.x,0.52,2.1),wSurface,bristles);
-    impasto = daub.r-0.5;
-    slope = mix(slope,bristles,0.8);
-    diffuseColor.rgb *= mix(vec3(0.78,0.9,1.18),vec3(1.1,1.08,0.93),daub.r);
+    impasto = (daub.r-0.5)*uLook.y;
+    slope = mix(slope,bristles,0.8*uLook.y);
+    vec3 paint = mix(vec3(0.78,0.9,1.18),vec3(1.1,1.08,0.93),daub.r);
+    diffuseColor.rgb *= mix(vec3(1.),paint,uLook.y);
   }
   diffuseColor.rgb *= max(0.3,1.+stain*uFinish.y*(1.-0.68*uLook.y-0.44*uLook.z)+impasto*0.24);
   roughnessFactor = clamp(roughnessFactor+(grain.a-0.5)*uFinish.w,0.12,1.);
-  if (uLook.x*uMasonry > 0.5) {
+  if (uLook.x*uMasonry > 0.) {
     vec3 ignored;
     float pool = projectTile(uSurface,vSurfacePos*0.126+0.42,wSurface,ignored).r;
-    float wet = smoothstep(0.35,0.66,pool-stain*0.55)*mix(0.48,1.,wSurface.y);
+    float wet = uLook.x*smoothstep(0.35,0.66,pool-stain*0.55)*mix(0.48,1.,wSurface.y);
     diffuseColor.rgb *= 1.-0.44*wet;
     roughnessFactor = mix(roughnessFactor*0.78,0.135,wet);
     slope *= 1.-0.68*wet;
@@ -76,7 +76,8 @@ const relief = /* glsl */ `
 `;
 const paintedLight = /* glsl */ `
   float grazing = 1.-saturate(dot(normal,geometryViewDir));
-  if (uLook.y > 0.5) {
+  if (uLook.y > 0.) {
+    vec3 physical = outgoingLight;
     float lightness = dot(diffuseColor.rgb,vec3(0.213,0.715,0.072));
     vec3 pigment = max(vec3(0.),mix(vec3(lightness),diffuseColor.rgb,1.36));
     float wrap = saturate(0.52+0.48*dot(normal,normalize(vec3(-0.56,0.74,-0.36))));
@@ -85,24 +86,42 @@ const paintedLight = /* glsl */ `
     outgoingLight = max(vec3(0.),mix(vec3(dot(outgoingLight,vec3(0.213,0.715,0.072))),outgoingLight,1.12));
     outgoingLight += pigment * mix(vec3(0.08,0.18,0.38),vec3(0.38,0.2,0.06),wrap);
     outgoingLight += vec3(1.,0.58,0.19)*grazing*grazing*wrap*0.64;
+    outgoingLight = mix(physical,outgoingLight,uLook.y);
   } else if (uLook.z > 0.5) {
     float ridge = saturate(length(fwidth(nonPerturbedNormal))*1.6);
     outgoingLight += (0.32*pow(grazing,3.)+0.13*ridge)*(diffuseColor.rgb+vec3(0.28,0.22,0.14));
   }
+  // A narrow three-quarter kicker separates silhouettes without lifting the black point.
+  float edge = saturate(0.45+dot(normal,vec3(-0.55,0.74,-0.38)));
+  outgoingLight += uRim * uSubject * edge * pow(grazing,3.);
 `;
 
 /** Shared PBR shader family for the battle and both turntables. Only the classic
  * boundary needs another program. All variants install identical uniform bindings
  * because Three can return a cached program with the last variant's uniforms. */
-export function createSurfaceLibrary(initial: RenderStyle, ramp: THREE.DataTexture, high: boolean) {
+export function createSurfaceLibrary(
+  initial: RenderStyle,
+  ramp: THREE.DataTexture,
+  high: boolean,
+  lighting: { wetness: number; gouache: number; rim: readonly [number, number, number] } = {
+    wetness: 0,
+    gouache: 0.14,
+    rim: [0.82, 0.44, 0.13],
+  },
+) {
   const tiles = new Map<Surface, THREE.DataTexture>();
   const materials = new Set<THREE.Material>();
   const look = new THREE.Uniform(new THREE.Vector3());
+  const rim = new THREE.Uniform(new THREE.Vector3());
   const gradient = new THREE.Uniform(ramp);
   let classic = initial === 'classic';
-  function select(style: RenderStyle, nextRamp = gradient.value) {
+  function select(style: RenderStyle, nextRamp = gradient.value, light = lighting) {
+    lighting = light;
     gradient.value = nextRamp;
-    look.value.set(Number(style === 'grimdark'), Number(style === 'painterly'), Number(style === 'diorama'));
+    // Wet masonry, gouache, miniature. Uniforms stay live even on cutaway clones.
+    const miniature = style === 'diorama';
+    look.value.set(light.wetness * (miniature ? 0.65 : 1), style === 'realism' ? light.gouache : 0, Number(miniature));
+    rim.value.set(...light.rim).multiplyScalar(miniature ? 0.35 : 1);
     if (classic === (style === 'classic')) return;
     classic = !classic;
     for (const mat of materials) mat.needsUpdate = true;
@@ -145,15 +164,16 @@ export function createSurfaceLibrary(initial: RenderStyle, ramp: THREE.DataTextu
           uSurface: new THREE.Uniform(tile(surface)),
           uBrush: new THREE.Uniform(tile('gouache')),
           uFinish: new THREE.Uniform(new THREE.Vector4(...finish[surface])),
-          uMasonry: new THREE.Uniform(Number(surface === 'stone' || surface === 'ground')),
         }
       : {};
+    const uMasonry = new THREE.Uniform(Number(surface === 'stone' || surface === 'ground'));
+    const uSubject = new THREE.Uniform(Number(surface === 'character' || surface === 'metal' || surface === 'cloth'));
     track(mat);
     mat.customProgramCacheKey = () =>
       `lp:${classic}:${detailed}:${fixed}:${surface === 'vfx' || surface === 'backdrop'}:${key}`;
     mat.onBeforeCompile = (shader, renderer) => {
       previous.call(mat, shader, renderer);
-      Object.assign(shader.uniforms, detail, { uLook: look, gradientMap: gradient });
+      Object.assign(shader.uniforms, detail, { uLook: look, uRim: rim, uSubject, uMasonry, gradientMap: gradient });
       if (classic) {
         const toon = THREE.ShaderLib.toon;
         if (!toon) throw new Error('Missing Three toon shader');
@@ -174,16 +194,17 @@ export function createSurfaceLibrary(initial: RenderStyle, ramp: THREE.DataTextu
           }`,
         );
       }
-      shader.fragmentShader = `uniform vec3 uLook;\n${detailed ? declarations : ''}\n${shader.fragmentShader}`
-        .replace(
-          '#include <lights_physical_fragment>',
-          `${detailed ? relief : ''}
+      shader.fragmentShader =
+        `uniform vec3 uLook, uRim; uniform float uSubject, uMasonry;\n${detailed ? declarations : ''}\n${shader.fragmentShader}`
+          .replace(
+            '#include <lights_physical_fragment>',
+            `${detailed ? relief : 'roughnessFactor = mix(roughnessFactor,0.34,uLook.x*uMasonry);'}
           if (uLook.z>0.5) diffuseColor.rgb = mix(diffuseColor.rgb,sqrt(diffuseColor.rgb),0.17);
-          if (uLook.z>0.5) roughnessFactor = mix(0.59,0.29,metalnessFactor);
-          if (uLook.y>0.5) roughnessFactor = max(roughnessFactor,0.52);
+          if (uLook.z>0.5) roughnessFactor = mix(0.59-0.24*uLook.x*uMasonry,0.29,metalnessFactor);
+          if (uLook.y>0.) roughnessFactor = max(roughnessFactor,0.52*uLook.y*(1.-metalnessFactor*(1.-uLook.y)));
           #include <lights_physical_fragment>`,
-        )
-        .replace('#include <opaque_fragment>', `${paintedLight}\n#include <opaque_fragment>`);
+          )
+          .replace('#include <opaque_fragment>', `${paintedLight}\n#include <opaque_fragment>`);
     };
     mat.needsUpdate = true;
   }

@@ -119,11 +119,13 @@ export function createCameraController(_host: ViewHost, opts: CameraControllerOp
       if (next === rig) return;
       rig.shake(0, 0);
       next.setView(rig.getView(), { instant: true });
+      const previous = rig;
       offPan?.();
       rig = next;
       offPan = rig.onUserPan?.(userPan);
       mode = next === opts.free ? 'free' : 'tactical';
       rig.activate();
+      if (!opts.reducedMotion?.()) rig.transitionFrom?.(previous);
       if (dom) {
         detachRig?.();
         detachRig = rig.attach(dom);
@@ -190,7 +192,9 @@ export function createCameraController(_host: ViewHost, opts: CameraControllerOp
               opts.resolveHome?.() ??
               (homeEntity !== undefined ? opts.resolveEntity?.(homeEntity) : undefined) ??
               initialTarget;
+            if (opts.free.resetOrbit) ctl.setMode('free');
             ctl.focus({ point });
+            rig.resetOrbit?.();
           }
         };
         keys.addEventListener('keydown', onKey);

@@ -59,8 +59,8 @@ describe('UI preferences', () => {
       expect(html).toContain('--ui-scale:0.85');
       expect(html).toContain('is-reduced-motion');
       expect(html).toContain('3D Render Style');
-      for (const label of ['PBR Realism', 'Dark Fantasy', 'Painterly 3D', 'Miniature Diorama', 'Pixel 3D'])
-        expect(html).toContain(label);
+      expect(html.match(/data-style-choice=/g)).toHaveLength(3);
+      for (const label of ['Living 3D', 'Diorama', 'Pixel 3D']) expect(html).toContain(label);
       for (const pct of [75, 85, 100, 115, 130]) expect(html).toContain(`${pct}%`);
     }
   });
@@ -92,23 +92,24 @@ describe('UI preferences', () => {
     const data = storage();
     vi.stubGlobal('document', { documentElement: { dataset: {} } });
     expect(readVisualStyle('')).toBe('realism');
-    selectVisualStyle('grimdark');
-    expect(document.documentElement.dataset.visualStyle).toBe('grimdark');
+    selectVisualStyle('diorama');
+    expect(document.documentElement.dataset.visualStyle).toBe('diorama');
     expect(window.history.replaceState).toHaveBeenCalledWith(
       { luprodoIndex: 2 },
       '',
-      new URL('https://example.org/?cp=combat&style=grimdark'),
+      new URL('https://example.org/?cp=combat&style=diorama'),
     );
-    for (const id of ['classic', 'realism', 'painterly', 'diorama', 'grimdark'])
-      expect(readVisualStyle(`?lang=en&style=${id}`)).toBe(id);
-    expect(readVisualStyle('?style=invalid')).toBe('grimdark');
-    expect(readVisualStyle('')).toBe('grimdark');
-    expect(data.get('luprodo.visualStyle.v1')).toBe('grimdark');
+    for (const id of ['classic', 'realism', 'diorama']) expect(readVisualStyle(`?lang=en&style=${id}`)).toBe(id);
+    expect(readVisualStyle('?style=invalid')).toBe('diorama');
+    expect(readVisualStyle('')).toBe('diorama');
+    expect(data.get('luprodo.visualStyle.v1')).toBe('diorama');
     for (const [legacy, id] of Object.entries({
       astral: 'realism',
-      ink: 'painterly',
+      ink: 'realism',
+      painterly: 'realism',
+      grimdark: 'realism',
       hd2d: 'diorama',
-      monolith: 'grimdark',
+      monolith: 'realism',
       classic: 'classic',
     })) {
       expect(readVisualStyle(`?style=${legacy}`)).toBe(id);

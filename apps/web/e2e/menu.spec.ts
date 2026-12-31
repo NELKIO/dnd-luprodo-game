@@ -22,6 +22,7 @@ test('Игровое меню: один экран, прямые входы, п�
     ).toBe(true);
   };
   await expect(campaign).toBeVisible();
+  await expect(page.locator('[data-hub] .lp-style-picker')).toHaveCount(0);
   await page.evaluate(() => document.fonts.ready);
   for (const [width, height] of [
     [1280, 800],
@@ -235,6 +236,7 @@ test('Сохранения: F5 сохраняет, «Продолжить» в �
     await expect.poll(cameraReduced).toBe(false);
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Настройки', exact: true }).click();
+    await expect(page.locator('[data-style-choice]')).toHaveText(['Живое 3D', 'Диорама', 'Пиксель 3D']);
     const toggle = page.getByRole('switch', { name: 'Меньше анимации' });
     await toggle.click();
     await expect.poll(cameraReduced).toBe(true);

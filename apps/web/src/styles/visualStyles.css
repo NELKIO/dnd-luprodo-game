@@ -66,12 +66,6 @@
   font-variant-numeric: tabular-nums;
 }
 @media (min-width: 660px) and (max-width: 899px) and (max-height: 540px) {
-  .hub .hub-bar .lp-style-picker {
-    order: 0;
-    width: auto;
-    flex: 1;
-    max-width: 390px;
-  }
   .hub .hub-picks button span {
     display: none;
   }
@@ -83,13 +77,5 @@
   .hub .hub-bar {
     flex-wrap: wrap;
     gap: 5px;
-  }
-  .hub-bar .lp-style-picker {
-    order: 1;
-    width: min(520px, 100%);
-  }
-  .hub-bar .lp-style-picker button {
-    padding-inline: 2px;
-    font-size: clamp(10px, 2.8vw, 12px);
   }
 }

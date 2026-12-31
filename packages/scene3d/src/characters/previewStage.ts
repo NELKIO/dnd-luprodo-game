@@ -567,7 +567,7 @@ export function createCharacterPreviewStage(
   const studio = createStudioMaterials(renderer, scene, opts.assetsBase);
   renderer.shadowMap.enabled = studio.high;
   if (!studio.high) renderer.setPixelRatio(1);
-  const hemi = new THREE.HemisphereLight('#b6deff', '#e0c2ae', 1.15);
+  const hemi = new THREE.HemisphereLight('#b6deff', '#ac9082', 0.73);
   scene.add(hemi);
 
   const keyLight = new THREE.DirectionalLight('#fff4da', 2.45);
@@ -585,11 +585,11 @@ export function createCharacterPreviewStage(
   keyLight.shadow.normalBias = 0.03;
   scene.add(keyLight);
 
-  const fillLight = new THREE.DirectionalLight('#cfe5ff', 0.9);
+  const fillLight = new THREE.DirectionalLight('#cfe5ff', 0.62);
   fillLight.position.set(-3.4, 2.4, 2.6);
   scene.add(fillLight);
 
-  const rimLight = new THREE.DirectionalLight('#ffd0e4', 1.35);
+  const rimLight = new THREE.DirectionalLight('#ffc673', 2.1);
   rimLight.position.set(-1.1, 3.4, -3.8);
   scene.add(rimLight);
 

@@ -85,15 +85,16 @@ export function gradientSky(): THREE.Mesh {
     vertexShader: /* glsl */ `
       varying vec3 vDir;
       void main() {
+        // Infinite dome: translation must not drag the horizon during flight.
         vDir = normalize( position );
-        vec4 p = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
+        vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0);
         gl_Position = p.xyww;
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 top; uniform vec3 mid; uniform vec3 horizon; uniform vec3 sunDir;
       varying vec3 vDir;
       void main() {
-        float h = clamp( vDir.y, -0.2, 1.0 );
+        float h = clamp( normalize(vDir).y, -0.2, 1.0 );
         vec3 c = mix( horizon, mid, smoothstep( 0.0, 0.25, h ) );
         c = mix( c, top, smoothstep( 0.2, 0.85, h ) );
         // sunDir is a unit vector outdoors and zero indoors.

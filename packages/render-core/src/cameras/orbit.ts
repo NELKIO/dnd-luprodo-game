@@ -29,6 +29,23 @@ export interface OrbitRigOptions {
 
 const smoothstep = (t: number) => t * t * (3 - 2 * t);
 
+/** Metre-based boom path. Stretch the first few metres so the hero gets a
+ * shoulder shot, not a sudden pitch change on the last wheel notch. */
+export function heroicOrbit(min: number, max: number) {
+  const distance = (t: number) => min + (max - min) * t;
+  const radians = THREE.MathUtils.degToRad;
+  const base = (t: number) => {
+    const u = Math.log((distance(t) + 16) / 18.2) / Math.log(72 / 18.2);
+    return radians(85 - 61 * smoothstep(THREE.MathUtils.clamp(u, 0, 1)));
+  };
+  const neutral = base(0);
+  return {
+    freePolar: { min: radians(8), max: radians(116), initial: neutral },
+    polarFor: (t: number, angle: number) => base(t) + angle - neutral,
+    targetYOffsetFor: (t: number) => 1.42 * (1 - THREE.MathUtils.smoothstep(distance(t), 3, 29)),
+  };
+}
+
 export function createOrbitRig(ctx: ViewHost, opts: OrbitRigOptions): RigInternals {
   const camera = new THREE.PerspectiveCamera(opts.fov ?? 40, 1, 0.1, 600);
   return createRig(ctx, {

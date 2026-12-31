@@ -14,6 +14,7 @@ import defaultSkin, {
   OUTLINE_SOFT_BAND,
   PIXEL_OUTLINE_FRAG,
   renderHeightOf,
+  resolveMoodProfile,
   S4_CANDLE_GLOW_INTENSITY,
   S4_HIDDEN_DECOR,
   S4_LIGHTS,
@@ -409,7 +410,7 @@ describe('S4 settings, anti-flicker & scene3d option mapping', () => {
     }
   });
 
-  it('creates wide fixed-lens perspective rigs with independent orbit and zoom', () => {
+  it('sweeps the fixed lens from a shoulder shot to a high overview while tactical stays steep', () => {
     const settings = resolveS4Settings('high');
     const factory = createS4CameraRigs(settings);
     const host = mockViewHost(1920, 1080);
@@ -437,7 +438,8 @@ describe('S4 settings, anti-flicker & scene3d option mapping', () => {
     rigs.free.focus({ x: 7.123, y: 0, z: 5.456 }, { instant: true });
     expect(rigs.free.getView().yaw).toBeCloseTo(settings.yaw, 5);
     expect(Number.isFinite(rigs.free.pitch)).toBe(true);
-    const initLift = 1.05 * (1 - (settings.initialZoom - 2.2) / (56 - 2.2)) ** 3;
+    const initLift = 1.42 * (1 - THREE.MathUtils.smoothstep(settings.initialZoom, 3, 29));
+    const initialPitch = rigs.free.pitch;
     expect(freeCam.position.distanceTo(new THREE.Vector3(7.123, initLift, 5.456))).toBeCloseTo(settings.initialZoom, 3);
     expect(snapOrthoCameraToRenderGrid(freeCam, 450)).toBe(false);
 
@@ -447,20 +449,20 @@ describe('S4 settings, anti-flicker & scene3d option mapping', () => {
     settle(rigs.free);
     expect(Math.abs(rigs.free.getView().yaw - yawBefore)).toBeCloseTo(THREE.MathUtils.degToRad(37), 5);
 
-    // A close shot frames the torso; the lens and tilt stay unchanged throughout.
+    // A close shot frames the shoulders without changing the lens.
     rigs.free.zoom(40);
     settle(rigs.free);
     expect(freeCam.fov).toBe(40);
-    expect(freeCam.position.distanceTo(new THREE.Vector3(7.123, 1.05, 5.456))).toBeCloseTo(2.2, 2);
-    const closePitch = rigs.free.pitch;
-    const torsoNdc = new THREE.Vector3(7.123, 1.05, 5.456).project(freeCam);
+    expect(freeCam.position.distanceTo(new THREE.Vector3(7.123, 1.42, 5.456))).toBeCloseTo(2.2, 2);
+    expect(rigs.free.pitch).toBeLessThan(0.12);
+    const torsoNdc = new THREE.Vector3(7.123, 1.42, 5.456).project(freeCam);
     expect(Math.abs(torsoNdc.y)).toBeLessThan(0.05);
 
     rigs.free.zoom(-80);
     settle(rigs.free);
     expect(freeCam.fov).toBe(40);
     expect(freeCam.position.distanceTo(rigs.free.target)).toBeCloseTo(56, 2);
-    expect(rigs.free.pitch).toBeCloseTo(closePitch);
+    expect(rigs.free.pitch).toBeGreaterThan(initialPitch + 0.4);
     expect(projection).not.toHaveBeenCalled();
     expect(freeCam.near).toBeLessThan(1);
     expect(freeCam.far).toBeGreaterThanOrEqual(400);
@@ -806,7 +808,72 @@ describe('S4 shaders, postprocess, and materials', () => {
 });
 
 describe('S4 renderer preset lifecycle', () => {
-  it('resolves all five visual styles, switches live without new passes and releases owned resources', async () => {
+  it('switches Living 3D and ominous daylight live, without leaking the moonlit grade into day', () => {
+    const root = new THREE.Group(),
+      lights = new THREE.Group();
+    lights.name = 'lights';
+    const sun = new THREE.DirectionalLight(),
+      hemi = new THREE.HemisphereLight();
+    lights.add(sun, hemi);
+    root.add(lights);
+    const world = new THREE.Scene();
+    world.fog = new THREE.FogExp2('grey', 0.0016);
+    const renderer = { toneMappingExposure: 1 };
+    const scene = { root, three: { scene: world, renderer } } as unknown as Scene3D;
+    const toneMapping = { mode: ToneMappingMode.NEUTRAL };
+    const passes: EffectPass[] = [];
+    const settings = resolveS4Settings('high');
+    expect(settings.visualStyle).toBe('realism');
+    const post = installS4Post(
+      { addPass: (p: EffectPass) => passes.push(p) } as unknown as EffectComposer,
+      { camera: new THREE.PerspectiveCamera(), toneMapping, vignette: {} } as unknown as PostprocessContext,
+      settings,
+    );
+    const material = new THREE.MeshStandardMaterial();
+    const hook = createS4MaterialHook(4, 'twilight', 'realism', () => false);
+    hook.hook('ground', material);
+    const optics = post.contact?.uniforms.get('uOptics')?.value as THREE.Vector4;
+    for (const mood of ['auto', 'ominous', 'auto'] as const) {
+      const apply = (preset: 'sakura' | 'twilight') => {
+        const profile = resolveMoodProfile(preset, undefined, mood);
+        hook.setPreset(preset, profile);
+        post.applyPreset(resolveS4Settings('high', { preset, profile }));
+        retuneS4Lighting(scene, preset, 'realism', false, profile);
+      };
+      apply('twilight');
+      expect(toneMapping.mode).toBe(ToneMappingMode.ACES_FILMIC);
+      expect(optics.z).toBe(1);
+      expect(optics.x).toBeGreaterThan(2.6);
+      expect(sun.color.b).toBeGreaterThan(sun.color.r);
+      const moon = sun.intensity,
+        fog = world.fog.density,
+        exposure = renderer.toneMappingExposure;
+      const nightColor = material.color.clone(),
+        nightGrade = optics.clone();
+      if (mood === 'ominous') {
+        expect([moon, fog, exposure]).toEqual([2.45, 0.019, 0.95]);
+        expect(optics.toArray()).toEqual([2.9, 0.98, 1, 0]);
+      }
+      apply('sakura');
+      expect(optics.z).toBe(0);
+      expect(optics.x).toBeLessThan(nightGrade.x);
+      expect(sun.color.r).toBeGreaterThan(sun.color.b);
+      expect(sun.intensity).toBeGreaterThan(moon + 1);
+      expect(hemi.intensity).toBeGreaterThan(1);
+      expect(world.fog.density).toBeLessThan(fog);
+      expect(renderer.toneMappingExposure).toBeGreaterThan(exposure);
+      expect(material.color.r).toBeGreaterThan(nightColor.r);
+      expect(toneMapping.mode).toBe(ToneMappingMode.NEUTRAL);
+      apply('twilight');
+      expect(optics).toEqual(nightGrade);
+      expect(material.color).toEqual(nightColor);
+    }
+    hook.dispose();
+    material.dispose();
+    post.dispose();
+    for (const p of passes) p.dispose();
+  });
+  it('resolves all three graphics modes, switches live without new passes and releases owned resources', async () => {
     const root = new THREE.Group();
     const lights = new THREE.Group();
     lights.name = 'lights';
@@ -839,11 +906,11 @@ describe('S4 renderer preset lifecycle', () => {
       expect(explicit.visualStyle).toBe('classic');
       explicit.dispose();
       const fromQuery = createS4Renderer(ctx);
-      expect(fromQuery.visualStyle).toBe('painterly');
+      expect(fromQuery.visualStyle).toBe('realism');
       fromQuery.dispose();
       vi.stubGlobal('location', { search: '?style=not-valid' });
       const renderer = createS4Renderer(ctx);
-      expect(renderer.visualStyle).toBe('grimdark');
+      expect(renderer.visualStyle).toBe('realism');
       const hooks = factory.mock.calls.at(-1)?.[1].hooks;
       const metal = new THREE.MeshStandardMaterial();
       const toon = new THREE.MeshToonMaterial();
@@ -860,7 +927,7 @@ describe('S4 renderer preset lifecycle', () => {
       mask?.addEventListener('dispose', released);
       const ramps = new Set<THREE.Texture>();
       const colors = new Set<string>();
-      for (const style of ['classic', 'painterly', 'realism', 'grimdark', 'diorama', 'classic'] as const) {
+      for (const style of ['classic', 'realism', 'diorama', 'classic'] as const) {
         renderer.setVisualStyle(style);
         const s = renderer.settings;
         expect(renderer.visualStyle).toBe(style);
@@ -884,11 +951,11 @@ describe('S4 renderer preset lifecycle', () => {
         expect(post?.contact?.uniforms.get('uOptics')?.value.x > 0).toBe(!pixel);
         expect(buildScene3DOptions(s).overlayStyle?.pixelSnap).toBe(pixel ? 0.125 : 0);
         expect((buildScene3DOptions(s).overlayStyle?.softness ?? 0) > 0).toBe(!pixel);
-        if (style === 'realism') expect(scene.three.scene.environmentIntensity).toBe(0.85);
-        if (style === 'grimdark') expect(s.bloom).toMatchObject({ intensity: 0.55, threshold: 0.95 });
+        if (style === 'realism') expect(scene.three.scene.environmentIntensity).toBe(0.43);
+        if (style === 'realism') expect(s.bloom).toMatchObject({ intensity: 0.49, threshold: 0.98 });
         colors.add(sun.color.getHexString());
       }
-      expect(colors.size).toBe(5);
+      expect(colors.size).toBe(3);
       expect(passes).toHaveLength(3);
       expect(ramps.size).toBe(1); // Only classic allocates a ramp, shared across every switch.
       const releaseRamp = vi.fn();

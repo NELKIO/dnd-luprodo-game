@@ -1,6 +1,6 @@
 import shots from 'virtual:luprodo-hub-shots';
 import { type CheckpointId, ECHO_EPISODES } from '@luprodo/game';
-import { Glyph, VisualStylePicker } from '@luprodo/ui';
+import { Glyph } from '@luprodo/ui';
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { getAudioSettings, setAudioSettings, subscribeAudioSettings } from './audio/audioSettings';
 import { assetUrl } from './baseUrl';
@@ -277,7 +277,6 @@ export function Hub({
             <HubAudio lang={lang} open={audio} toggle={() => navigate('audio')} />
           </>
         )}
-        <VisualStylePicker lang={lang} />
         <fieldset className="hub-seg" aria-label={t('ui.hub.lang')}>
           {(['ru', 'en'] as const).map((l) => (
             <button type="button" key={l} aria-pressed={l === lang} onClick={() => onLang(l)} data-lang-btn={l}>

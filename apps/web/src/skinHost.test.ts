@@ -41,7 +41,7 @@ function setup(preset?: AtmospherePreset) {
     dispose: vi.fn(),
     pick: vi.fn((x: number, y: number) => ({ point: { x, y: 0, z: y } })),
   });
-  const real = { ...renderer(), setPreset: vi.fn(), setNpcSpeed: vi.fn(), setVisualStyle: vi.fn() };
+  const real = { ...renderer(), setPreset: vi.fn(), setMood: vi.fn(), setNpcSpeed: vi.fn(), setVisualStyle: vi.fn() };
   const box = renderer();
   const entry = skinEntry(DEFAULT_SKIN);
   const module = (r: ReturnType<typeof renderer>): AnySkin => ({
@@ -97,11 +97,14 @@ describe('SkinHost (S4)', () => {
     const { host, real } = setup();
     await host.show(DEFAULT_SKIN);
     expect(real.setVisualStyle).toHaveBeenCalledBefore(real.sync);
-    applyVisualStyle('grimdark');
+    applyVisualStyle('diorama');
+    host.setMood('storm');
+    host.setMood('auto');
+    expect(real.setMood.mock.calls).toEqual([['storm'], ['auto']]);
     expect(real.sync).toHaveBeenCalledOnce();
     host.dispose();
     applyVisualStyle('classic');
-    expect(real.setVisualStyle.mock.calls).toEqual([['painterly'], ['grimdark']]);
+    expect(real.setVisualStyle.mock.calls).toEqual([['realism'], ['diorama']]);
   });
 
   it('starts in sakura and changes the atmosphere in place without touching state', async () => {

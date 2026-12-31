@@ -21,13 +21,13 @@ export function createStudioMaterials(
   function select(style: RenderStyle) {
     library.select(style);
     renderer.toneMapping =
-      style === 'grimdark'
+      style === 'realism'
         ? THREE.ACESFilmicToneMapping
-        : style === 'painterly' || style === 'classic'
+        : style === 'classic'
           ? THREE.NeutralToneMapping
           : THREE.AgXToneMapping;
-    renderer.toneMappingExposure = style === 'grimdark' ? 0.79 : 1.06;
-    scene.environmentIntensity = { realism: 0.72, grimdark: 0.29, painterly: 0.42, diorama: 0.61, classic: 0 }[style];
+    renderer.toneMappingExposure = { realism: 0.88, diorama: 0.98, classic: 1.06 }[style];
+    scene.environmentIntensity = { realism: 0.38, diorama: 0.49, classic: 0 }[style];
   }
   select(initial);
   if (high) {

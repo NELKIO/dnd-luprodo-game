@@ -11,9 +11,10 @@
  */
 
 import type { RenderStyle as VisualStyleId } from '@luprodo/game';
-import { createRig, mergeOverlayStyle, OVERLAY_STYLES, type OverlayStyle } from '@luprodo/render-core';
+import { createRig, heroicOrbit, mergeOverlayStyle, OVERLAY_STYLES, type OverlayStyle } from '@luprodo/render-core';
 import type { Scene3DOptions } from '@luprodo/scene3d';
 import { PerspectiveCamera } from 'three';
+import { type MoodProfile, resolveMoodProfile } from './mood';
 import {
   S4_LIGHTS,
   S4_LIGHTS_SAKURA,
@@ -77,6 +78,7 @@ export type { VisualStyleId };
 
 export interface S4Settings {
   preset: S4PresetId;
+  profile: MoodProfile;
   visualStyle: VisualStyleId;
   quality: 'low' | 'high';
   internalHeight?: number;
@@ -209,12 +211,21 @@ export function overlayFor(settings: S4Settings): OverlayStyle {
       });
 }
 
+export function moodBloom(profile: MoodProfile, miniature: boolean) {
+  const { threshold, intensity, radius } = profile.bloom;
+  return miniature
+    ? { threshold: threshold + 0.29, intensity: intensity * 0.48, radius: radius * 0.67 }
+    : profile.bloom;
+}
+
 export function resolveS4Settings(quality: 'low' | 'high', overrides: Partial<S4Settings> = {}): S4Settings {
   const high = quality === 'high';
   const preset = overrides.preset ?? 'twilight';
   const style = S4_PRESETS[preset];
   const visualStyle = overrides.visualStyle ?? 'realism';
+  const profile = overrides.profile ?? resolveMoodProfile(preset);
   const base: S4Settings = {
+    profile,
     preset,
     visualStyle,
     quality,
@@ -263,13 +274,7 @@ export function resolveS4Settings(quality: 'low' | 'high', overrides: Partial<S4
     base.paletteDither.enabled = base.outline.enabled = false;
     base.antiFlicker.hiddenDecor = high ? [] : S4_HIDDEN_DECOR;
     base.antiFlicker.stableLights = !high;
-    const bloom = {
-      realism: { threshold: 1.32, intensity: 0.19, radius: 0.29 },
-      grimdark: { threshold: 0.95, intensity: 0.55, radius: 0.55 },
-      painterly: { threshold: 1.06, intensity: 0.36, radius: 0.38 },
-      diorama: { threshold: 1.45, intensity: 0.14, radius: 0.24 },
-    };
-    Object.assign(base.bloom, bloom[visualStyle]);
+    Object.assign(base.bloom, moodBloom(profile, visualStyle === 'diorama'));
   }
   return {
     ...base,
@@ -284,7 +289,7 @@ export function resolveS4Settings(quality: 'low' | 'high', overrides: Partial<S4
   };
 }
 
-/** Both views share a fixed lens and independent, freely adjustable polar angle. */
+/** A fixed lens keeps tile picking stable. Only the heroic boom follows the dolly. */
 export function createS4CameraRigs(settings: S4Settings): NonNullable<Scene3DOptions['cameraRigs']> {
   return (ctx, env) => {
     const [min, max] = settings.zoomRange;
@@ -302,10 +307,15 @@ export function createS4CameraRigs(settings: S4Settings): NonNullable<Scene3DOpt
           initial: (tactical ? settings.tacticalZoom : settings.initialZoom) * portrait,
           step: 1.16,
         },
-        freePolar: { min: (8 * Math.PI) / 180, max: (82 * Math.PI) / 180, initial: tactical ? 0.16 : 0.92 },
-        polarFor: (_, angle) => angle,
+        cinematic: true,
+        ...(tactical
+          ? {
+              freePolar: { min: 0.08, max: 0.38, initial: 0.16 },
+              polarFor: (_: number, angle: number) => angle,
+              targetYOffsetFor: (t: number) => 0.65 * (1 - t) ** 3,
+            }
+          : { ...heroicOrbit(min, max), cursorMap: env.map }),
         reducedMotion: env.reducedMotion,
-        targetYOffsetFor: (t) => (tactical ? 0.65 : 1.05) * (1 - t) ** 3,
         yaw: settings.yaw,
         rotateSpeedDeg: settings.rotateSpeedDeg,
         damping: 22,

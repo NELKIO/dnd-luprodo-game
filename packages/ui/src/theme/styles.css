@@ -26,7 +26,7 @@
   background: var(--ui-bg, var(--hub-panel));
   border-radius: 5px;
 }
-:is(.hub-bar, .lp-settings) .lp-style-picker button {
+.lp-settings .lp-style-picker button {
   flex: 1 1 auto;
   justify-content: center;
   padding: 0 7px;
@@ -40,10 +40,10 @@
   color: inherit;
   background: transparent;
 }
-:is(.hub-bar, .lp-settings) .lp-style-picker button:is(:hover, :focus-visible) {
+.lp-settings .lp-style-picker button:is(:hover, :focus-visible) {
   border-color: currentColor;
 }
-:is(.hub-bar, .lp-settings) .lp-style-picker button[aria-pressed="true"] {
+.lp-settings .lp-style-picker button[aria-pressed="true"] {
   background: var(--ui-accent, var(--hub-accent));
   color: var(--ui-accent-text, var(--hub-panel));
 }

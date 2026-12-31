@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { createIsoFixedRig } from '../src/cameras/isoFixed';
-import { createOrbitRig } from '../src/cameras/orbit';
-import { boundsFromMap, mapHeightSamplers, yawForward, yawRight } from '../src/cameras/rig';
+import { createOrbitRig, heroicOrbit } from '../src/cameras/orbit';
+import { boundsFromMap, createRig, mapHeightSamplers, yawForward, yawRight } from '../src/cameras/rig';
 import { createTabletopRig } from '../src/cameras/tabletop';
 import { createCameraController, createTacticalRig } from '../src/cameras/tactical';
 import { pickMap } from '../src/picking';
@@ -84,6 +84,170 @@ describe('орбитальная камера (BG3)', () => {
     expect(rig.target.y).toBe(3);
     rig.focus({ x: 1, y: 0.5, z: 2 }, { instant: true });
     expect(rig.target.y).toBe(0.5);
+  });
+});
+
+describe('heroic boom and cinematic controls', () => {
+  function setup(terrainAt = (_x: number, _z: number) => 0) {
+    const host = stubHost();
+    const { dom, el, win } = stubDom();
+    dom.getBoundingClientRect = () => ({ left: 12, top: 25, width: 800, height: 600 }) as DOMRect;
+    const common = {
+      cinematic: true,
+      bounds: boundsFromMap(MINI),
+      heightAt: () => 0,
+      terrainAt,
+      yaw: 0,
+      rotateSpeedDeg: 115,
+      panSpeed: 0.9,
+      damping: 22,
+    };
+    const free = createRig(host, {
+      ...common,
+      kind: 'orbit',
+      camera: new THREE.PerspectiveCamera(40, 1, 0.08, 600),
+      zoom: { min: 2.2, max: 56, step: 1.16, initial: 21 },
+      ...heroicOrbit(2.2, 56),
+      cursorMap: MINI,
+    });
+    const tactical = createRig(host, {
+      ...common,
+      kind: 'tactical',
+      camera: new THREE.PerspectiveCamera(40, 1, 0.08, 600),
+      zoom: { min: 2.2, max: 56, step: 1.16, initial: 34 },
+      freePolar: { min: 0.08, max: 0.38, initial: 0.16 },
+      polarFor: (_, p) => p,
+    });
+    const home = new THREE.Vector3(3, 0, 3);
+    const ctl = createCameraController(host, { free, tactical, resolveHome: () => home });
+    ctl.attach(dom);
+    ctl.focus({ point: home }, { instant: true });
+    const key = (code: string, down = true) => win.dispatch(down ? 'keydown' : 'keyup', ev({ code }));
+    const drag = (clientY: number, button = 2) => {
+      el.dispatch('pointerdown', ev({ button }));
+      el.dispatch('pointermove', ev({ clientY }));
+      el.dispatch('pointerup', ev({ button }));
+    };
+    return { free, tactical, ctl, home, key, drag, el, host, cam: free.camera };
+  }
+  it('sweeps monotonically to chest height, keeps manual offset, and reaches the same pose at 30 and 120 Hz', () => {
+    const { free, cam, drag, ctl } = setup();
+    const other = setup();
+    free.zoom(100);
+    other.free.zoom(100);
+    const start = free.polar;
+    let last = start;
+    for (let i = 0; i < 30; i++) {
+      free.update(1 / 30);
+      for (let j = 0; j < 4; j++) other.free.update(1 / 120);
+      expect(free.zoomValue).toBeCloseTo(other.free.zoomValue, 5);
+      expect(free.polar).toBeGreaterThanOrEqual(last - 1e-8);
+      last = free.polar;
+    }
+    expect(free.polar / DEG).toBeCloseTo(85);
+    expect(new THREE.Vector3(3, 1.42, 3).project(cam).y).toBeCloseTo(0, 3);
+    drag(30, 1);
+    settle(ctl);
+    expect(free.polar).toBeCloseTo(85 * DEG - 0.15);
+    ctl.zoom(-100);
+    settle(ctl);
+    expect(free.polar).toBeCloseTo(24 * DEG - 0.15);
+    expect(free.polar).toBeLessThan(start);
+    expect(new THREE.Vector3(3, 0, 3).project(cam).y).toBeCloseTo(0);
+    ctl.dispose();
+    other.ctl.dispose();
+  });
+  it('pivots through the horizon without submerging, including raised tiles, shake and return from flight', () => {
+    const floor = (x: number) => (x > 4 ? 2 : 0);
+    const { ctl, free, cam, drag, key } = setup(floor);
+    ctl.zoom(100);
+    settle(ctl);
+    drag(-500);
+    for (let i = 0; i < 120; i++) {
+      const y = cam.position.y;
+      ctl.update(1 / 120);
+      expect(Math.abs(cam.position.y - y)).toBeLessThan(0.18);
+      expect(cam.position.y).toBeGreaterThanOrEqual(0.55);
+    }
+    expect(free.polar / DEG).toBeCloseTo(116);
+    expect(pitchDown(cam) / DEG).toBeCloseTo(-26);
+    free.pan(-3, 0);
+    ctl.shake(0.75, 0.5);
+    for (let i = 0; i < 180; i++) {
+      ctl.update(1 / 120);
+      expect(cam.position.y).toBeGreaterThanOrEqual(floor(cam.position.x) + 0.55);
+    }
+    key('KeyV');
+    key('KeyF');
+    settle(ctl);
+    key('KeyF', false);
+    expect(cam.position.y).toBeCloseTo(2.55);
+    key('Home');
+    for (let i = 0; i < 180; i++) {
+      ctl.update(1 / 120);
+      expect(cam.position.y).toBeGreaterThanOrEqual(floor(cam.position.x) + 0.55);
+    }
+    ctl.dispose();
+  });
+  it('biases wheel-in toward the visible terrain only, with bounded and damped displacement', () => {
+    const { free, cam, host, ctl, el } = setup();
+    const at = worldToScreen(cam, host.size, { x: 4, y: 0, z: 3 });
+    const wheel = { clientX: at.x + 12, clientY: at.y + 25, deltaY: -100 };
+    el.dispatch('wheel', ev(wheel));
+    const goal = free.goal.target.x;
+    expect(goal).toBeGreaterThan(3);
+    expect(goal).toBeLessThan(3.1);
+    expect(free.target.x).toBe(3);
+    ctl.update(1 / 60);
+    expect(free.target.x).toBeGreaterThan(3);
+    expect(free.target.x).toBeLessThan(goal);
+    el.dispatch('wheel', ev({ ...wheel, deltaY: 100 }));
+    el.dispatch('wheel', ev({ ...wheel, clientX: 0 }));
+    el.dispatch('wheel', ev({ ...wheel, ctrlKey: true }));
+    expect(free.goal.target.x).toBe(goal);
+    settle(ctl);
+    expect(free.target.x).toBeCloseTo(goal);
+    ctl.dispose();
+  });
+  it('blends O both ways, flies vertically and H recalls the hero, yaw, distance and neutral tilt', () => {
+    const { free, cam, host, ctl, home, key, drag } = setup();
+    const initial = cam.position.clone();
+    const angle = free.polar;
+    ctl.zoom(60);
+    drag(-80);
+    ctl.rotate(32);
+    settle(ctl);
+    const close = cam.position.clone();
+    key('KeyO');
+    expect(host.camera.position.distanceTo(close)).toBeLessThan(1e-5);
+    ctl.update(1 / 60);
+    expect(host.camera.position.distanceTo(close)).toBeLessThan(0.5);
+    settle(ctl);
+    expect(pitchDown(host.camera)).toBeGreaterThan(79 * DEG);
+    key('KeyO');
+    settle(ctl);
+    expect(cam.position.distanceTo(close)).toBeLessThan(1e-5);
+    key('KeyV');
+    drag(-1000);
+    settle(ctl);
+    expect(pitchDown(cam)).toBeCloseTo(-Math.PI / 2);
+    const eye = cam.position.clone();
+    for (const code of ['KeyW', 'Space', 'KeyC']) {
+      key(code);
+      ctl.update(0.1);
+      key(code, false);
+    }
+    expect(cam.position.y - eye.y).toBeCloseTo(1.2);
+    drag(1000, 1);
+    settle(ctl);
+    expect(pitchDown(cam)).toBeCloseTo(Math.PI / 2);
+    key('KeyH');
+    settle(ctl);
+    expect(ctl.freeFly).toBe(false);
+    expect(free.target).toEqual(home);
+    expect(free.polar).toBeCloseTo(angle);
+    expect(cam.position.distanceTo(initial)).toBeLessThan(1e-5);
+    ctl.dispose();
   });
 });
 

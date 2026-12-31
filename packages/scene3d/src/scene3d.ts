@@ -37,7 +37,16 @@ import {
   type ThreeCtx,
   worldToScreen,
 } from '@luprodo/render-core';
-import type { CompiledMap, Creature, EntityId, GameEvent, HazardInstance, PropId, Vec3 } from '@luprodo/rules';
+import type {
+  CompiledMap,
+  Creature,
+  EntityId,
+  GameEvent,
+  GameState,
+  HazardInstance,
+  PropId,
+  Vec3,
+} from '@luprodo/rules';
 import {
   BlendFunction,
   CopyPass,
@@ -204,6 +213,8 @@ export interface Scene3DHooks {
   mesh(kind: MaterialKind, mesh: THREE.Mesh): void;
   /** Перехват подачи события (см. `present.ts`; `api.default(e)` — стандартная подача внутри перехвата). */
   presentOverride: PresentOverride;
+  /** Initial snapshot, session publications and explicit seeks. No per-frame polling. */
+  state(state: Readonly<GameState>): void;
   /** Каждый кадр после обновления сцены, до рендера. */
   frame(dt: number, scene: Scene3D): void;
 }
@@ -1227,11 +1238,15 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       const attachFieldLayer = opts.attachFieldLayer ?? (map.def.field ? createFieldLayer : undefined);
       fieldLayer = attachFieldLayer?.({ map, session, root, quality, reducedMotion });
       fieldLayer?.sync(st);
+      hooks.state?.(st);
 
       // Существа и опасности.
       characters.syncEntities(st, true);
       for (const h of st.hazards) surfaces.create(h);
-      unsubState = session.subscribe((s) => characters.syncEntities(s, false));
+      unsubState = session.subscribe((s) => {
+        characters.syncEntities(s, false);
+        hooks.state?.(s);
+      });
 
       // Оверлеи и камеры.
       overlay = createOverlayLayer(ctx, map, opts.overlayStyle ?? OVERLAY_STYLES.stylized, {
@@ -1385,6 +1400,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       killBeat?.cancel();
       contact = undefined;
       fieldLayer?.sync(state);
+      hooks.state?.(state);
       controller?.stopFollow();
       hitStop = 0;
       // Snap also restores status auras after a seek or skipped presentation.

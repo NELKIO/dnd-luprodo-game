@@ -11,6 +11,7 @@ import type { BattleConfig, ChalkOverlayMark, CheckpointId, CursorKind, LuprodoD
 import { isEchoEpisode, nextEchoEpisode } from '@luprodo/game';
 import type { Renderer, SkinId, UiLayoutId } from '@luprodo/render-core';
 import type { HouseRules, MapDef, Vec3 } from '@luprodo/rules';
+import type { SceneMood } from '@luprodo/skin-s4';
 import {
   Btn,
   createT,
@@ -89,6 +90,7 @@ export interface HubDebug extends LuprodoDebugGlobal {
   readonly skins: readonly SkinId[];
   readonly preset: AtmospherePreset;
   setPreset(preset: AtmospherePreset): void;
+  setMood(mood: SceneMood): void;
   /** Переход на точку: UI пересоздаётся (окна прошлой точки закрыты), затем `debug.jump`; Promise — после него. */
   jump(cp: CheckpointId): Promise<void>;
   status(): { requested: SkinId; active?: SkinId; fallback: FallbackReason | null; ready: boolean; error?: string };
@@ -908,6 +910,7 @@ function GameView(
         return host.get().preset;
       },
       setPreset,
+      setMood: (mood) => host.setMood(mood),
       status: () => {
         const s = host.get();
         return {

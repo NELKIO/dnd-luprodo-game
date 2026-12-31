@@ -16,6 +16,8 @@ const build = await rolldown({
 const { output } = await build.generate({ format: 'esm' });
 await build.close();
 const scripts = new Map(output.map((chunk) => [`/${chunk.fileName}`, chunk.code]));
+const moods = ['auto', 'radiant', 'damp', 'storm', 'ominous', 'eclipse', 'twilight'];
+const styles = ['realism', 'diorama', 'classic'];
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 try {
   // Preserve the full native/MSAA lifecycle check even on SwiftShader. Also exercise
@@ -43,106 +45,133 @@ try {
       return route.abort();
     });
     await page.goto('http://scene.test/');
-    const { cycles: result, software } = await page.evaluate(async (profile) => {
-      const { createS4Renderer } = await import('/renderer.js');
-      const { createMockSession } = await import('/index.js');
-      const session = createMockSession('combat');
-      // Begin after Three creates its context-owned scratch framebuffers,
-      // before init allocates the shadow and composer render targets.
-      const proto = WebGL2RenderingContext.prototype;
-      const getParameter = proto.getParameter;
-      if (profile !== 'detected') {
-        proto.getParameter = function (p) {
-          if (p === 0x9246 || p === this.RENDERER) return 'WebGL Renderer';
-          return getParameter.call(this, p);
-        };
-      }
-      const renderer = createS4Renderer(
-        {
-          session,
-          container: document.querySelector('main'),
-          quality: profile === 'low' ? 'low' : 'high',
-          assetsBase: '/assets',
-        },
-        { autoStart: false },
-      );
-      proto.getParameter = getParameter;
-      const resources = new Set();
-      for (const kind of ['Framebuffer', 'Renderbuffer', 'Texture']) {
-        const create = proto[`create${kind}`];
-        const release = proto[`delete${kind}`];
-        proto[`create${kind}`] = function () {
-          const obj = create.call(this);
-          resources.add(obj);
-          return obj;
-        };
-        proto[`delete${kind}`] = function (obj) {
-          resources.delete(obj);
-          release.call(this, obj);
-        };
-      }
-      await renderer.init();
-      const { loop, three, composer } = renderer.scene3d;
-      const gl = three.renderer.getContext();
-      const info = gl.getExtension('WEBGL_debug_renderer_info');
-      const software = /swiftshader|llvmpipe|softpipe|mesa offscreen|microsoft basic render/i.test(
-        gl.getParameter(info?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER),
-      );
-      const low = profile === 'low' || (profile === 'detected' && software);
-      if (renderer.scene3d.options.maxFps !== (low ? 30 : 0)) throw Error('Wrong frame limit');
-      if (renderer.visualStyle !== 'realism' || renderer.scene3d.options.materialMode !== 'pbr')
-        throw Error('Not PBR by default');
-      if (!!three.scene.environment === low) throw Error('Unexpected environment budget');
-      const sun = renderer.scene3d.root.getObjectByName('lights').children.find((light) => light.isDirectionalLight);
-      const meshes = [];
-      renderer.scene3d.root.traverse((node) => {
-        if (node.isMesh && node.material.isMeshStandardMaterial) meshes.push(node);
-      });
-      if (!meshes.length || !meshes.some((m) => m.material.userData.kind === 'ground'))
-        throw Error('Missing standard meshes or PBR terrain');
-      const cycles = [];
-      let now = 0;
-      for (let cycle = 0; cycle < 3; cycle++) {
-        const samples = [];
-        for (const style of ['realism', 'grimdark', 'painterly', 'diorama', 'classic']) {
-          const bindings = meshes.map((mesh) => mesh.material);
-          renderer.setVisualStyle(style);
-          if (meshes.some((mesh, i) => mesh.material !== bindings[i] || !mesh.parent))
-            throw Error(`Replaced mesh or material: ${style}`);
-          if (!low && style !== 'classic' && (sun.shadow.mapSize.x !== 2048 || sun.shadow.radius <= 1))
-            throw Error(`Missing soft shadows: ${style}`);
-          if (!!renderer.post.bloom === low || renderer.settings.bloom.enabled === low)
-            throw Error(`Wrong bloom budget: ${style}`);
-          if (
-            !!renderer.post.contact === low ||
-            !!renderer.post.macro === low ||
-            three.renderer.shadowMap.enabled === low
-          )
-            throw Error(`Wrong quality budget: ${style}`);
-          if (
-            renderer.settings.outline.enabled !== (style === 'classic') ||
-            renderer.post.teamInk.enabled !== (style === 'classic')
-          )
-            throw Error(`Wrong ink: ${style}`);
-          now += 40;
-          loop.tick(now);
-          gl.finish();
-          samples.push([
-            renderer.visualStyle,
-            three.canvas.height,
-            composer.multisampling,
-            gl.getError(),
-            three.renderer.info.memory.textures,
-            three.renderer.info.programs.length,
-            resources.size,
-          ]);
+    const { cycles: result, software } = await page.evaluate(
+      async ({ profile, moods, styles }) => {
+        const { createS4Renderer } = await import('/renderer.js');
+        const { createMockSession } = await import('/index.js');
+        const session = createMockSession('combat');
+        // Begin after Three creates its context-owned scratch framebuffers,
+        // before init allocates the shadow and composer render targets.
+        const proto = WebGL2RenderingContext.prototype;
+        const getParameter = proto.getParameter;
+        if (profile !== 'detected') {
+          proto.getParameter = function (p) {
+            if (p === 0x9246 || p === this.RENDERER) return 'WebGL Renderer';
+            return getParameter.call(this, p);
+          };
         }
-        cycles.push(samples);
-      }
-      renderer.dispose();
-      if (resources.size) throw Error(`Unreleased WebGL handles: ${Array.from(resources, (r) => r.constructor.name)}`);
-      return { cycles, software };
-    }, profile);
+        const renderer = createS4Renderer(
+          {
+            session,
+            container: document.querySelector('main'),
+            quality: profile === 'low' ? 'low' : 'high',
+            assetsBase: '/assets',
+          },
+          { autoStart: false },
+        );
+        proto.getParameter = getParameter;
+        const resources = new Set();
+        for (const kind of ['Framebuffer', 'Renderbuffer', 'Texture']) {
+          const create = proto[`create${kind}`];
+          const release = proto[`delete${kind}`];
+          proto[`create${kind}`] = function () {
+            const obj = create.call(this);
+            resources.add(obj);
+            return obj;
+          };
+          proto[`delete${kind}`] = function (obj) {
+            resources.delete(obj);
+            release.call(this, obj);
+          };
+        }
+        await renderer.init();
+        const { loop, three, composer } = renderer.scene3d;
+        const gl = three.renderer.getContext();
+        const info = gl.getExtension('WEBGL_debug_renderer_info');
+        const software = /swiftshader|llvmpipe|softpipe|mesa offscreen|microsoft basic render/i.test(
+          gl.getParameter(info?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER),
+        );
+        const low = profile === 'low' || (profile === 'detected' && software);
+        if (renderer.scene3d.options.maxFps !== (low ? 30 : 0)) throw Error('Wrong frame limit');
+        if (renderer.visualStyle !== 'realism' || renderer.scene3d.options.materialMode !== 'pbr')
+          throw Error('Not PBR by default');
+        if (!!three.scene.environment === low) throw Error('Unexpected environment budget');
+        const sun = renderer.scene3d.root.getObjectByName('lights').children.find((light) => light.isDirectionalLight);
+        const meshes = [];
+        renderer.scene3d.root.traverse((node) => {
+          if (node.isMesh && node.material.isMeshStandardMaterial) meshes.push(node);
+        });
+        if (!meshes.length || !meshes.some((m) => m.material.userData.kind === 'ground'))
+          throw Error('Missing standard meshes or PBR terrain');
+        const cycles = [];
+        let now = 0;
+        for (let cycle = 0; cycle < 3; cycle++) {
+          const samples = [];
+          for (const preset of ['sakura', 'twilight']) {
+            renderer.setPreset(preset);
+            for (const style of styles) {
+              const bindings = meshes.map((mesh) => mesh.material);
+              renderer.setVisualStyle(style);
+              if (meshes.some((mesh, i) => mesh.material !== bindings[i] || !mesh.parent))
+                throw Error(`Replaced mesh or material: ${style}`);
+              if (!low && style !== 'classic' && (sun.shadow.mapSize.x !== 2048 || sun.shadow.radius <= 1))
+                throw Error(`Missing soft shadows: ${style}`);
+              if (!!renderer.post.bloom === low || renderer.settings.bloom.enabled === low)
+                throw Error(`Wrong bloom budget: ${style}`);
+              if (
+                !!renderer.post.contact === low ||
+                !!renderer.post.macro === low ||
+                three.renderer.shadowMap.enabled === low
+              )
+                throw Error(`Wrong quality budget: ${style}`);
+              if (
+                renderer.settings.outline.enabled !== (style === 'classic') ||
+                renderer.post.teamInk.enabled !== (style === 'classic')
+              )
+                throw Error(`Wrong ink: ${style}`);
+              const passes = composer.passes.slice();
+              const post = renderer.post;
+              const camera = three.camera;
+              for (const mood of moods) {
+                // Test the mood operation itself: frame updates may legitimately swap
+                // a wall to its cutaway clone when it obscures the hero.
+                const beforeMood = meshes.map((mesh) => mesh.material);
+                renderer.setMood(mood);
+                if (meshes.some((mesh, i) => mesh.material !== beforeMood[i] || !mesh.parent))
+                  throw Error(`Mood replaced mesh or material: ${mood}`);
+                now += 40;
+                loop.tick(now);
+                gl.finish();
+                if (renderer.mood !== mood || (mood !== 'auto' && renderer.resolvedMood !== mood))
+                  throw Error(`Mood not applied: ${mood}`);
+                if (
+                  renderer.post !== post ||
+                  three.camera !== camera ||
+                  composer.passes.length !== passes.length ||
+                  passes.some((p, i) => composer.passes[i] !== p)
+                )
+                  throw Error(`Mood replaced scene resources: ${mood}`);
+                samples.push([
+                  `${renderer.preset}:${renderer.visualStyle}:${mood}`,
+                  three.canvas.height,
+                  composer.multisampling,
+                  gl.getError(),
+                  three.renderer.info.memory.textures,
+                  three.renderer.info.programs.length,
+                  resources.size,
+                ]);
+              }
+            }
+          }
+          cycles.push(samples);
+        }
+        renderer.dispose();
+        if (resources.size)
+          throw Error(`Unreleased WebGL handles: ${Array.from(resources, (r) => r.constructor.name)}`);
+        return { cycles, software };
+      },
+      { profile, moods, styles },
+    );
     await page.close();
     assert.deepEqual(errors, []);
     const limited = profile === 'detected' && software;
@@ -151,13 +180,16 @@ try {
     for (const cycle of result)
       assert.deepEqual(
         cycle.map((row) => row.slice(0, 4)),
-        [
-          ['realism', limited ? 480 : 720, samples, 0],
-          ['grimdark', limited ? 480 : 720, samples, 0],
-          ['painterly', limited ? 480 : 720, samples, 0],
-          ['diorama', limited ? 480 : 720, samples, 0],
-          ['classic', 360, 0, 0],
-        ],
+        ['sakura', 'twilight'].flatMap((preset) =>
+          styles.flatMap((style) =>
+            moods.map((mood) => [
+              `${preset}:${style}:${mood}`,
+              style === 'classic' ? 360 : limited ? 480 : 720,
+              style === 'classic' ? 0 : samples,
+              0,
+            ]),
+          ),
+        ),
       );
     console.log(profile);
     console.table(result[2]);

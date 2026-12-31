@@ -156,15 +156,15 @@ export function createAtelier(host: HTMLElement, initial: CharacterAppearance, e
       materialHook('metal', node.material);
   });
   if (!studio.high) renderer.setPixelRatio(1);
-  scene.add(root, base, new THREE.HemisphereLight('#fff1dd', '#d0b1c9', 0.86));
+  scene.add(root, base, new THREE.HemisphereLight('#fff1dd', '#a990a5', 0.65));
   function light(color: string, intensity: number, x: number, y: number, z: number) {
     const l = new THREE.DirectionalLight(color, intensity);
     l.position.set(x, y, z);
     scene.add(l);
   }
-  light('#ffe6cb', 1.85, -3, 4, 4);
-  light('#bdd5ff', 0.75, 4, 2, 2);
-  light('#ffbb57', 1.55, 1, 3, -4);
+  light('#ffe6cb', 2.32, -3, 4, 4);
+  light('#bdd5ff', 0.56, 4, 2, 2);
+  light('#ffc367', 2.15, 1, 3, -4);
   let yaw = -0.32;
   let height = 2;
   let aspect = 1;

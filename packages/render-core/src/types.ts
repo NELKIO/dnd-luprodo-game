@@ -167,6 +167,9 @@ export interface CameraRig {
   readonly kind: RigKind;
   readonly freeFly: boolean;
   setFreeFly(on: boolean): void;
+  /** Cinematic rigs can blend from the outgoing view and recall their default framing. */
+  transitionFrom?(previous: CameraRig): void;
+  resetOrbit?(): void;
   /** Transient screen-plane displacement in metres. Zero cancels the impulse. */
   shake(intensity: number, durationSec: number): void;
   readonly camera: RigCamera;

@@ -5,6 +5,17 @@ import { createS4Renderer } from './renderer';
 
 export { createS4MaterialHook, retuneS4Lighting, type S4MaterialPatcher } from './materials';
 export {
+  deriveSceneMood,
+  type MoodContext,
+  type MoodProfile,
+  type ResolvedMood,
+  readSceneMood,
+  resolveMoodProfile,
+  SCENE_MOODS,
+  type SceneMood,
+  sceneMoodContext,
+} from './mood';
+export {
   BAYER_4X4,
   createPixelToonRamp,
   ditherQuantizePixel,

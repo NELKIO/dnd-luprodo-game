@@ -1,6 +1,6 @@
 /**
  * Общая основа камер: цель на земле + рыскание + зум (дистанция или полувысота орто-кадра) + полярный угол от
- * вертикали. Все переходы — экспоненциальное сглаживание `1 − e^(−k·dt)` (не зависит от частоты кадров).
+ * вертикали. Экспоненциальные переходы; cinematic — независимые критически затухающие пружины.
  *
  * Ввод (`attach`):
  * - один палец — сдвиг по земле после порога тапа, два — зум и вращение вокруг цели; тап обрабатывает хост;
@@ -29,7 +29,9 @@
 import type { CompiledMap, Vec3 } from '@luprodo/rules';
 import { groundHeightAt } from '@luprodo/rules';
 import * as THREE from 'three';
+import { raycastHeightfield } from '../picking';
 import type { CameraBounds, CameraRig, CameraView, RigCamera, RigKind, ViewHost } from '../types';
+import { screenToRay } from '../worldToScreen';
 
 const DEG = Math.PI / 180;
 const FOCUS_RAMP = 0.08;
@@ -85,6 +87,10 @@ export interface RigConfig {
    */
   panZoomRange?: readonly [number, number] | null;
   damping: number;
+  /** Smooth perspective controls, soft floor and transitions between compatible rigs. */
+  cinematic?: boolean;
+  /** Bias wheel-in toward visible, walkable ground only. */
+  cursorMap?: CompiledMap;
   /** Дистанция орто-камеры от цели (камера отодвинута, чтобы не резать сцену ближней плоскостью). */
   orthoDistance?: number;
   /** Орто: снап позиции камеры к сетке пикселей при этой высоте кадра рендера в пикселях (пиксельный стиль). */
@@ -184,11 +190,36 @@ export function yawRight(yaw: number, out: THREE.Vector3): THREE.Vector3 {
   return out.set(-Math.cos(yaw), 0, Math.sin(yaw));
 }
 
+/** Exact critically damped step with a held destination. Limit inherited
+ * velocity on reversal so a new input cannot overshoot the new stop. */
+function spring(rate: number) {
+  let velocity = 0;
+  return (value: number, goal: number, dt: number) => {
+    const delta = goal - value;
+    if (Math.abs(delta) < 1e-6) {
+      velocity = 0;
+      return goal;
+    }
+    const v = delta * clamp(velocity / delta, 0, rate);
+    const e = Math.exp(-rate * dt);
+    const a = rate * delta - v;
+    velocity = (v + a * rate * dt) * e;
+    return goal - (delta + a * dt) * e;
+  };
+}
+
 export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
   const cam = cfg.camera;
   const persp = (cam as THREE.PerspectiveCamera).isPerspectiveCamera === true;
   const target = new THREE.Vector3(cfg.target?.x ?? 0, cfg.target?.y ?? 0, cfg.target?.z ?? 0);
   const goalTarget = target.clone();
+  const smooth = cfg.cinematic && persp;
+  const dolly = spring(26),
+    turn = spring(44),
+    tilt = spring(38),
+    panX = spring(35),
+    panZ = spring(35);
+  const clearance = smooth ? 0.55 : BOOM_CLEARANCE;
   let yaw = cfg.yaw;
   let goalYaw = cfg.yaw;
   let zoom = clamp(cfg.zoom.initial, cfg.zoom.min, cfg.zoom.max);
@@ -238,6 +269,7 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
   let lastHalfH = -1;
   let boomLift = 0;
   let cushion = 0;
+  let trackedFloor = 0;
   let previousEyeX = 0;
   let previousEyeZ = 0;
   let floorY = target.y;
@@ -247,6 +279,12 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
   let goalFlyPolar = 0;
   let returnWeight = 0;
   const returnEye = new THREE.Vector3();
+  const fromPivot = new THREE.Vector3();
+  let fromPolar = 0,
+    fromYaw = 0,
+    fromDistance = 0,
+    blendTime = 0;
+  const blendDuration = 0.46;
   const eye = new THREE.Vector3();
   const direction = new THREE.Vector3();
   let shakePower = 0;
@@ -255,13 +293,17 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
   const motion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   const reducedMotion = cfg.reducedMotion ?? (() => !!motion?.matches);
 
+  const floorAt = (x: number, z: number) => {
+    const h = cfg.terrainAt?.(x, z) ?? 0;
+    return Number.isFinite(h) ? Math.max(0, h) : 0;
+  };
   const clampEye = (p: THREE.Vector3) => {
     p.x = clamp(p.x, -80, 80);
     p.z = clamp(p.z, -80, 80);
-    p.y = clamp(p.y, 0.5, 65);
+    p.y = clamp(p.y, smooth ? floorAt(p.x, p.z) + clearance : 0.5, 65);
   };
-  const setDirection = (angle: number) => {
-    yawForward(yaw, direction).multiplyScalar(Math.sin(angle));
+  const setDirection = (angle: number, heading = yaw) => {
+    yawForward(heading, direction).multiplyScalar(Math.sin(angle));
     direction.y = -Math.cos(angle);
   };
 
@@ -334,6 +376,14 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
     return [Math.min(a, b), Math.max(a, b)];
   };
 
+  // freePolar is the manual channel. Its limits apply to the final angle,
+  // not the offset: reversing a drag at either stop responds immediately.
+  const manualAngle = (angle: number, distance: number) => {
+    if (!cfg.freePolar) return angle;
+    const base = cfg.polarFor(zoomT(distance), cfg.freePolar.initial);
+    return cfg.freePolar.initial + (clamp(angle, cfg.freePolar.min, cfg.freePolar.max) - base);
+  };
+
   /** `k` — доля сглаживания кадра (1 — мгновенно). */
   const apply = (k = 1, dt = 0) => {
     updateProjection();
@@ -343,8 +393,8 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
       const [lo, hi] = polarRange(freePolar);
       p = clamp(p + pitchOffset, lo, hi);
     }
-    polar = clamp(p, MIN_POLAR, MAX_POLAR);
-    const dist = !persp ? orthoDistance : cfg.fovFor ? zoom * cam.projectionMatrix.elements[5] : zoom;
+    polar = cfg.freePolar ? clamp(p, cfg.freePolar.min, cfg.freePolar.max) : clamp(p, MIN_POLAR, MAX_POLAR);
+    let dist = !persp ? orthoDistance : cfg.fovFor ? zoom * cam.projectionMatrix.elements[5] : zoom;
     const liftY = cfg.targetYOffsetFor ? cfg.targetYOffsetFor(tZoom) : 0;
     lookTarget.set(target.x, target.y + liftY, target.z);
     // A user-controlled pitch must never be driven by a terrain ray. Keep the
@@ -356,19 +406,29 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
       boomLift = stepTo(boomLift, lift, 1 - (1 - k) ** BOOM_DAMPING_RATIO);
       polar = Math.max(MIN_POLAR, polar - boomLift);
     }
+    // Interpolate the boom, not a straight chord through the arena: the
+    // former focus stays framed during an O swap, even from a close shot.
+    let viewYaw = yaw;
+    const mix = THREE.MathUtils.smoothstep(blendTime, 0, blendDuration);
+    if (mix > 0) {
+      lookTarget.lerp(fromPivot, mix);
+      dist += (fromDistance - dist) * mix;
+      polar += (fromPolar - polar) * mix;
+      viewYaw += (fromYaw - yaw) * mix;
+    }
     if (flying) {
       polar = flyPolar;
       eye.copy(target);
     } else {
-      setDirection(polar);
+      setDirection(polar, viewYaw);
       eye.copy(lookTarget).addScaledVector(direction, -dist);
+      if (returnWeight > 0) {
+        eye.lerp(returnEye, returnWeight);
+        polar += (flyPolar - polar) * returnWeight;
+      }
       if (persp) {
-        const ground = cfg.terrainAt?.(eye.x, eye.z) ?? 0;
-        const floor = Number.isFinite(ground) ? Math.max(0, ground) : 0;
-        const gap = floor + BOOM_CLEARANCE - eye.y;
-        // Pre-lift toward an approaching step. The actual floor is a last
-        // safety stop (teleports/cliffs); release the cushion gradually.
-        let correction = Math.max(0, gap);
+        const floor = floorAt(eye.x, eye.z);
+        let upcoming = floor;
         // Use actual eye travel so orbit and zoom get the same warning as a
         // pan. Limit lookahead to nearby ground, even during long focus cuts.
         if (cfg.freePolar && cfg.terrainAt && dt > 0) {
@@ -378,28 +438,38 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
           if (travel > 1e-5) {
             const lead = Math.min(0.1 / dt, 1.5 / travel);
             const ahead = cfg.terrainAt(eye.x + dx * lead, eye.z + dz * lead);
-            if (Number.isFinite(ahead)) correction = Math.max(correction, ahead + BOOM_CLEARANCE - eye.y);
+            if (Number.isFinite(ahead)) upcoming = Math.max(upcoming, ahead);
           }
         }
         previousEyeX = eye.x;
         previousEyeZ = eye.z;
-        const response = dt && correction > cushion ? 1 - Math.exp(-28 * dt) : k;
-        cushion = Math.max(gap, stepTo(cushion, correction, response));
-        eye.y += cushion;
-      }
-      if (returnWeight > 0) {
-        eye.lerp(returnEye, returnWeight);
-        polar += (flyPolar - polar) * returnWeight;
+        const rise = dt ? 1 - Math.exp(-28 * dt) : k;
+        if (smooth) {
+          // Track terrain, not the submerged part of the boom. A quadratic
+          // knee joins the orbit to an eye pivot with continuous velocity.
+          trackedFloor = stepTo(trackedFloor, upcoming, upcoming > trackedFloor ? rise : k);
+          const height = eye.y - trackedFloor;
+          if (height < 1.55) {
+            const pivot = 0.95 + Math.max(0, height - 0.35) ** 2 / 2.4;
+            eye.y += (pivot - height) * (1 - mix) * (1 - returnWeight);
+          }
+          eye.y = Math.max(eye.y, floor + clearance);
+        } else {
+          const correction = Math.max(0, upcoming + clearance - eye.y);
+          cushion = Math.max(floor + clearance - eye.y, stepTo(cushion, correction, correction > cushion ? rise : k));
+          eye.y += cushion;
+        }
       }
     }
     cam.position.copy(eye);
     // Local -Z is forward. Compose directly instead of lookAt's extra world
     // matrix update, keeping the optical axis independent of vertical lift.
-    cam.rotation.set(polar - Math.PI / 2, yaw + Math.PI, 0, 'YXZ');
+    cam.rotation.set(polar - Math.PI / 2, viewYaw + Math.PI, 0, 'YXZ');
     if (shakePower > 0) {
       const amp = shakePower * (1 - shakeTime / shakeDuration) ** 2;
       axis.set(Math.sin(79 * shakeTime), 0.68 * Math.sin(103 * shakeTime), 0).applyQuaternion(cam.quaternion);
       cam.position.addScaledVector(axis, amp);
+      if (smooth) cam.position.y = Math.max(cam.position.y, floorAt(cam.position.x, cam.position.z) + clearance);
     }
     if (!persp && cfg.snapPixels && cfg.snapPixels > 0) {
       // Сдвиг камеры только на целые пиксели кадра: статичная сцена не «мерцает» при панорамировании.
@@ -445,11 +515,12 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
   const dragPitch = (dy: number) => {
     if (!Number.isFinite(dy)) return;
     if (flying) {
-      goalFlyPolar = clamp(goalFlyPolar - dy * 0.005, MIN_POLAR, Math.PI - MIN_POLAR);
+      goalFlyPolar = clamp(goalFlyPolar - dy * 0.005, 0, Math.PI);
       return;
     }
     if (cfg.freePolar) {
-      goalFreePolar = clamp(goalFreePolar - dy * 0.005, cfg.freePolar.min, cfg.freePolar.max);
+      const angle = cfg.polarFor(zoomT(goalZoom), goalFreePolar);
+      goalFreePolar = manualAngle(clamp(angle, cfg.freePolar.min, cfg.freePolar.max) - dy * 0.005, goalZoom);
       return;
     }
     const [lo, hi] = polarRange(goalFreePolar);
@@ -463,6 +534,26 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
   const rig: RigInternals = {
     kind: cfg.kind,
     camera: cam,
+    ...(smooth
+      ? {
+          resetOrbit() {
+            goalZoom = clamp(cfg.zoom.initial, cfg.zoom.min, cfg.zoom.max);
+            goalFreePolar = cfg.freePolar?.initial ?? 0;
+            goalPitch = 0;
+            goalYaw = yaw + Math.atan2(Math.sin(cfg.yaw - yaw), Math.cos(cfg.yaw - yaw));
+          },
+          transitionFrom(previous: CameraRig) {
+            if (reducedMotion() || !(previous.camera instanceof THREE.PerspectiveCamera)) return;
+            const old = previous.camera;
+            fromPolar = Math.PI / 2 - previous.pitch;
+            fromYaw = old.rotation.y - Math.PI;
+            fromDistance = old.position.distanceTo(previous.target);
+            fromPivot.copy(old.position).addScaledVector(old.getWorldDirection(direction), fromDistance);
+            blendTime = blendDuration;
+            apply();
+          },
+        }
+      : {}),
     get freeFly() {
       return flying;
     },
@@ -472,8 +563,13 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
       focusing = false;
       easeIn = 0;
       focusDamping = cfg.damping;
+      if (blendTime) yaw = cam.rotation.y - Math.PI;
+      blendTime = 0;
       goalYaw = yaw;
       goalZoom = zoom;
+      panHeld.delete('Space');
+      panHeld.delete('KeyC');
+      tilt(0, 0, 0); // Clear velocity when changing pitch reference frames.
       if (on) {
         flyPolar = goalFlyPolar = polar;
         target.copy(eye);
@@ -483,7 +579,7 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
       } else {
         returnEye.copy(eye);
         returnWeight = 1;
-        if (cfg.freePolar) freePolar = goalFreePolar = clamp(flyPolar, cfg.freePolar.min, cfg.freePolar.max);
+        if (cfg.freePolar) freePolar = goalFreePolar = manualAngle(flyPolar, zoom);
         setDirection(flyPolar);
         goalTarget.copy(eye).addScaledVector(direction, zoom);
         elevation = 0;
@@ -525,12 +621,14 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
         shakeTime += d;
         if (shakeTime >= shakeDuration || reducedMotion()) shakePower = 0;
       }
+      blendTime = Math.max(0, blendTime - d);
       if (returnWeight) returnWeight = stepTo(returnWeight, 0, 1 - Math.exp(-9 * d));
-      if (flying) flyPolar = stepTo(flyPolar, goalFlyPolar, k);
+      if (flying) flyPolar = smooth ? tilt(flyPolar, goalFlyPolar, d) : stepTo(flyPolar, goalFlyPolar, k);
       const epsYaw = snapPx ? 1 / snapPx : 1e-6;
-      yaw = stepTo(yaw, goalYaw, k, epsYaw);
+      yaw = smooth ? turn(yaw, goalYaw, d) : stepTo(yaw, goalYaw, k, epsYaw);
       const vertical =
-        Number(panHeld.has('KeyR') || panHeld.has('PageUp')) - Number(panHeld.has('KeyF') || panHeld.has('PageDown'));
+        Number(panHeld.has('KeyR') || panHeld.has('PageUp') || panHeld.has('Space')) -
+        Number(panHeld.has('KeyF') || panHeld.has('PageDown') || panHeld.has('KeyC'));
       const boost = panHeld.has('ShiftLeft') || panHeld.has('ShiftRight') ? 2.2 : 1;
       const ir = clamp(panR, -1, 1);
       const iff = clamp(panF, -1, 1);
@@ -553,13 +651,13 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
       // Пиксельный орто: полупиксель кадра — зум (край кадра), рыскание (на полуширине кадра), позиция.
       const epsZoom = snapPx ? zoom / snapPx : 1e-6;
       const epsPos = snapPx ? zoom / snapPx : 1e-6;
-      zoom = stepTo(zoom, goalZoom, k, epsZoom);
-      freePolar = stepTo(freePolar, goalFreePolar, k);
+      zoom = smooth ? dolly(zoom, goalZoom, d) : stepTo(zoom, goalZoom, k, epsZoom);
       if (flying) {
         target.copy(goalTarget);
         apply(k);
         return;
       }
+      freePolar = smooth ? tilt(freePolar, goalFreePolar, d) : stepTo(freePolar, goalFreePolar, k);
       pitchOffset = stepTo(pitchOffset, goalPitch, k);
       // Integrate a short linear acceleration ramp for fixed combat cuts. Continuous tracks
       // already have motion of their own and need the full response from frame one.
@@ -578,12 +676,13 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
         if (h !== undefined && Number.isFinite(h)) floorY = h;
         goalTarget.y = stepTo(goalTarget.y, floorY + elevation, 1 - Math.exp(-9 * d));
       }
+      const glide = smooth && !focusing;
       target.set(
-        stepTo(target.x, goalTarget.x, tracking, epsPos),
+        glide ? panX(target.x, goalTarget.x, d) : stepTo(target.x, goalTarget.x, tracking, epsPos),
         // Match the horizontal acceleration ramp on a cut between elevations, but
         // never amplify terrain steps with a fast projectile's tracking damping.
         stepTo(target.y, goalTarget.y, Math.min(k, tracking), epsPos),
-        stepTo(target.z, goalTarget.z, tracking, epsPos),
+        glide ? panZ(target.z, goalTarget.z, d) : stepTo(target.z, goalTarget.z, tracking, epsPos),
       );
       apply(k, d);
     },
@@ -601,6 +700,7 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
       goalTarget.set(p.x, floorY, p.z);
       clampGoal();
       if (opts?.instant) {
+        blendTime = 0;
         returnWeight = 0;
         target.copy(goalTarget);
         apply();
@@ -647,6 +747,7 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
       if (opts?.instant) {
         target.copy(goalTarget);
         yaw = goalYaw;
+        blendTime = 0;
         returnWeight = 0;
         apply();
       }
@@ -822,6 +923,8 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
         if (rightHeld || blockMenu || touches.size || (e as PointerEvent).pointerType === 'touch') e.preventDefault();
         if (!rightHeld) blockMenu = false;
       };
+      const cursorOrigin = new THREE.Vector3(),
+        cursorDir = new THREE.Vector3();
       const onWheel = (e: WheelEvent) => {
         e.preventDefault();
         const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1;
@@ -838,7 +941,39 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
           if (cfg.rotateStepDeg === undefined) goalYaw += dx * 0.004;
           return;
         }
-        if (dy) rig.zoom(-dy / 100);
+        if (!dy) return;
+        const before = goalZoom;
+        rig.zoom(-dy / 100);
+        const map = cfg.cursorMap;
+        if (
+          !map ||
+          flying ||
+          blendTime ||
+          goalZoom >= before ||
+          reducedMotion() ||
+          !Number.isFinite(e.clientX + e.clientY)
+        )
+          return;
+        const rect = dom.getBoundingClientRect?.();
+        if (!rect?.width || !rect.height) return;
+        const x = e.clientX - rect.left,
+          y = e.clientY - rect.top;
+        if (x < 0 || y < 0 || x > rect.width || y > rect.height) return;
+        screenToRay(cam, rect, x, y, cursorOrigin, cursorDir);
+        // Horizon rays and non-walkable silhouettes should never drag the party away.
+        if (cursorDir.y >= -0.12) return;
+        const hit = raycastHeightfield(map, cursorOrigin, cursorDir, zoom * 1.8);
+        if (hit?.face !== 'top' || !map.walkable[hit.cell]) return;
+        const dxWorld = hit.point.x - goalTarget.x,
+          dzWorld = hit.point.z - goalTarget.z;
+        const radius = Math.hypot(dxWorld, dzWorld);
+        const bias = Math.min(0.35 * (1 - goalZoom / before), (0.18 * (before - goalZoom)) / Math.max(1, radius));
+        // Fade to zero in the shoulder shot, where the centre ray no longer hits the hero's feet.
+        const pull = bias * THREE.MathUtils.smoothstep(zoom, 5, 14);
+        if (!pull) return;
+        goalTarget.x += dxWorld * pull;
+        goalTarget.z += dzWorld * pull;
+        clampGoal();
       };
       const onAux = (e: MouseEvent) => {
         if (e.button === 1) e.preventDefault();
@@ -881,7 +1016,17 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
         touches.clear();
         blockMenu = false;
       };
+      // Claim Space/C only in flight, before the window's end-turn and character shortcuts.
+      const flightKey = (e: KeyboardEvent) => {
+        if (!flying || (e.code !== 'Space' && e.code !== 'KeyC') || ignoreCameraKey(e)) return;
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag && tag !== 'BODY' && tag !== 'CANVAS') return;
+        e.preventDefault();
+        panHeld.add(e.code);
+      };
       const win = dom.ownerDocument?.defaultView;
+      const keys = typeof dom.ownerDocument?.addEventListener === 'function' ? dom.ownerDocument : win;
+      keys?.addEventListener('keydown', flightKey as EventListener);
       dom.addEventListener('pointerdown', onDown);
       dom.addEventListener('pointermove', onMove);
       dom.addEventListener('pointerup', onUp);
@@ -902,6 +1047,7 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
         dom.removeEventListener('wheel', onWheel);
         dom.removeEventListener('auxclick', onAux);
         dom.removeEventListener('contextmenu', onMenu);
+        keys?.removeEventListener('keydown', flightKey as EventListener);
         win?.removeEventListener('keydown', onKeyDown);
         win?.removeEventListener('keyup', onKeyUp);
         win?.removeEventListener('blur', onBlur);

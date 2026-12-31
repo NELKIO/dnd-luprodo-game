@@ -12,7 +12,8 @@
  * render-core и scene3d; рендер, который подаёт ввод сам, выставляет `ownsInput: true`.
  */
 import type { GameSession } from '@luprodo/game';
-import { type Renderer, type SkinId, TOUCH_PAN_THRESHOLD_PX } from '@luprodo/render-core';
+import { DRAG_THRESHOLD_PX, type Renderer, type SkinId, TOUCH_PAN_THRESHOLD_PX } from '@luprodo/render-core';
+import type { SceneMood } from '@luprodo/skin-s4';
 import { currentVisualStyle, type NpcSpeedMultiplier, subscribeVisualStyle, type VisualStyleId } from '@luprodo/ui';
 import type { AnySkin, FallbackReason, LoadedSkin, SkinEntry } from './skins';
 import { type AtmospherePreset, DEFAULT_PRESET } from './url';
@@ -20,6 +21,7 @@ import { type AtmospherePreset, DEFAULT_PRESET } from './url';
 // Запасной рендер не поддерживает пресеты S4 и ускорение анимаций.
 type WorldRenderer = Renderer & {
   setVisualStyle?(id: VisualStyleId): void;
+  setMood?(mood: SceneMood): void;
   setPreset?(preset: AtmospherePreset): void;
   setNpcSpeed?(mult: NpcSpeedMultiplier): void;
 };
@@ -72,6 +74,7 @@ export class SkinHost {
   private current: { renderer: Renderer; el: HTMLElement } | null = null;
   private readonly disposedRenderers = new WeakSet<Renderer>();
   private disposed = false;
+  private mood?: SceneMood;
   private readonly offs: (() => void)[] = [];
 
   constructor(
@@ -107,6 +110,12 @@ export class SkinHost {
   private set(patch: Partial<SkinHostState>) {
     this.state = { ...this.state, ...patch };
     for (const fn of [...this.listeners]) fn();
+  }
+
+  setMood(mood: SceneMood) {
+    if (this.disposed) return;
+    this.mood = mood;
+    this.state.renderer?.setMood?.(mood);
   }
 
   setPreset(preset: AtmospherePreset) {
@@ -202,6 +211,7 @@ export class SkinHost {
         return { kind: 'stale' };
       }
       renderer.setPreset?.(this.state.preset);
+      if (this.mood) renderer.setMood?.(this.mood);
       renderer.setVisualStyle?.(currentVisualStyle());
       renderer.setNpcSpeed?.(this.state.npcSpeed);
       renderer.sync(session.getState());
@@ -265,7 +275,6 @@ export class SkinHost {
       alt: e.altKey,
       meta: e.metaKey,
     });
-    const RIGHT_DRAG_PX = 6;
     let rightDown: { x: number; y: number; id: number; moved: boolean; mods: ReturnType<typeof modsOf> } | null = null;
     let pending: PointerEvent | null = null;
     let raf = 0;
@@ -292,7 +301,7 @@ export class SkinHost {
         return;
       }
       if (rightDown && e.pointerId === rightDown.id && !rightDown.moved) {
-        if (Math.hypot(e.clientX - rightDown.x, e.clientY - rightDown.y) >= RIGHT_DRAG_PX) {
+        if (Math.hypot(e.clientX - rightDown.x, e.clientY - rightDown.y) >= DRAG_THRESHOLD_PX) {
           rightDown.moved = true;
         }
       }
@@ -345,11 +354,12 @@ export class SkinHost {
       const d = rightDown;
       rightDown = null;
       if (d.moved) return;
-      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) >= RIGHT_DRAG_PX) return;
+      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) >= DRAG_THRESHOLD_PX) return;
       const r = live();
       if (r) session.input.pointerDown(local(r, e), 'right', d.mods);
     };
     const onBlur = () => {
+      rightDown = null;
       if (fingers.size) abandon();
       fingers.clear();
     };

@@ -29,8 +29,12 @@ import {
 } from './url';
 
 function searchForRoute(route: Route) {
-  const search = routeSearch(route);
-  return new URLSearchParams(window.location.search).has('style') ? `${search}&style=${currentVisualStyle()}` : search;
+  const preview = new URLSearchParams(window.location.search);
+  let search = routeSearch(route);
+  if (preview.has('style')) search += `&style=${currentVisualStyle()}`;
+  const mood = preview.get('mood');
+  if (mood) search += `&mood=${encodeURIComponent(mood)}`;
+  return search;
 }
 
 const TowerScreen = lazy(() => import('./tower/TowerScreen').then((m) => ({ default: m.TowerScreen })));

@@ -77,6 +77,10 @@ interface EncounterEnemy {
 }
 const classicMythics = new Set<string>(MYTHIC_BOSSES.map((e) => e.templateId));
 const roles = new Map(BATTLE_ENEMIES.map((e) => [e.templateId, e.role]));
+export function isBattleBoss(templateId: string): boolean {
+  return roles.get(templateId) === 'boss';
+}
+
 function formationRole(e: EncounterEnemy) {
   switch (roles.get(e.templateId) ?? e.role) {
     case 'caster':

@@ -1,5 +1,6 @@
 import { BlendFunction, Effect, EffectAttribute } from 'postprocessing';
 import * as THREE from 'three';
+import type { MoodProfile } from './mood';
 import type { VisualStyleId } from './settings';
 
 // View-space obscurance, not a luminance edge filter. Use the shorter of the
@@ -41,11 +42,13 @@ void mainImage(const in vec4 inputColor,const in vec2 uv,const in float depth,ou
   float shade = contactShadow(uv,p);
   vec3 rgb = inputColor.rgb*(1.-shade*mix(vec3(1.),vec3(0.63,0.93,1.15),uOptics.w));
   if(uOptics.z>0.) {
+    vec3 neutral = rgb;
     float l = dot(rgb,vec3(0.2126,0.7152,0.0722));
     float heat = smoothstep(0.15,1.35,l);
     rgb *= mix(vec3(0.78,0.93,1.2),vec3(1.19,0.98,0.79),heat);
     rgb += vec3(0.003,0.008,0.017)*(1.-heat);
     rgb = mix(rgb, vec3(0.083,0.104,0.145), 0.36*smoothstep(14.,42.,-p.z)*(1.-heat));
+    rgb = mix(neutral,rgb,uOptics.z);
   }
   outputColor.rgb = rgb;
 }`;
@@ -64,14 +67,11 @@ export class ContactEffect extends Effect {
   override update() {
     this.lens.value.copy(this.camera.projectionMatrixInverse);
   }
-  select(style: VisualStyleId) {
-    const amount = { classic: 0, realism: 1.75, grimdark: 2.9, painterly: 1.24, diorama: 3.15 }[style];
-    this.optics.value.set(
-      amount,
-      style === 'grimdark' ? 0.98 : style === 'diorama' ? 0.54 : 0.72,
-      Number(style === 'grimdark'),
-      Number(style === 'painterly'),
-    );
+  select(style: VisualStyleId, profile: MoodProfile) {
+    const [strength, , moon, warm] = profile.optics;
+    if (style === 'classic') this.optics.value.set(0, 0.72, 0, 0);
+    else if (style === 'diorama') this.optics.value.set(2.6 + strength * 0.28, 0.54, moon * 0.45, warm * 0.4);
+    else this.optics.value.set(...profile.optics);
   }
 }
 
