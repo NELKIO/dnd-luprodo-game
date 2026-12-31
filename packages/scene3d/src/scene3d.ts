@@ -140,12 +140,13 @@ export interface PostprocessContext {
 
 /** Что получает фабрика ригов камеры. */
 export interface CameraRigEnv {
-  /** Рамка цели камеры (зона `cameraBounds` карты + 2 м). */
+  /** Рамка цели камеры (зона `cameraBounds` карты + 24 м). */
   bounds: CameraBounds;
   /** Высота проходимой поверхности (`NaN` над стенами) — цель камеры и стрела орбитальной камеры (пол). */
   heightAt: (x: number, z: number) => number;
   /** Проходимый пол для стрелы; 0 за картой и на непроходимых клетках. */
   terrainAt: (x: number, z: number) => number;
+  reducedMotion?: () => boolean;
   map: CompiledMap;
 }
 
@@ -157,11 +158,15 @@ export interface CameraRigEnv {
  */
 export type CameraRigsFactory = (ctx: ThreeCtx, env: CameraRigEnv) => { free: CameraRig; tactical?: CameraRig };
 
-/**
- * Свободная камера CRPG по умолчанию (S2/S3): дистанция 8–30 м (старт 17), наклон от вертикали 0,48 (издали)
- * … 0,98 рад (вблизи) — всегда сверху-сбоку, без «третьего лица» у горизонта.
- */
-export const DEFAULT_ORBIT = { minDist: 8, maxDist: 30, minPolar: 0.48, maxPolar: 0.98, initialDist: 17 } as const;
+/** Metres and polar angles from vertical; zoom never drives tilt. */
+export const DEFAULT_ORBIT = {
+  minDist: 2.2,
+  maxDist: 56,
+  minPolar: (8 * Math.PI) / 180,
+  maxPolar: (82 * Math.PI) / 180,
+  initialPolar: 0.88,
+  initialDist: 17,
+} as const;
 
 /**
  * Риги по умолчанию: орбитальная камера в духе BG3 (`DEFAULT_ORBIT`) + тактическая сверху. Стрела
@@ -280,7 +285,7 @@ export interface Scene3DOptions {
   presentSpeed?: number;
   /** Запускать кадровый цикл в `init` (по умолчанию — да). */
   autoStart?: boolean;
-  /** Верхний предел FPS кадрового цикла (по умолчанию `60`; `0` — без ограничения). */
+  /** Native vsync by default; low and software renderers are limited to 30 FPS. */
   maxFps?: number;
   /** Вызывается при потере WebGL-контекста (цикл кадров уже остановлен). */
   onContextLost?: () => void;
@@ -300,8 +305,12 @@ export interface Scene3D extends Renderer {
   /** Хуки скина (можно задать до `init`). */
   readonly hooks: Partial<Scene3DHooks>;
   readonly options: Readonly<Scene3DOptions>;
+  /** Effective budget on this context (software rasterizers always use low). */
+  readonly quality: RendererContext['quality'];
   readonly three: ThreeCtx;
   readonly composer: EffectComposer | null;
+  /** Live change for fixed resolution skins, including switches before init. */
+  setRenderProfile(profile: { internalHeight?: number; pixelated: boolean; multisampling: number }): void;
   readonly overlay: OverlayLayer | null;
   readonly controller: CameraController | null;
   readonly loop: RenderLoop | null;
@@ -355,33 +364,47 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   const session: GameSession = rctx.session;
   const map: CompiledMap = session.map;
   const hooks: Partial<Scene3DHooks> = { ...(opts.hooks ?? {}) };
-  const high = rctx.quality === 'high';
   const mobile = globalThis.matchMedia?.('(pointer: coarse)').matches ?? false;
-  const maxDpr = high ? (mobile ? 1.25 : 1.5) : 1;
+  const maxDpr = rctx.quality === 'high' ? (mobile ? 1.25 : 1.5) : 1;
   const usePost = opts.postprocess ?? true;
-  const internalHeight = opts.internalHeight && opts.internalHeight > 0 ? opts.internalHeight : 0;
-  const pixelated = opts.pixelated ?? internalHeight > 0;
+  let internalHeight = Math.max(0, opts.internalHeight ?? 0);
+  let pixelated = opts.pixelated ?? internalHeight > 0;
+
   let ctx: ReturnType<typeof createThreeContext>;
   try {
     ctx = createThreeContext(rctx.container, {
       antialias: !usePost && !pixelated,
       rebuildOnRestore: true,
       ...(opts.pixelRatio !== undefined && !internalHeight ? { pixelRatio: opts.pixelRatio } : {}),
-      maxPixelRatio: opts.maxPixelRatio ?? maxDpr,
+      maxPixelRatio: rctx.quality === 'low' ? 1 : (opts.maxPixelRatio ?? maxDpr),
       powerPreference: 'default',
     });
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
     throw new Error(`WebGL unavailable: unable to initialize 3D renderer (${detail})`, { cause: err });
   }
-  if (pixelated) ctx.canvas.style.imageRendering = 'pixelated';
-  // На коротком экране в альбомной ориентации ограничиваем DPR, сохраняя целочисленный апскейл.
-  if (internalHeight) {
-    ctx.setPixelRatio((_w, h, dpr) => {
-      const minScale = mobile ? Math.ceil(dpr / maxDpr) : 1;
-      return dpr / Math.max(minScale, Math.round((h * dpr) / internalHeight));
+  const high = rctx.quality === 'high' && !ctx.softwareRenderer;
+  const quality = high ? 'high' : 'low';
+  let samples = high ? (opts.multisampling ?? (pixelated ? 0 : 2)) : 0;
+  if (!high) {
+    opts.multisampling = 0;
+    opts.maxFps = opts.maxFps && opts.maxFps > 0 ? Math.min(30, opts.maxFps) : 30;
+    opts.maxPixelRatio = 1;
+    if (ctx.softwareRenderer) opts.shadows = false;
+  }
+  function applyResolution() {
+    ctx.canvas.style.imageRendering = pixelated ? 'pixelated' : 'auto';
+    if (high && !internalHeight) return ctx.setPixelRatio(null);
+    ctx.setPixelRatio((w, h, dpr) => {
+      // A DPR cap alone still leaves millions of fragments per pass on large monitors.
+      // Keep picking in CSS pixels and maintain an integer upscale for pixel art.
+      const budget = ctx.softwareRenderer ? 640 * 360 : 1280 * 720;
+      const cap = high ? (mobile ? maxDpr : dpr) : Math.min(1, Math.sqrt(budget / (w * h)));
+      if (!internalHeight) return Math.min(dpr, cap, opts.pixelRatio ?? Infinity);
+      return dpr / Math.max(Math.ceil(dpr / cap), Math.round((h * dpr) / internalHeight));
     });
   }
+  if (!high || internalHeight || pixelated) applyResolution();
   const resolution: AdaptiveResolution | null =
     opts.adaptiveResolution !== false && high && !internalHeight && opts.pixelRatio === undefined
       ? createAdaptiveResolution(ctx, {
@@ -414,15 +437,15 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   const releaseCaches = retainSharedCaches();
   const onMesh = (kind: MaterialKind, mesh: THREE.Mesh) => hooks.mesh?.(kind, mesh);
   const mats = createMaterialFactory(opts.materialMode, () => hooks.material);
-  const ps: ParticleSystem = createParticleSystem();
+  const motionQuery = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+  const motionHost = rctx.container.closest?.('[data-game]') ?? rctx.container.parentElement;
+  const reducedMotion = () => !!(motionQuery?.matches || motionHost?.hasAttribute('data-lp-reduced-motion'));
+  const ps: ParticleSystem = createParticleSystem(reducedMotion);
   const lightPool = createLightPool(root, FX_LIGHTS, 1);
   const projectiles: ProjectileSystem = createProjectiles(ps, lightPool, { mats, onMesh });
   const auras: AuraSet = createAuras(ps);
   const occlusion: OcclusionCutaway = createOcclusionCutaway(root);
   const occTargets: { x: number; y: number; z: number; height: number }[] = [];
-  const motionQuery = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
-  const motionHost = rctx.container.closest?.('[data-game]') ?? rctx.container.parentElement;
-  const reducedMotion = () => !!(motionQuery?.matches || motionHost?.hasAttribute('data-lp-reduced-motion'));
   // One predicate for both loader and factory: proc: models never require an asset cache hit.
   const procedural = (c: Creature) =>
     c.modelKey === 'spiritual-weapon' ||
@@ -547,7 +570,6 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   let unsubPresentation: (() => void) | null = null;
   let unsubResize: (() => void) | null = null;
   let lastCamera: THREE.Camera | null = null;
-  let shake = 0;
   let hitStop = 0;
   let time = 0;
   let endedSettle = 0;
@@ -559,7 +581,9 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   let restartLoop = false;
   let restorePause = false;
   let contextLostBanner: HTMLDivElement | null = null;
-  const shakeOffset = new THREE.Vector3();
+  let shadowAge = 0;
+  const hiddenStatus = (s: Creature['statuses'][number]) =>
+    isStealthStatus(s.statusId) || s.statusId === 'banished' || s.statusId === 'maze';
 
   const hideContextLostBanner = () => {
     contextLostBanner?.remove();
@@ -619,6 +643,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     if (shadows) {
       renderer.shadowMap.autoUpdate = true;
       renderer.shadowMap.needsUpdate = true;
+      if (lights) lights.sun.shadow.needsUpdate = true;
     }
     updateEnvironment();
     composer?.setRenderer(renderer);
@@ -637,7 +662,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
 
   function buildComposer() {
     composer = new EffectComposer(renderer, {
-      multisampling: Math.max(0, Math.floor(opts.multisampling ?? (high && !pixelated ? 2 : 0))),
+      multisampling: Math.max(0, Math.floor(samples)),
       frameBufferType: THREE.HalfFloatType,
     });
     renderPass = new RenderPass(scene, ctx.camera);
@@ -735,8 +760,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   /** Отрендерить композер с сохранением финального пост-кадра в свободный RT и вывести его чистым CopyPass. */
   function renderComposerAndCache(dt: number): void {
     if (!composer) return;
-    const enabled = composer.passes.filter((p) => p.enabled);
-    const last = enabled.at(-1);
+    const last = composer.passes.findLast((p) => p.enabled);
     if (!last || !blitPass) {
       clearEndedCache();
       composer.render(dt);
@@ -752,8 +776,9 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       return;
     }
     let swapsBeforeLast = 0;
-    for (let i = 0; i < enabled.length - 1; i++) {
-      if (enabled[i]?.needsSwap) swapsBeforeLast++;
+    for (const pass of composer.passes) {
+      if (pass === last) break;
+      if (pass.enabled && pass.needsSwap) swapsBeforeLast++;
     }
     // Переключаем `renderToScreen = false` только один раз при входе в кэшируемый режим (без повторных needsUpdate).
     if (!cachedLastPass) {
@@ -771,7 +796,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     if (!Number.isFinite(dt) || dt < 0) return;
     if (disposed || contextLost) return;
     const state = session.getState();
-    // Финальный удар, взрыв, падение последнего врага, частицы и пауза 1.5 с перед EndScreen идут на полных 60 FPS
+    // Финальный удар, взрыв, падение последнего врага, частицы и пауза 1.5 с перед EndScreen идут на полной частоте
     // с живыми тенями; только после полного затухания мягко снижаем шаг до 30 FPS и блитим кэш чистым CopyPass.
     const endedBusy =
       state.mode === 'ended' &&
@@ -807,9 +832,10 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     renderer.info.reset();
     time += dt;
     session.live.tick();
-    if (killBeat?.active && beatBlocked()) killBeat.cancel();
+    if (killBeat?.active && (controller?.freeFly || beatBlocked())) killBeat.cancel();
     killBeat?.beforeUpdate(dt);
     // A few frames of contact hold. Never suspend the camera, VFX, live movement or input.
+    if (hitStop && reducedMotion()) hitStop = 0;
     const held = Math.min(hitStop, dt);
     hitStop -= held;
     characters.update(dt - held, state);
@@ -828,15 +854,21 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       lastCamera = ctx.camera;
       // Орто-камера стоит в 80–120 м от сцены: экспоненциальный туман по глубине съел бы кадр. Плотность 0 вместо
       // `scene.fog = null` — без перекомпиляции шейдеров при переключении.
-      fog.density = (ctx.camera as THREE.OrthographicCamera).isOrthographicCamera ? 0 : fogDensity;
+      if ((ctx.camera as THREE.OrthographicCamera).isOrthographicCamera) fog.density = 0;
+      else if (!fog.density) fog.density = fogDensity;
       composer?.setMainCamera(ctx.camera);
     }
-    if (shake > 0 && reducedMotion()) shake = 0;
-    if (shake > 0.001) {
-      shakeOffset.set((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
-      ctx.camera.position.add(shakeOffset);
-      ctx.camera.updateMatrixWorld();
-      shake *= Math.exp(-dt * 7);
+    // Sun frustum is fixed in world space. Camera motion alone never needs
+    // a fresh depth map. Limit animated caster updates to ~60 Hz, once per
+    // scene render (not per composer pass); preserve explicit invalidations.
+    if (shadows && !endedPrimed && lights) {
+      const shadow = lights.sun.shadow;
+      shadow.autoUpdate = false;
+      shadowAge += dt;
+      if (!shadow.map || shadowAge >= 1 / 60 - 0.0005) {
+        shadow.needsUpdate = true;
+        shadowAge = Math.max(0, shadowAge - 1 / 60) % (1 / 60);
+      }
     }
     // Прозрачный вырез препятствий (арки, стены, колонны, кроны сакуры) — ноль аллокаций в кадре.
     const charEntries = characters.entries;
@@ -845,12 +877,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       const entry = charEntries[i] as (typeof charEntries)[number];
       if (!entry.view.root.visible) continue;
       const c = state.entities[entry.id];
-      if (
-        !c ||
-        c.life.state === 'dead' ||
-        c.statuses.some((s) => isStealthStatus(s.statusId) || s.statusId === 'banished' || s.statusId === 'maze')
-      )
-        continue;
+      if (!c || c.life.state === 'dead' || c.statuses.some(hiddenStatus)) continue;
       const p = entry.view.root.position;
       let slot = occTargets[occCount];
       if (!slot) {
@@ -981,9 +1008,33 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   const self: Scene3D = {
     hooks,
     options: opts,
+    quality,
     three: ctx,
     get composer() {
       return composer;
+    },
+    setRenderProfile(profile) {
+      if (disposed || resolution) return;
+      clearEndedCache();
+      internalHeight = Math.max(0, profile.internalHeight ?? 0);
+      pixelated = profile.pixelated;
+      samples = high ? profile.multisampling : 0;
+      opts.internalHeight = profile.internalHeight;
+      opts.pixelated = pixelated;
+      opts.multisampling = samples;
+      applyResolution();
+      if (composer && composer.multisampling !== samples) composer.multisampling = samples;
+      if (lights && shadows) {
+        renderer.shadowMap.needsUpdate = true;
+        const shadow = lights.sun.shadow;
+        const size = resolveShadowSize({ high, internalHeight, mapSpan: Math.max(map.def.size.w, map.def.size.d) });
+        if (shadow.mapSize.x !== size) {
+          shadow.mapSize.set(size, size);
+          shadow.map?.dispose();
+          shadow.map = null;
+        }
+        shadow.needsUpdate = true;
+      }
     },
     get overlay() {
       return overlay;
@@ -1172,7 +1223,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       );
       root.add(atmosphere.group);
       const attachFieldLayer = opts.attachFieldLayer ?? (map.def.field ? createFieldLayer : undefined);
-      fieldLayer = attachFieldLayer?.({ map, session, root, quality: rctx.quality, reducedMotion });
+      fieldLayer = attachFieldLayer?.({ map, session, root, quality, reducedMotion });
       fieldLayer?.sync(st);
 
       // Существа и опасности.
@@ -1192,7 +1243,8 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       });
       const { heightAt, terrainAt } = mapHeightSamplers(map);
       const rigs = (opts.cameraRigs ?? defaultCameraRigs)(ctx, {
-        bounds: boundsFromMap(map, 2),
+        bounds: boundsFromMap(map, 24),
+        reducedMotion,
         heightAt,
         terrainAt,
         map,
@@ -1205,18 +1257,21 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       }
       // Rendered roots include procedural movement (notably the jump arc).
       const position = (id: EntityId) => characters.get(id)?.root.position ?? session.live.get(id)?.pos;
+      const center = { x: map.def.size.w / 2, y: 0, z: map.def.size.d / 2 };
+      const resolveHome = () => {
+        const actor = session.input.actor ?? session.getState().combat?.turn.actorId;
+        return (actor ? position(actor) : undefined) ?? center;
+      };
       controller = createCameraController(ctx, {
+        resolveHome,
+        reducedMotion,
         free: rigs.free,
         ...(rigs.tactical ? { tactical: rigs.tactical } : {}),
         resolveEntity: position,
       });
       const actor =
         session.input.actor ?? (opts.followTurns !== false ? session.getState().combat?.turn.actorId : undefined);
-      const focus = (actor ? position(actor) : undefined) ?? {
-        x: map.def.size.w / 2,
-        y: 0,
-        z: map.def.size.d / 2,
-      };
+      const focus = (actor ? position(actor) : undefined) ?? center;
       controller.focus({ point: focus }, { instant: true });
       detachInput = controller.attach(ctx.canvas);
 
@@ -1253,15 +1308,19 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
           if (c) characters.get(id)?.equipment?.apply(c, s);
         },
         killBeat(plan) {
-          if (!contact?.has(plan.anchorSeq) || beatBlocked()) return;
+          if (controller?.freeFly || !contact?.has(plan.anchorSeq) || beatBlocked()) return;
           const stop = killBeat?.start(plan);
-          if (stop) hitStop = shake = 0;
+          if (stop) {
+            hitStop = 0;
+            controller?.shake(0, 0);
+          }
           return stop;
         },
         hitStop(seconds) {
-          if (!killBeat?.active && !reducedMotion() && Number.isFinite(seconds)) hitStop = Math.max(hitStop, seconds);
+          if (!killBeat?.active && !reducedMotion() && Number.isFinite(seconds))
+            hitStop = Math.max(hitStop, Math.min(0.075, seconds));
         },
-        shake(k) {
+        shake(k, duration = 0.32 / npcSpeed) {
           if (killBeat?.active || reducedMotion() || !Number.isFinite(k)) return;
           const cam = ctx.camera;
           const extent =
@@ -1270,7 +1329,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
               : controller
                 ? cam.position.distanceTo(controller.rig.target)
                 : 15;
-          shake = Math.max(shake, k * THREE.MathUtils.clamp(extent / 15, 0.35, 1.3));
+          controller?.shake(k * 0.38 * THREE.MathUtils.clamp(extent / 15, 0.35, 1.3), duration);
         },
         flash(at, color, intensity = 6, seconds = 0.35) {
           lightPool.flash(at, color, intensity, seconds);
@@ -1309,7 +1368,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       });
 
       occlusion.refresh();
-      loop = createLoop({ frame }, { maxDelta: 0.1, maxFps: opts.maxFps ?? 60 });
+      loop = createLoop({ frame }, { maxDelta: 0.1, maxFps: opts.maxFps ?? 0 });
       if ((opts.autoStart ?? true) && !contextLost) loop.start();
     },
 

@@ -168,12 +168,12 @@ const _d = new THREE.Vector3();
 const _p = new THREE.Vector3();
 const _q = new THREE.Vector3();
 
-export function createParticleSystem(): ParticleSystem {
+export function createParticleSystem(reducedMotion?: () => boolean): ParticleSystem {
   const uniforms = { uViewport: { value: 1080 }, uPersp: { value: 1 } };
   const layers: Record<BlendLayer, Layer> = { add: makeLayer('add', uniforms), alpha: makeLayer('alpha', uniforms) };
   const group = new THREE.Group();
   group.name = 'vfx:particles';
-  const combat = new AnimeCombat();
+  const combat = new AnimeCombat(reducedMotion);
   group.add(layers.alpha.points, layers.add.points, combat.vfxGroup);
   /** Эмиттеры — массив (кадр без итераторов), удаление перестановкой с последним. */
   const emitters: EmitterImpl[] = [];

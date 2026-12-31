@@ -121,10 +121,28 @@ export function sampleProceduralOverlay(
   if (t <= 0 || t >= 1) return out;
   const bell = Math.sin(Math.PI * t);
   switch (state) {
+    case 'attack_melee':
+    case 'attack_heavy':
+    case 'attack_ranged':
+    case 'cast': {
+      // Normalized contact is exactly 0.5 even when variants have different authored hit frames.
+      const shot = state === 'attack_ranged';
+      const gain = state === 'attack_heavy' ? 1.28 : state === 'cast' ? 0.72 : 1;
+      const ease = THREE.MathUtils.smoothstep;
+      const brace = ease(t, 0, 0.31) * (1 - ease(t, 0.31, 0.5));
+      const drive = ease(t, 0.32, 0.5) * (1 - ease(t, 0.53, 0.77));
+      const rebound = ease(t, 0.55, 0.73) * (1 - ease(t, 0.73, 1));
+      out.rx = gain * (-0.103 * brace + (shot ? -0.084 : 0.188) * drive - 0.043 * rebound);
+      out.ry = gain * (0.16 * brace - (shot ? 0.06 : 0.22) * drive + 0.055 * rebound);
+      out.dy = gain * (-0.049 * brace + 0.028 * drive - 0.03 * rebound);
+      out.sy = 1 + gain * (0.035 * drive - 0.029 * rebound);
+      return out;
+    }
     case 'channel': {
       // Subtle levitation rise + gentle arcane bob + lifted chest posture.
       out.dy = 0.28 * bell + 0.045 * Math.sin(t * Math.PI * 5) * bell;
-      out.rx = -0.11 * bell;
+      out.rx = (-0.18 + 0.32 * THREE.MathUtils.smoothstep(t, 0.31, 0.52)) * bell;
+      out.ry = 0.14 * Math.sin(2 * Math.PI * t) * bell;
       out.sy = 1 + 0.055 * bell;
       out.sx = 1 - 0.025 * bell;
       out.sz = out.sx;
@@ -721,6 +739,15 @@ export class Animator implements CharacterAnimator {
       const effDur = endAt !== undefined && endAt > 1e-4 ? endAt : Math.max(1e-4, a.getClip().duration);
       if (state && PROCEDURAL_ANIM_STATES.has(state)) {
         this.applyProcOverlay(state, a.time / effDur);
+      } else if (
+        state === 'attack_melee' ||
+        state === 'attack_heavy' ||
+        state === 'attack_ranged' ||
+        state === 'cast'
+      ) {
+        const contact = THREE.MathUtils.clamp(p.impactAt, 0.00001, effDur - 0.00001);
+        const phase = a.time < contact ? a.time / contact : 1 + (a.time - contact) / (effDur - contact);
+        this.applyProcOverlay(state, phase * 0.5);
       }
       if (endAt !== undefined && a.time >= endAt - 1e-4 && endAt < a.getClip().duration - 1e-3) this.endOneShot(a);
     } else if (this.procOneShot) {

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { HighCast } from './highSpells';
 import { crossLight, type SpellLayer } from './signatureSpells';
+import { iris, rippleDome } from './spectacle';
 import { SpellGeometry, TAU } from './spellGeometry';
 import { grasp, shower } from './spellShapes';
 
@@ -73,13 +74,20 @@ function fracture(g: SpellGeometry, a: THREE.Vector3, b: THREE.Vector3, seed: nu
     const p = a.clone().lerp(b, i / 10);
     if (i !== 10) p.addScaledVector(polar(i * 3.71 + seed, 1, Math.sin(i * 5 + seed)), w);
     g.stroke(prev, p, i % 3 ? 0.058 : 0.086, i % 3 ? color : '#ffeaff');
-    if (i === 3 || i === 6) g.stroke(p, p.clone().add(polar(seed + i, 0.55, -0.43)), 0.033, color);
+    if (i === 3 || i === 6) {
+      let fork = p;
+      for (let j = 1; j <= 4; j++) {
+        const next = p.clone().add(polar(seed + i + 0.22 * Math.sin(4 * j), j * 0.39, -0.27 * j));
+        g.stroke(fork, next, 0.048 - 0.009 * j, j === 1 ? '#ffffff' : color);
+        fork = next;
+      }
+    }
     prev = p;
   }
 }
 
 /** Shared by the ninth-circle spells and capstones. Delays live on the particle clock, not timers. */
-export function timedLayers(action: string, paint: SpellLayer, rate = 1) {
+export function timedLayers(action: string, paint: SpellLayer, rate = 1, reducedMotion = false) {
   const speed = Number.isFinite(rate) ? clamp(rate, 0.1, 8) : 1;
   return function layer(
     name: string,
@@ -102,8 +110,10 @@ export function timedLayers(action: string, paint: SpellLayer, rate = 1) {
         m.visible = (start === 0 || t > 0) && t < 1;
         if (!billboard) m.rotation.set(0, 0, 0);
         m.material.opacity = 0.92;
-        pose(m, t, 1 - (1 - t) ** 3);
-        m.material.opacity *= 1 - t ** 4;
+        // Keep contact timing and targeting cues, but crossfade a fixed pose instead of sweeping the arena.
+        const phase = reducedMotion ? 0.38 : t;
+        pose(m, phase, 1 - (1 - phase) ** 3);
+        m.material.opacity *= reducedMotion ? 0.58 * (1 - t * t) : 1 - t ** 4;
       },
       billboard,
     );
@@ -114,13 +124,101 @@ export function timedLayers(action: string, paint: SpellLayer, rate = 1) {
   };
 }
 
+/** The descending beam, three independent gimbals and rain use just five draws. */
+export function heavens(layer: ReturnType<typeof timedLayers>, floor: THREE.Vector3) {
+  const light = new SpellGeometry(),
+    stars = new SpellGeometry();
+  const spectrum = [gold, ice, lilac, '#ff84ae', ivory];
+  light.piece(new THREE.CylinderGeometry(0.23, 0.6, 22, 16, 1, true).translate(0, 11, 0), ivory);
+  for (let i = 0; i < 80; i++) {
+    const a = 2.4 * i,
+      r = 1.2 + Math.sqrt(i / 80) * 8,
+      ink = spectrum[i % 5] as string;
+    if (i < 14) light.shard(0.91 * Math.cos(a), 10, 0.91 * Math.sin(a), 0.076, 10, ink, ivory);
+    const x = r * Math.cos(a),
+      z = r * Math.sin(a),
+      y = i % 9;
+    stars.shard(x, y, z, 0.043, 0.22 + (i % 3) * 0.18, ink, ivory);
+    stars.shard(x, y, z, 0.025, 0.15, ivory, ink, Math.PI / 2);
+  }
+  layer(
+    'zenith',
+    floor,
+    light.build(),
+    0,
+    1.32,
+    (m, t) => {
+      const w = 0.16 + Math.sin(Math.PI * t) ** 0.65;
+      m.position.y = floor.y + 12 * (1 - unit(t * 5)) ** 2;
+      m.scale.set(w, 1, w);
+      m.rotation.y = 1.6 * t;
+      m.material.opacity = 0.43 * (1 - t * t);
+    },
+    false,
+    true,
+  );
+  for (let i = 0; i < 3; i++) {
+    const sign = i === 1 ? -1 : 1;
+    layer(
+      `orison:${i}`,
+      floor,
+      iris(i === 1 ? ice : gold, 8 + i * 4),
+      i * 0.075,
+      1.43,
+      (m, t, e) => {
+        m.position.y = floor.y + 0.28 + i * 1.68 + 2 * (1 - e) + t * t;
+        m.rotation.set(-Math.PI / 2 + sign * 0.27, 0.44 * i, sign * t * (2.9 + i), 'YXZ');
+        m.scale.setScalar((0.16 + e) * (3.1 - i * 0.58));
+      },
+      false,
+      true,
+    ).side = THREE.DoubleSide;
+  }
+  layer(
+    'starfall',
+    floor,
+    stars.build(),
+    0.12,
+    1.46,
+    (m, t, e) => {
+      m.position.y = floor.y + 4 - 10 * t;
+      m.scale.set(0.06 + e, 1, 0.06 + e);
+      m.rotation.y = 0.41 * t;
+      m.material.opacity = 0.76 + 0.21 * Math.sin(t * 23);
+    },
+    false,
+    true,
+  );
+}
+
+/** Roman chapter ring and 48 teeth, engraved directly into the XY face. */
+function clockwork() {
+  const g = new SpellGeometry();
+  g.piece(new THREE.RingGeometry(1.02, 1.057, 96), gold);
+  for (let i = 0; i < 48; i++) {
+    const a = (i * TAU) / 48;
+    g.piece(new THREE.RingGeometry(1.04, 1.11, 3, 1, a, 0.074), i % 4 ? gold : ivory);
+  }
+  for (const [i, text] of ['XII', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'].entries()) {
+    const a = (-i * TAU) / 12;
+    for (const [j, glyph] of [...text].entries()) {
+      const x = (j - (text.length - 1) / 2) * 0.067;
+      const p = (u: number, v: number) => new V(x + u, 0.936 + v, 0).applyAxisAngle(Z, a);
+      if (glyph === 'I') g.stroke(p(0, -0.054), p(0, 0.054), 0.009, ivory);
+      else
+        for (const s of [-1, 1]) g.stroke(p(s * 0.026, 0.054), p(glyph === 'V' ? 0 : -s * 0.026, -0.054), 0.009, ivory);
+    }
+  }
+  return g.build();
+}
+
 /** Seconds after release, also used to schedule presenter contact and lighting. */
 export const meteorImpact = (index: number) => 0.39 + 0.06 * index;
 
 export function paintWave4aSpell(cast: HighCast, paint: SpellLayer, pool?: Wave4aPool) {
   const { action, from, at, speed: rate = 1, radius: size = 5 } = cast;
   if (!valid(from) || !valid(at) || !WAVE4A_SPELLS.has(action)) return;
-  const layer = timedLayers(action, paint, rate);
+  const layer = timedLayers(action, paint, rate, cast.reducedMotion);
   const radius = Number.isFinite(size) ? clamp(size, 2.5, 14) : 5;
   const points = cast.targets?.slice(0, action === 'seeming' ? 30 : 10).filter(valid) ?? [];
   if (!points.length) points.push(at);
@@ -135,7 +233,12 @@ export function paintWave4aSpell(cast: HighCast, paint: SpellLayer, pool?: Wave4
     action === 'bladeOfDisaster' ||
     action === 'dragonCompanion' ||
     action === 'conjureVolley';
-  const floor = groundCast ? at.clone() : feet(at);
+  const floor =
+    (action === 'wish' || action === 'timeStop') && cast.ground && valid(cast.ground)
+      ? cast.ground
+      : groundCast
+        ? at.clone()
+        : feet(at);
   const center = at.clone();
   if (groundCast || at.y === 0) center.y += 1.05;
   const sphere = () => pool?.sphere() ?? new THREE.IcosahedronGeometry(1, 1);
@@ -315,13 +418,24 @@ export function paintWave4aSpell(cast: HighCast, paint: SpellLayer, pool?: Wave4
       const preview = new SpellGeometry();
       for (const p of centers) {
         const q = p.clone().sub(floor);
+        preview.shard(q.x, q.y + 4, q.z, 0.14, 4, '#ff1434', '#ffcb58');
+        for (let i = 0; i < 8; i++) {
+          const a = (i * TAU) / 8,
+            r = 1.48;
+          preview.shard(q.x + r * Math.cos(a), q.y + 1.6, q.z + r * Math.sin(a), 0.076, 1.6, '#ed1531', '#ffb434');
+          preview.piece(
+            new THREE.RingGeometry(1.3, 1.48, 5, 1, a, 0.58).rotateX(-Math.PI / 2).translate(q.x, q.y + 0.09, q.z),
+            '#ff422d',
+          );
+        }
         preview.piece(
           new THREE.RingGeometry(spread - 0.13, spread, 72).rotateX(-Math.PI / 2).translate(q.x, q.y + 0.07, q.z),
           '#ff9531',
         );
       }
       layer('preview', floor, preview.build(), 0, meteorImpact(centers.length - 1), (m, t) => {
-        m.material.opacity = 0.63 + 0.21 * Math.sin(14 * t);
+        m.scale.y = 0.16 + 0.84 * unit(t * 5);
+        m.material.opacity = 0.73 + 0.21 * Math.sin(14 * t);
       });
     }
     const coals = new SpellGeometry();
@@ -332,9 +446,40 @@ export function paintWave4aSpell(cast: HighCast, paint: SpellLayer, pool?: Wave4
       const impact = centers.length ? meteorImpact(i) : lastImpact;
       const a = 0.48 + (i * TAU) / count;
       const p = centers[i] ?? floor.clone().add(polar(a, spread * (i % 2 ? 0.57 : 0.4)));
-      const fall = new V(-5 + 1.8 * Math.cos(a), 10 + i, -3 + 2.8 * Math.sin(a));
+      if (cast.reducedMotion) {
+        ring(`shock:${i}`, p, spread, '#ffa432', impact, impact + 0.56);
+        continue;
+      }
+      const fall = new V(-12 + 4.8 * Math.cos(a), 26, -6 + 4.8 * Math.sin(a));
       const meteor = new SpellGeometry();
-      meteor.piece(new THREE.DodecahedronGeometry(0.61).rotateX(a), '#68122a');
+      meteor.piece(new THREE.IcosahedronGeometry(0.86, 1).rotateX(a), '#ffad16');
+      // Offset plates leave incandescent seams; cool streaks break the outer silhouette.
+      for (let j = 0; j < 32; j++) {
+        const angle = j * 2.4,
+          r = 0.8 + (j % 4) * 0.12;
+        if (j < 11)
+          meteor.shard(
+            0.78 * Math.cos(angle),
+            0.37 * ((j % 3) - 1),
+            0.78 * Math.sin(angle),
+            0.31,
+            0.59,
+            '#591329',
+            '#ff4e10',
+            0.39,
+          );
+        const y = 1.7 + (j % 9) * 0.94;
+        meteor.shard(
+          Math.cos(angle) * r,
+          y,
+          Math.sin(angle) * r,
+          j % 3 ? 0.052 : 0.22,
+          0.74 + (j % 3),
+          j % 3 ? '#ffae24' : '#572637',
+          j % 3 ? '#fa2813' : '#36253c',
+          0.067,
+        );
+      }
       for (let j = 0; j < 8; j++) {
         const h = 2.2 + (j % 3) * 1.2;
         meteor.piece(
@@ -348,12 +493,12 @@ export function paintWave4aSpell(cast: HighCast, paint: SpellLayer, pool?: Wave4
       meteor.piece(jewel(0.42, 3.62).translate(0, 2.95, 0), '#fff07b');
       const axis = new THREE.Quaternion().setFromUnitVectors(new V(0, 1, 0), fall.clone().normalize());
       layer(`meteor:${i}`, p, meteor.build(), 0, impact, (m, t) => {
-        m.position.copy(p).addScaledVector(fall, 1 - t * t);
+        m.position.copy(p).addScaledVector(fall, (1 - t) * (1 + 0.26 * t));
         m.quaternion.copy(axis);
         m.rotateY(t * 3.7);
-        m.material.opacity = 1;
-        // Compress the trail on the final approach.
-        m.scale.set(1, 1.1 - 0.65 * t ** 6, 1);
+        // Keep the fire visible through the last frame of descent.
+        m.material.opacity = 1 / Math.max(0.03, 1 - t ** 4);
+        m.scale.set(1.18, 1.2 - 0.36 * t ** 6, 1.18);
       });
       const blast = new SpellGeometry();
       blast.piece(new THREE.IcosahedronGeometry(1.08).scale(1, 0.74, 1), '#ff4714');
@@ -378,6 +523,7 @@ export function paintWave4aSpell(cast: HighCast, paint: SpellLayer, pool?: Wave4
       });
       ring(`shock:${i}`, p, centers.length ? spread : spread * 0.57, '#ff7827', impact, impact + 0.62);
     }
+    if (cast.reducedMotion) return;
     if (!centers.length) ring('aftershock', floor, spread * 1.1, '#ff3145', 0.54, 1.28);
     layer(
       'cinders',
@@ -396,7 +542,7 @@ export function paintWave4aSpell(cast: HighCast, paint: SpellLayer, pool?: Wave4
   }
 
   if (action === 'timeStop') {
-    const r = clamp(radius, 4.2, 7);
+    const r = clamp(radius, 8, 12);
     const stop = (t: number) => Math.min(t, 0.39) + Math.max(0, t - 0.76);
     const face = new SpellGeometry();
     for (let i = 0; i < 60; i++) {
@@ -414,10 +560,28 @@ export function paintWave4aSpell(cast: HighCast, paint: SpellLayer, pool?: Wave4
       m.rotation.x = -Math.PI / 2;
       m.scale.setScalar(r * (0.5 + 0.5 * unit(e * 1.8)));
     });
-    layer('hours', floor, zodiac(r, gold, ivory), 0, 1.4, (m, t) => {
+    layer('hours', floor, clockwork(), 0, 1.4, (m, t, e) => {
       m.position.y = floor.y + 0.115;
       m.rotation.set(-Math.PI / 2, 0, 1.1 * stop(t));
+      m.scale.setScalar(r * (0.1 + 0.9 * unit(e * 1.55)));
     });
+    layer(
+      'escapement',
+      floor,
+      rippleDome(gold, ivory),
+      0,
+      1.4,
+      (m, t) => {
+        const u = stop(t),
+          size = r * (0.05 + 1 - (1 - unit(u * 2.56)) ** 3);
+        m.scale.set(size, size * 0.68, size);
+        m.rotation.y = -u * 1.7;
+        m.material.opacity = 0.37;
+      },
+      false,
+      true,
+    );
+    ring('refraction', floor, r * 1.47, ice, 0.075, 0.86);
     for (const sign of [-1, 1]) {
       const length = sign < 0 ? 0.68 : 0.47;
       layer(
@@ -449,7 +613,20 @@ export function paintWave4aSpell(cast: HighCast, paint: SpellLayer, pool?: Wave4
     const split = kill ? 0.32 : 0.15;
     const sigil = new SpellGeometry();
     if (kill) {
+      const collapse = new SpellGeometry();
+      collapse.piece(new THREE.RingGeometry(0.78, 1, 64), '#12071c');
+      collapse.piece(new THREE.RingGeometry(0.74, 0.8, 64), '#ff1236');
+      for (let i = 0; i < 24; i++) {
+        const a = (i * TAU) / 24;
+        collapse.shard(Math.cos(a), Math.sin(a), 0.01, 0.027, 0.29, '#320b21', gold, a - Math.PI / 2);
+      }
+      layer('implosion', floor, collapse.build(), 0, split, (m, t) => {
+        m.rotation.set(-Math.PI / 2, 0, t * 1.6);
+        m.position.y = floor.y + 0.09 + t * t;
+        m.scale.setScalar(5.3 * (1 - t * t) + 0.04);
+      });
       sigil.piece(new THREE.RingGeometry(0.71, 1.12, 12), '#14091a');
+      sigil.piece(new THREE.RingGeometry(1.08, 1.12, 12).translate(0, 0, 0.04), gold);
       sigil.piece(new THREE.RingGeometry(0.77, 0.85, 32).translate(0, 0, 0.02), '#ff193f');
       for (let i = 0; i < 6; i++) {
         const a = (i * TAU) / 6;
@@ -471,8 +648,10 @@ export function paintWave4aSpell(cast: HighCast, paint: SpellLayer, pool?: Wave4
       kill ? 0.39 : 0.85,
       (m, t, e) => {
         m.rotateZ(kill ? t * t * 2.8 : -0.71);
-        if (kill) m.scale.setScalar(0.08 + 1.27 * (1 - unit((t / 0.82) ** 3)));
-        else m.scale.set(0.05 + Math.sin(t * Math.PI), 0.05 + unit(2 * e), 1);
+        if (kill) {
+          m.position.y = center.y + 1.33 - 0.55 * t * t;
+          m.scale.setScalar(0.08 + 1.27 * (1 - unit((t / 0.82) ** 3)));
+        } else m.scale.set(0.05 + Math.sin(t * Math.PI), 0.05 + unit(2 * e), 1);
       },
       true,
     );
@@ -490,6 +669,29 @@ export function paintWave4aSpell(cast: HighCast, paint: SpellLayer, pool?: Wave4
       true,
       true,
     );
+    const cut = new SpellGeometry();
+    if (kill) {
+      cut.shard(0, 0, 0, 0.17, 4.6, '#ff0022', '#fffecd', -0.81);
+      cut.shard(0, 0, 0.04, 0.041, 3.8, ivory, gold, -0.81);
+    } else
+      for (const s of [-1, 1]) {
+        const a = s * 1.57 - 1.31;
+        cut.piece(new THREE.RingGeometry(1.44, 1.68, 40, 1, a, 2.62), '#ff1636');
+        cut.piece(new THREE.RingGeometry(1.66, 1.73, 40, 1, a - 0.12, 2.81), gold);
+      }
+    layer(
+      'sever',
+      center,
+      cut.build(),
+      split,
+      split + 0.42,
+      (m, t, e) => {
+        m.rotateZ(kill ? 0 : -1.32 + e * 3.47);
+        m.scale.set(kill ? 1 - t : 0.12 + e, 0.16 + e, 1);
+      },
+      true,
+      true,
+    );
     const debris = new SpellGeometry();
     for (let i = 0; i < 22; i++) {
       const p = polar(i * 2.4, 1.24 + (i % 4) * 0.36, ((i % 5) - 2) * 0.58);
@@ -497,13 +699,13 @@ export function paintWave4aSpell(cast: HighCast, paint: SpellLayer, pool?: Wave4
         jewel(0.095, 0.16 + (i % 3) * 0.09, 0.08)
           .rotateZ(i)
           .translate(p.x, p.y, p.z),
-        i % 4 ? '#200d31' : kill ? '#ef1548' : '#a24fff',
+        i % 4 ? '#200d31' : kill ? gold : '#a24fff',
       );
     }
     layer('splinters', center, debris.build(), split, 0.95, (m, t, e) => {
       m.scale.setScalar(0.09 + e);
       m.rotation.y = t * 0.64;
-      m.position.y = center.y - t * t;
+      m.position.y = center.y + (kill ? 0.88 : 0) - t * t;
     });
     return;
   }
@@ -565,19 +767,20 @@ export function paintWave4aSpell(cast: HighCast, paint: SpellLayer, pool?: Wave4
     const wish = action === 'wish';
     const sky = (wish ? from : center).clone();
     sky.y += wish ? 1.5 : 1.2;
-    layer(
-      'orbit',
-      sky,
-      zodiac(wish ? 1.68 : 1.05, gold, wish ? ice : ivory),
-      0,
-      1.36,
-      (m, t, e) => {
-        if (wish) m.rotation.set(-1.16, t * 1.7, 2.2 * t, 'YXZ');
-        else m.rotateZ(-0.76 * t);
-        m.scale.setScalar(0.09 + e);
-      },
-      !wish,
-    ).side = THREE.DoubleSide;
+    if (wish) heavens(layer, floor);
+    else
+      layer(
+        'orbit',
+        sky,
+        zodiac(1.05, gold, ivory),
+        0,
+        1.36,
+        (m, t, e) => {
+          m.rotateZ(-0.76 * t);
+          m.scale.setScalar(0.09 + e);
+        },
+        true,
+      ).side = THREE.DoubleSide;
     if (wish) {
       const prism = new SpellGeometry();
       for (let i = 0; i < 8; i++) {
@@ -636,6 +839,25 @@ export function paintWave4aSpell(cast: HighCast, paint: SpellLayer, pool?: Wave4
     return;
   }
 
+  if (action === 'psychicScream' || action === 'weird') {
+    const anchor = action === 'weird' ? floor : from;
+    for (const sign of [-1, 1])
+      layer(
+        `mindquake:${sign}`,
+        anchor,
+        rippleDome(sign > 0 ? '#ff42c9' : '#7b3bff', lilac),
+        sign > 0 ? 0.14 : 0,
+        sign > 0 ? 1.13 : 0.84,
+        (m, t, e) => {
+          const size = (0.06 + e) * clamp(radius, 5, 12);
+          m.scale.set(size, size * (0.64 + 0.15 * Math.sin(t * 12)), size);
+          m.rotation.y = sign * t * 1.12;
+          m.material.opacity = 0.71 * (1 - t * t);
+        },
+        false,
+        true,
+      );
+  }
   if (action === 'psychicScream') {
     const arcs = new SpellGeometry();
     let reach = radius;

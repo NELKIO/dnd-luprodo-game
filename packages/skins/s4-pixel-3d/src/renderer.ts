@@ -1,13 +1,4 @@
-/**
- * Рендер скина S4 «Пиксель-арт 3D» поверх `@luprodo/scene3d`:
- * низкое внутреннее разрешение (`internalHeight` 450/360) с целочисленным nearest-neighbor апскейлом (`pixelated`),
- * без MSAA (`multisampling: 0`), свободная камера с переменным углом обзора, 4-ступенчатый тун-свет, стабильные PCF-тени, 1px-обводка по глубине и нормалям
- * (t3ssel8r, плавные пороги), сдержанный блум на факелах и 32-цветная палитра пресета с Байером 4×4.
- *
- * Анти-фликер (`settings.antiFlicker`, см. `stabilize.ts`): после `init` скрываем субпиксельный декор и собираем
- * мерцающие огни; в хуке `frame` (после анимации сцены, до рендера) возвращаем огням стабильную яркость и доснапливаем
- * орто-камеру к фактической сетке пикселей кадра.
- */
+/** S4 live styles share the scene, camera, passes, animation and input subscriptions. */
 import type { OverlayState, PickResult } from '@luprodo/game';
 import type { Renderer, RendererContext } from '@luprodo/render-core';
 import type { GameEvent, GameState, Vec3 } from '@luprodo/rules';
@@ -17,7 +8,7 @@ import { createS4MaterialHook, retuneS4Lighting } from './materials';
 import type { S4PresetId } from './palette';
 import { installS4Post, type S4Post } from './post';
 import { buildSakuraTrees, createSakuraPetals, isOutdoorMap } from './sakuraDecor';
-import { buildScene3DOptions, resolveS4Settings, S4_PRESETS, type S4Settings } from './settings';
+import { buildScene3DOptions, resolveS4Settings, S4_PRESETS, type S4Settings, type VisualStyleId } from './settings';
 import {
   createLightStabilizer,
   hideMicroDecor,
@@ -34,6 +25,7 @@ import {
 export const S4_SHADOW_MAP_TYPE: THREE.ShadowMapType = THREE.PCFShadowMap;
 
 export interface S4RendererOptions {
+  visualStyle?: VisualStyleId;
   appearances?: Record<string, CharacterAppearance3D>;
   settings?: Partial<S4Settings>;
   followTurns?: boolean;
@@ -42,12 +34,28 @@ export interface S4RendererOptions {
 
 export interface S4Renderer extends Renderer {
   readonly scene3d: Scene3D;
+  readonly visualStyle: VisualStyleId;
+  setVisualStyle(style: VisualStyleId): void;
   readonly preset: S4PresetId;
   setPreset(preset: S4PresetId): void;
   setNpcSpeed(mult: 1 | 1.5 | 2): void;
   readonly settings: S4Settings;
   readonly post: S4Post | null;
   readonly lights: S4LightStabilizer;
+}
+
+function preferredStyle(): VisualStyleId {
+  const valid = (value: string | null) =>
+    value === 'classic' || value === 'astral' || value === 'ink' || value === 'monolith' || value === 'hd2d'
+      ? value
+      : undefined;
+  const preview = valid(new URLSearchParams(globalThis.location?.search).get('style'));
+  if (preview) return preview;
+  try {
+    return valid(globalThis.localStorage?.getItem('luprodo.visualStyle.v1')) ?? 'astral';
+  } catch {
+    return 'astral';
+  }
 }
 
 export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions = {}): S4Renderer {
@@ -62,13 +70,14 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
     (['provincialRoad', 'caravanAmbush'].includes(mapDef.id) && !isDarkTime);
   const preset =
     opts.settings?.preset ?? (query === 'twilight' || query === 'sakura' ? query : sunny ? 'sakura' : 'twilight');
-  const settings = resolveS4Settings(ctx.quality, { ...opts.settings, preset });
-  const materials = createS4MaterialHook(settings.toonSteps, settings.preset);
+  const visualStyle = opts.visualStyle ?? opts.settings?.visualStyle ?? preferredStyle();
+  const settings = resolveS4Settings(ctx.quality, { ...opts.settings, preset, visualStyle });
+  const materials = createS4MaterialHook(settings.toonSteps, settings.preset, visualStyle);
   let trees: ReturnType<typeof buildSakuraTrees> | undefined;
   let petals: ReturnType<typeof createSakuraPetals> | undefined;
   let ready = false;
   const stabilizer = createLightStabilizer();
-  const anti = settings.antiFlicker;
+  let disposed = false;
   let post: S4Post | null = null;
 
   const hooks: Partial<Scene3DHooks> = {
@@ -81,10 +90,11 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
       });
     },
     frame: (dt, s) => {
+      const anti = settings.antiFlicker;
       if (anti.stableLights) stabilizer.apply();
-      const height = renderHeightOf(s.three.size);
-      if (anti.renderGridSnap) snapOrthoCameraToRenderGrid(s.three.camera, height);
-      if (petals?.mesh.visible) petals.update(dt, height);
+      if (anti.renderGridSnap && s.three.camera instanceof THREE.OrthographicCamera)
+        snapOrthoCameraToRenderGrid(s.three.camera, renderHeightOf(s.three.size));
+      if (petals?.mesh.visible) petals.update(dt, renderHeightOf(s.three.size));
     },
   };
 
@@ -97,12 +107,22 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
   if (spire || overVoid) options.decorDensity = 0;
   if (opts.appearances) options.appearances = opts.appearances;
   const scene = createScene3D(ctx, options);
+  // The actual WebGL backend is known only after creating the drawing context.
+  // Resolve before init builds materials and passes, and retain the budget on live switches.
+  if (scene.quality === 'low') {
+    if (settings.quality !== 'low') {
+      Object.assign(settings, resolveS4Settings('low', { ...opts.settings, preset, visualStyle }));
+      if (!spire && !overVoid) options.decorDensity = settings.decorDensity;
+      scene.setRenderProfile(settings);
+    }
+    settings.shadows = scene.three.renderer.shadowMap.enabled;
+  }
 
   function applyAtmosphere() {
     // The Spire stage grades its own sky and existing three lights. Even a forced
     // spring preset must not replace that rig, scatter petals or grow trees.
     if (spire) return;
-    retuneS4Lighting(scene, settings.preset);
+    retuneS4Lighting(scene, settings.preset, settings.visualStyle);
     const spring = settings.preset === 'sakura';
     const outdoor = isOutdoorMap(mapDef) && !overVoid;
     // The trade road has its own groves. The courtyard layout would put a
@@ -128,12 +148,37 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
       return scene;
     },
     settings,
+    get visualStyle() {
+      return settings.visualStyle;
+    },
+    setVisualStyle(next) {
+      if (disposed || next === settings.visualStyle) return;
+      const resolved = resolveS4Settings(settings.quality, {
+        ...opts.settings,
+        preset: settings.preset,
+        visualStyle: next,
+        shadows: settings.shadows,
+      });
+      Object.assign(settings, resolved);
+      scene.setRenderProfile(settings);
+      materials.setVisualStyle(next, settings.toonSteps);
+      trees?.traverse((node) => {
+        if (node instanceof THREE.Mesh && node.material instanceof THREE.MeshToonMaterial)
+          node.material.gradientMap = materials.toonRamp;
+      });
+      post?.applyPreset(settings);
+      if (ready) applyAtmosphere();
+    },
     get preset() {
       return settings.preset;
     },
     setPreset(next) {
-      if (next === settings.preset) return;
-      const resolved = resolveS4Settings(ctx.quality, { ...opts.settings, preset: next });
+      if (disposed || next === settings.preset) return;
+      const resolved = resolveS4Settings(settings.quality, {
+        ...opts.settings,
+        preset: next,
+        visualStyle: settings.visualStyle,
+      });
       settings.preset = next;
       settings.outline = resolved.outline;
       settings.paletteDither = resolved.paletteDither;
@@ -155,6 +200,7 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
       if (!scene.presentApi) return; // освобождён посреди загрузки (F9)
       ready = true;
       applyAtmosphere();
+      const anti = settings.antiFlicker;
       hideMicroDecor(scene.root, anti.hiddenDecor);
       if (anti.stableLights) {
         stabilizer.collect(scene.root);
@@ -172,6 +218,8 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
     setNpcSpeed: (mult: 1 | 1.5 | 2) => scene.setNpcSpeed(mult),
     resize: (w: number, h: number) => scene.resize(w, h),
     dispose() {
+      if (disposed) return;
+      disposed = true;
       ready = false;
       trees?.dispose();
       petals?.dispose();

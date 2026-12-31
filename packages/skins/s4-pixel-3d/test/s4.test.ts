@@ -301,9 +301,9 @@ describe('S4 settings, anti-flicker & scene3d option mapping', () => {
     expect(high.rotateSpeedDeg).toBe(115);
     expect(high.yaw).toBeCloseTo(-Math.PI / 4, 6);
     expect('rotateStepDeg' in high).toBe(false);
-    expect(high.zoomRange).toEqual([3.8, 22.0]);
-    expect(high.initialZoom).toBe(7.5);
-    expect(high.tacticalZoom).toBe(12);
+    expect(high.zoomRange).toEqual([2.2, 56]);
+    expect(high.initialZoom).toBe(21);
+    expect(high.tacticalZoom).toBe(34);
     expect(high.paletteDither.strength).toBe(0.72);
     expect(resolveS4Settings('high', { preset: 'sakura' }).paletteDither.strength).toBe(0.66);
     expect(high.bloom.enabled).toBe(true);
@@ -314,7 +314,7 @@ describe('S4 settings, anti-flicker & scene3d option mapping', () => {
     expect(high.paletteDither.strength).toBeLessThanOrEqual(0.8);
     expect(high.antiFlicker.stableLights).toBe(true);
     expect(high.antiFlicker.hiddenDecor).toEqual(S4_HIDDEN_DECOR);
-    expect(high.antiFlicker.renderGridSnap).toBe(true);
+    expect(high.antiFlicker.renderGridSnap).toBe(false);
     expect(S4_SHADOW_MAP_TYPE).toBe(THREE.PCFShadowMap);
   });
 
@@ -409,7 +409,7 @@ describe('S4 settings, anti-flicker & scene3d option mapping', () => {
     }
   });
 
-  it('creates dynamic-perspective dolly-zoom camera rigs with smooth free rotation', () => {
+  it('creates wide fixed-lens perspective rigs with independent orbit and zoom', () => {
     const settings = resolveS4Settings('high');
     const factory = createS4CameraRigs(settings);
     const host = mockViewHost(1920, 1080);
@@ -432,14 +432,14 @@ describe('S4 settings, anti-flicker & scene3d option mapping', () => {
     const settle = (rig: { update(dt: number): void }) => {
       for (let i = 0; i < 60; i++) rig.update(0.1);
     };
-    const halfHeightAtPoint = (cam: THREE.PerspectiveCamera, point: THREE.Vector3) =>
-      cam.position.distanceTo(point) * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2);
+    const projection = vi.spyOn(freeCam, 'updateProjectionMatrix');
 
     rigs.free.focus({ x: 7.123, y: 0, z: 5.456 }, { instant: true });
     expect(rigs.free.getView().yaw).toBeCloseTo(settings.yaw, 5);
     expect(Number.isFinite(rigs.free.pitch)).toBe(true);
-    const initLift = 1.05 * (1 - (settings.initialZoom - 3.8) / (22.0 - 3.8)) ** 3;
-    expect(halfHeightAtPoint(freeCam, new THREE.Vector3(7.123, initLift, 5.456))).toBeCloseTo(settings.initialZoom, 3);
+    const initLift = 1.05 * (1 - (settings.initialZoom - 2.2) / (56 - 2.2)) ** 3;
+    expect(freeCam.position.distanceTo(new THREE.Vector3(7.123, initLift, 5.456))).toBeCloseTo(settings.initialZoom, 3);
+    expect(snapOrthoCameraToRenderGrid(freeCam, 450)).toBe(false);
 
     // Плавное свободное вращение на произвольный угол (без привязки к шагу 90°).
     const yawBefore = rigs.free.getView().yaw;
@@ -447,27 +447,21 @@ describe('S4 settings, anti-flicker & scene3d option mapping', () => {
     settle(rigs.free);
     expect(Math.abs(rigs.free.getView().yaw - yawBefore)).toBeCloseTo(THREE.MathUtils.degToRad(37), 5);
 
-    // Динамическая перспектива (dolly zoom): вблизи — более широкий FOV 39°, издали — узкий изо-обзор 18°.
-    // При максимальном приближении точка взгляда плавно поднимается к торсу героя (~1,05 м),
-    // так что голова и торс остаются в центре кадра (под TopBar и над нижней панелью).
+    // A close shot frames the torso; the lens and tilt stay unchanged throughout.
     rigs.free.zoom(40);
     settle(rigs.free);
-    expect(freeCam.fov).toBeCloseTo(39, 2);
-    expect(halfHeightAtPoint(freeCam, new THREE.Vector3(7.123, 1.05, 5.456))).toBeCloseTo(3.8, 2);
+    expect(freeCam.fov).toBe(40);
+    expect(freeCam.position.distanceTo(new THREE.Vector3(7.123, 1.05, 5.456))).toBeCloseTo(2.2, 2);
     const closePitch = rigs.free.pitch;
-    expect(closePitch).toBeCloseTo(Math.PI / 2 - 1.09, 2);
     const torsoNdc = new THREE.Vector3(7.123, 1.05, 5.456).project(freeCam);
-    const headNdc = new THREE.Vector3(7.123, 1.85, 5.456).project(freeCam);
-    const feetNdc = new THREE.Vector3(7.123, 0, 5.456).project(freeCam);
     expect(Math.abs(torsoNdc.y)).toBeLessThan(0.05);
-    expect(headNdc.y).toBeLessThan(0.5);
-    expect(feetNdc.y).toBeGreaterThan(-0.5);
 
     rigs.free.zoom(-80);
     settle(rigs.free);
-    expect(freeCam.fov).toBeCloseTo(18, 2);
-    expect(halfHeightAtPoint(freeCam, rigs.free.target)).toBeCloseTo(22.0, 2);
-    expect(rigs.free.pitch).toBeGreaterThan(closePitch + 0.35);
+    expect(freeCam.fov).toBe(40);
+    expect(freeCam.position.distanceTo(rigs.free.target)).toBeCloseTo(56, 2);
+    expect(rigs.free.pitch).toBeCloseTo(closePitch);
+    expect(projection).not.toHaveBeenCalled();
     expect(freeCam.near).toBeLessThan(1);
     expect(freeCam.far).toBeGreaterThanOrEqual(400);
 
@@ -475,12 +469,12 @@ describe('S4 settings, anti-flicker & scene3d option mapping', () => {
       rigs.tactical.focus({ x: 7.123, y: 0, z: 5.456 }, { instant: true });
       rigs.tactical.zoom(40);
       settle(rigs.tactical);
-      expect(tacCam.fov).toBeCloseTo(39, 2);
-      expect(halfHeightAtPoint(tacCam, new THREE.Vector3(7.123, 0.65, 5.456))).toBeCloseTo(4.2, 2);
+      expect(tacCam.fov).toBe(40);
+      expect(tacCam.position.distanceTo(new THREE.Vector3(7.123, 0.65, 5.456))).toBeCloseTo(2.2, 2);
       rigs.tactical.zoom(-80);
       settle(rigs.tactical);
-      expect(tacCam.fov).toBeCloseTo(18, 2);
-      expect(halfHeightAtPoint(tacCam, rigs.tactical.target)).toBeCloseTo(26.0, 2);
+      expect(tacCam.fov).toBe(40);
+      expect(tacCam.position.distanceTo(rigs.tactical.target)).toBeCloseTo(56, 2);
     }
 
     rigs.free.dispose();
@@ -812,6 +806,97 @@ describe('S4 shaders, postprocess, and materials', () => {
 });
 
 describe('S4 renderer preset lifecycle', () => {
+  it('resolves all five visual styles, switches live without new passes and releases owned resources', async () => {
+    const root = new THREE.Group();
+    const lights = new THREE.Group();
+    lights.name = 'lights';
+    const sun = new THREE.DirectionalLight();
+    lights.add(sun);
+    root.add(lights);
+    const setRenderProfile = vi.fn();
+    const unsubscribe = vi.fn();
+    const passes: EffectPass[] = [];
+    const camera = new THREE.PerspectiveCamera();
+    const scene = {
+      root,
+      three: { scene: new THREE.Scene(), renderer: { shadowMap: {} }, camera },
+      setRenderProfile,
+      presentApi: {},
+      init: vi.fn(),
+      dispose: () => {
+        for (const p of passes) p.dispose();
+      },
+    } as unknown as Scene3D;
+    const factory = vi.spyOn(scene3d, 'createScene3D').mockReturnValue(scene);
+    vi.stubGlobal('localStorage', { getItem: () => 'monolith' });
+    vi.stubGlobal('location', { search: '?style=ink' });
+    try {
+      const ctx = {
+        quality: 'high',
+        session: { map: { def: { size: { w: 24, d: 24 } } }, input: { onIntent: () => unsubscribe } },
+      } as never;
+      const explicit = createS4Renderer(ctx, { visualStyle: 'classic' });
+      expect(explicit.visualStyle).toBe('classic');
+      explicit.dispose();
+      const fromQuery = createS4Renderer(ctx);
+      expect(fromQuery.visualStyle).toBe('ink');
+      fromQuery.dispose();
+      vi.stubGlobal('location', { search: '?style=not-valid' });
+      const renderer = createS4Renderer(ctx);
+      expect(renderer.visualStyle).toBe('monolith');
+      const hooks = factory.mock.calls.at(-1)?.[1].hooks;
+      const metal = new THREE.MeshToonMaterial();
+      hooks?.material?.('metal', metal);
+      hooks?.postprocess?.(
+        { addPass: (pass: EffectPass) => passes.push(pass) } as unknown as EffectComposer,
+        { camera, toneMapping: {}, vignette: {} } as unknown as PostprocessContext,
+      );
+      await renderer.init();
+      const post = renderer.post;
+      const mask = post?.teamInk?.mask;
+      const released = vi.fn();
+      mask?.addEventListener('dispose', released);
+      const ramps = new Set<THREE.Texture>();
+      const colors = new Set<string>();
+      for (const style of ['classic', 'ink', 'astral', 'monolith', 'hd2d', 'classic'] as const) {
+        renderer.setVisualStyle(style);
+        const s = renderer.settings;
+        expect(renderer.visualStyle).toBe(style);
+        expect(setRenderProfile).toHaveBeenLastCalledWith(s);
+        const pixel = style === 'classic' || style === 'hd2d';
+        expect(s.pixelated).toBe(pixel);
+        expect(s.internalHeight).toBe(style === 'classic' ? 450 : style === 'hd2d' ? 720 : undefined);
+        expect(s.multisampling).toBe(pixel ? 0 : 2);
+        expect(s.paletteDither.enabled).toBe(pixel);
+        expect(post?.paletteDither?.uniforms.get('uDitherParams')?.value.w).toBe(Number(pixel));
+        expect(post?.outline?.uniforms.get('uOutlineParams')?.value.z).toBe(s.outline.silhouetteStrength);
+        expect(post?.bloom?.intensity).toBeCloseTo(s.bloom.intensity);
+        expect(post?.teamInk?.mask).toBe(mask);
+        expect(metal.gradientMap?.image.width).toBe(style === 'ink' ? 3 : 4);
+        if (metal.gradientMap) ramps.add(metal.gradientMap);
+        if (style === 'ink')
+          expect(s.outline).toMatchObject({ color: '#141218', silhouetteStrength: 0.92, creaseStrength: 0.55 });
+        if (style === 'astral') expect(s.outline.silhouetteStrength).toBe(0.35);
+        if (style === 'monolith') expect(s.bloom).toMatchObject({ intensity: 0.55, threshold: 0.95 });
+        if (style === 'hd2d') expect(s.paletteDither.strength).toBe(0.25);
+        colors.add(sun.color.getHexString());
+      }
+      expect(colors.size).toBe(5);
+      expect(passes).toHaveLength(3);
+      expect(ramps.size).toBe(2);
+      const releaseRamp = vi.fn();
+      for (const ramp of ramps) ramp.addEventListener('dispose', releaseRamp);
+      renderer.dispose();
+      renderer.dispose();
+      expect(releaseRamp).toHaveBeenCalledTimes(2);
+      expect(released).toHaveBeenCalledOnce();
+      expect(unsubscribe).toHaveBeenCalledOnce();
+      metal.dispose();
+    } finally {
+      factory.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
   it('uses the URL unless overridden, switches in place and pauses hidden petals', async () => {
     const root = new THREE.Group();
     const setStyle = vi.fn();

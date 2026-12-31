@@ -17,6 +17,9 @@ vi.mock('three', async (original) => ({
     domElement = Object.assign(new EventTarget(), { style: {}, remove() {}, width: 0, height: 0 });
     info = { reset() {}, render: { calls: 0, triangles: 0 } };
     shadowMap = {};
+    getContext() {
+      return { getExtension: () => null, getParameter: () => 'WebGL' };
+    }
     setDrawingBufferSize(w: number, h: number, r: number) {
       this.domElement.width = Math.floor(w * r);
       this.domElement.height = Math.floor(h * r);

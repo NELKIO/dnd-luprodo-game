@@ -28,6 +28,7 @@ import type { Command, GameEvent } from './gameTypes';
 import { createT, type Lang, TContext, useT } from './i18n/useT';
 import { handleGameKey, handleGameKeyUp, hasModal, isWorldTarget, setVisionOverlay } from './keyboard';
 import { LAYOUTS, type LayoutConfig, slotVisible } from './layout/layouts';
+import { readUiSettings, saveUiSettings } from './preferences';
 import { BanterOverlay } from './slots/BanterOverlay';
 import { CampPanel } from './slots/CampPanel';
 import { CharacterSheet } from './slots/CharacterSheet';
@@ -58,18 +59,18 @@ import { SessionTicker, type Toast, UiStore } from './store';
 import { TipStore } from './tooltip/store';
 import { TooltipLayer } from './tooltip/TooltipLayer';
 import { TipStoreContext } from './tooltip/useTip';
-import {
-  DEFAULT_SETTINGS,
-  type HubCallbacks,
-  type NpcSpeedMultiplier,
-  type SlotName,
-  type SlotProps,
-  type UiLayoutId,
-  type UiOverrides,
-  type UiSettings,
-  type UiWindows,
-  type WorldToScreen,
+import type {
+  HubCallbacks,
+  NpcSpeedMultiplier,
+  SlotName,
+  SlotProps,
+  UiLayoutId,
+  UiOverrides,
+  UiSettings,
+  UiWindows,
+  WorldToScreen,
 } from './types';
+import { useVisualStyle } from './visualStyle';
 import './theme/fonts.css';
 import './theme/base.css';
 import './theme/layouts/bg3.css';
@@ -80,6 +81,7 @@ import './theme/layouts/tabletop.css';
 import './theme/hotbar.css';
 import './theme/mobile.css';
 import './theme/mobileOverlays.css';
+import './theme/styles.css';
 
 export const DEFAULT_SLOTS: UiOverrides = {
   TopBar,
@@ -154,8 +156,10 @@ const DefaultField = memo(FieldHud);
 const DefaultBanter = memo(BanterOverlay);
 const EMPTY_HUB: HubCallbacks = {};
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-const fitScale = (view: { w: number; h: number }, cfg: LayoutConfig, uiScale: number) =>
-  clamp(Math.min(view.w / cfg.canvas.w, view.h / cfg.canvas.h) * uiScale, 0.55, 2.4);
+export function fitScale(view: { w: number; h: number }, cfg: LayoutConfig, uiScale: number) {
+  const baseFit = Math.min(1, view.w / cfg.canvas.w, view.h / cfg.canvas.h);
+  return clamp(baseFit * uiScale, 0.55, 1.45);
+}
 
 /** Хост слота: `memo` с неизменными пропсами — перерисовка корня не доходит до слотов. */
 const SlotHost = memo(function SlotHost(props: {
@@ -218,6 +222,7 @@ const CLOSE_ORDER: (keyof UiWindows)[] = [
 export function GameUI(props: GameUIProps) {
   const { session, layout } = props;
   const cfg = LAYOUTS[layout];
+  const visualStyle = useVisualStyle();
   const rootRef = useRef<HTMLDivElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
   // Position the targeting controls above the actual dock, including extra rows and wrapped resources.
@@ -241,7 +246,7 @@ export function GameUI(props: GameUIProps) {
   );
   const mobile = view.w <= 1100 || (typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches);
   const [store] = useState(() => {
-    const settings = { ...DEFAULT_SETTINGS, ...props.settings };
+    const settings = { ...readUiSettings(), ...props.settings };
     return new UiStore({
       windows: props.initialWindows ?? {},
       settings,
@@ -379,6 +384,8 @@ export function GameUI(props: GameUIProps) {
       const next = fn(prev);
       if (next === prev) return;
       store.update((s) => ({ ...s, settings: next }));
+      const { speed: _hostSpeed, ...preferences } = next;
+      saveUiSettings(preferences);
       hubRef.current.onSettingsChange?.(next);
     },
     [store],
@@ -729,6 +736,7 @@ export function GameUI(props: GameUIProps) {
                 ref={rootRef}
                 className={rootCls}
                 data-layout={layout}
+                data-visual-style={visualStyle}
                 data-preset={props.preset ?? 'sakura'}
                 lang={settings.lang}
                 style={{ '--ui-scale': scale } as CSSProperties}

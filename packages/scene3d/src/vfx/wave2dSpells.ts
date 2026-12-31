@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { HighCast } from './highSpells';
+import { solarCrown } from './spectacle';
 import { SpellGeometry, TAU } from './spellGeometry';
 
 const V = THREE.Vector3;
@@ -213,6 +214,19 @@ export function paintWave2dSpell(cast: HighCast, paint: Paint): void {
   // ── 1. Sunburst: layered solar shockwaves and 16 flaring sun-lances ──
   if (action === 'sunburst') {
     const sr = THREE.MathUtils.clamp(r, 4, 24);
+    layer(
+      at,
+      solarCrown(),
+      1.1,
+      (m, t, e) => {
+        m.name = 'vfx:sunburst:corona';
+        m.position.y = at.y + 1.82 + 0.87 * e;
+        m.rotateZ(-t * 0.91);
+        m.scale.setScalar(0.25 + 1.56 * e + 0.1 * Math.sin(t * 21));
+        m.material.opacity = 0.93 * (1 - t * t);
+      },
+      true,
+    ).side = THREE.FrontSide;
     // Triple blinding expanding shockwave rings
     pulse(at, '#ffffff', sr * 1.12, 0.64);
     pulse(at, '#ffeb70', sr * 1.0, 0.88);

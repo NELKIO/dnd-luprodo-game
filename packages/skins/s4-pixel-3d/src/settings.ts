@@ -72,11 +72,15 @@ export interface S4BloomSettings {
   radius: number;
 }
 
+export type VisualStyleId = 'classic' | 'ink' | 'astral' | 'monolith' | 'hd2d';
+
 export interface S4Settings {
   preset: S4PresetId;
-  internalHeight: number;
-  pixelated: true;
-  multisampling: 0;
+  visualStyle: VisualStyleId;
+  quality: 'low' | 'high';
+  internalHeight?: number;
+  pixelated: boolean;
+  multisampling: number;
   /** Стартовый угол обзора (рад): `-π/4` открывает вход через ворота и не перекрывает отряд южной стеной. */
   yaw: number;
   rotateSpeedDeg: number;
@@ -194,16 +198,19 @@ export function resolveS4Settings(quality: 'low' | 'high', overrides: Partial<S4
   const high = quality === 'high';
   const preset = overrides.preset ?? 'twilight';
   const style = S4_PRESETS[preset];
+  const visualStyle = overrides.visualStyle ?? 'classic';
   const base: S4Settings = {
     preset,
+    visualStyle,
+    quality,
     internalHeight: high ? 450 : 360,
     pixelated: true,
     multisampling: 0,
     yaw: -Math.PI / 4,
     rotateSpeedDeg: 115,
-    zoomRange: [3.8, 22.0],
-    initialZoom: 7.5,
-    tacticalZoom: 12,
+    zoomRange: [2.2, 56],
+    initialZoom: 21,
+    tacticalZoom: 34,
     decorDensity: high ? 1 : 0.7,
     shadows: true,
     toonSteps: 4,
@@ -231,46 +238,87 @@ export function resolveS4Settings(quality: 'low' | 'high', overrides: Partial<S4
     antiFlicker: {
       stableLights: true,
       hiddenDecor: S4_HIDDEN_DECOR,
-      renderGridSnap: true,
+      renderGridSnap: false,
     },
   };
+  if (visualStyle === 'hd2d') {
+    base.internalHeight = high ? 720 : 540;
+    Object.assign(base.paletteDither, { strength: 0.25, ditherSpread: 0.018, tiltShade: 0.035 });
+    Object.assign(base.bloom, { threshold: 1.08, intensity: 0.42 });
+    Object.assign(base.outline, { silhouetteStrength: 0.75, creaseStrength: 0.34 });
+  } else if (visualStyle !== 'classic') {
+    base.internalHeight = undefined;
+    base.pixelated = false;
+    base.multisampling = 2;
+    base.paletteDither.enabled = false;
+    if (visualStyle === 'astral') {
+      Object.assign(base.outline, {
+        silhouetteStrength: 0.35,
+        creaseStrength: 0.12,
+        normalWeight: 0.35,
+        highlightStrength: 0.08,
+      });
+      Object.assign(base.bloom, { threshold: 1.12, intensity: 0.35, radius: 0.32 });
+    } else if (visualStyle === 'ink') {
+      base.toonSteps = 3;
+      Object.assign(base.outline, {
+        color: '#141218',
+        silhouetteStrength: 0.92,
+        creaseStrength: 0.55,
+        normalWeight: 1,
+        highlightStrength: 0.1,
+      });
+      Object.assign(base.bloom, { threshold: 1.45, intensity: 0.16 });
+    } else {
+      Object.assign(base.outline, {
+        color: '#080714',
+        silhouetteStrength: 0.82,
+        creaseStrength: 0.5,
+        highlightStrength: 0.38,
+      });
+      Object.assign(base.bloom, { threshold: 0.95, intensity: 0.55, radius: 0.55 });
+    }
+  }
   return {
     ...base,
     ...overrides,
     preset,
+    quality,
+    multisampling: high ? (overrides.multisampling ?? base.multisampling) : 0,
     outline: { ...base.outline, ...(overrides.outline ?? {}) },
     paletteDither: { ...base.paletteDither, ...(overrides.paletteDither ?? {}) },
-    bloom: { ...base.bloom, ...(overrides.bloom ?? {}) },
+    bloom: { ...base.bloom, ...overrides.bloom, enabled: high && (overrides.bloom?.enabled ?? base.bloom.enabled) },
     antiFlicker: { ...base.antiFlicker, ...(overrides.antiFlicker ?? {}) },
   };
 }
 
-/** Preserve the old framing in metres; compress depth towards the tactical end. */
+/** Both views share a fixed lens and independent, freely adjustable polar angle. */
 export function createS4CameraRigs(settings: S4Settings): NonNullable<Scene3DOptions['cameraRigs']> {
   return (ctx, env) => {
     const [min, max] = settings.zoomRange;
-    // Half-height is the zoom unit. Recover some horizontal room on tall phones
+    // Recover some horizontal room on tall phones
     // without shrinking characters to landscape scale or overriding later user zoom.
     const aspect = ctx.size.width / Math.max(1, ctx.size.height);
     const portrait = aspect > 0 ? Math.min(1.45, Math.max(1, 1 / Math.sqrt(aspect))) : 1;
     const orbit = (tactical: boolean) =>
       createRig(ctx, {
         kind: tactical ? 'tactical' : 'orbit',
-        camera: new PerspectiveCamera(32, 1, 0.8, 400),
+        camera: new PerspectiveCamera(40, 1, 0.08, 600),
         zoom: {
-          min: tactical ? Math.min(4.2, settings.initialZoom) : min,
-          max: tactical ? Math.max(26, max, settings.tacticalZoom + 4) : max,
+          min,
+          max,
           initial: (tactical ? settings.tacticalZoom : settings.initialZoom) * portrait,
           step: 1.16,
         },
-        fovFor: (t) => 39 - 21 * t * (2 - t),
-        polarFor: (t) => (tactical ? 0.98 : 1.09) - 0.43 * t * (2 - t),
+        freePolar: { min: (8 * Math.PI) / 180, max: (82 * Math.PI) / 180, initial: tactical ? 0.16 : 0.92 },
+        polarFor: (_, angle) => angle,
+        reducedMotion: env.reducedMotion,
         targetYOffsetFor: (t) => (tactical ? 0.65 : 1.05) * (1 - t) ** 3,
         yaw: settings.yaw,
         rotateSpeedDeg: settings.rotateSpeedDeg,
-        damping: 16,
-        panZoomRange: [5, 16],
-        panSpeed: 2.5,
+        damping: 22,
+        panZoomRange: [5, 32],
+        panSpeed: 0.9,
         bounds: env.bounds,
         heightAt: env.heightAt,
         terrainAt: env.heightAt,
@@ -285,7 +333,11 @@ export function buildScene3DOptions(
   extra: Partial<Pick<Scene3DOptions, 'followTurns' | 'autoStart' | 'hooks' | 'presentSpeed'>> = {},
 ): Scene3DOptions {
   return {
+    // Stable material identities across switches; the hook selects the
+    // standard PBR shader or the ramp shader on these same material instances.
     materialMode: 'toon',
+    maxPixelRatio: settings.quality === 'low' ? 1 : Number.POSITIVE_INFINITY,
+    maxFps: settings.quality === 'low' ? 30 : 0,
     decorDensity: settings.decorDensity,
     internalHeight: settings.internalHeight,
     pixelated: settings.pixelated,

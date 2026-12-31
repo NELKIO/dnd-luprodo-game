@@ -1,3 +1,5 @@
+import { readUiSettings, saveUiSettings } from '@luprodo/ui';
+
 /** Shared by the UI and app-owned audio engines. Standalone GameAudio instances stay isolated. */
 export interface AudioVolumes {
   master: number;
@@ -39,7 +41,7 @@ function load(): AudioSettings {
   } catch {
     // SSR, invalid JSON, sandboxed iframe or disabled storage.
   }
-  return Object.freeze({ ...DEFAULT_VOLUMES });
+  return normalize(readUiSettings().volume, DEFAULT_VOLUMES);
 }
 
 type Listener = (settings: AudioSettings) => void;
@@ -64,6 +66,7 @@ export function setAudioSettings(patch: Partial<AudioVolumes>): AudioSettings {
   snapshot = next;
   try {
     const { muted, ...volume } = next;
+    saveUiSettings({ volume });
     owner?.localStorage.setItem(AUDIO_SETTINGS_KEY, JSON.stringify({ volume, muted }));
   } catch {
     // The in-memory snapshot remains authoritative if storage is read-only or full.

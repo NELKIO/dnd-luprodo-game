@@ -13,12 +13,13 @@
  */
 import type { GameSession } from '@luprodo/game';
 import { type Renderer, type SkinId, TOUCH_PAN_THRESHOLD_PX } from '@luprodo/render-core';
-import type { NpcSpeedMultiplier } from '@luprodo/ui';
+import { currentVisualStyle, type NpcSpeedMultiplier, subscribeVisualStyle, type VisualStyleId } from '@luprodo/ui';
 import type { AnySkin, FallbackReason, LoadedSkin, SkinEntry } from './skins';
 import { type AtmospherePreset, DEFAULT_PRESET } from './url';
 
 // Запасной рендер не поддерживает пресеты S4 и ускорение анимаций.
 type WorldRenderer = Renderer & {
+  setVisualStyle?(id: VisualStyleId): void;
   setPreset?(preset: AtmospherePreset): void;
   setNpcSpeed?(mult: NpcSpeedMultiplier): void;
 };
@@ -81,6 +82,9 @@ export class SkinHost {
   ) {
     this.state = { requested: initial, preset, npcSpeed, ready: false };
     this.offs.push(
+      subscribeVisualStyle(() => {
+        if (this.state.ready) this.state.renderer?.setVisualStyle?.(currentVisualStyle());
+      }),
       d.session.input.subscribe((s) => {
         const r = this.state.ready ? this.state.renderer : undefined;
         if (!r) return;
@@ -198,6 +202,8 @@ export class SkinHost {
         return { kind: 'stale' };
       }
       renderer.setPreset?.(this.state.preset);
+      renderer.setVisualStyle?.(currentVisualStyle());
+      if (!renderer.setVisualStyle) el.setAttribute?.('data-style-fallback', '');
       renderer.setNpcSpeed?.(this.state.npcSpeed);
       renderer.sync(session.getState());
       renderer.setOverlay(session.input.snapshot().overlay);

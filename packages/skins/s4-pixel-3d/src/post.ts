@@ -111,7 +111,9 @@ export function installS4Post(
   let paletteDither: PaletteDitherEffect | null = null;
   let ditherPass: EffectPass | null = null;
   const teamInk = source ? new TeamInk(camera, source) : null;
-  if (settings.paletteDither.enabled) paletteDither = new PaletteDitherEffect(settings.paletteDither);
+  // TeamInk already owns this display pass. Keep one shader and mask alive
+  // across style changes; uDitherParams.w bypasses the entire palette search.
+  if (settings.paletteDither.enabled || teamInk) paletteDither = new PaletteDitherEffect(settings.paletteDither);
   if (paletteDither || teamInk) {
     ditherPass = new EffectPass(camera, ...(paletteDither ? [paletteDither] : []), ...(teamInk ? [teamInk] : []));
     composer.addPass(ditherPass);
@@ -119,8 +121,21 @@ export function installS4Post(
 
   function applyPreset(next: S4Settings) {
     const style = S4_PRESETS[next.preset];
-    ctx.vignette.darkness = style.vignette;
-    outline?.setOutlineColor(next.outline.color);
+    ctx.vignette.darkness =
+      next.visualStyle === 'monolith' ? 0.32 : next.visualStyle === 'astral' ? 0.08 : style.vignette;
+    if (outline) {
+      const o = next.outline;
+      Object.assign(outline.options, o);
+      outline.setOutlineColor(o.color);
+      outline.uniforms
+        .get('uOutlineParams')
+        ?.value.set(o.depthThreshold, o.normalThreshold, o.silhouetteStrength, o.creaseStrength);
+      outline.uniforms.get('uOutlineStyle')?.value.set(o.highlightStrength, Number(o.enabled), o.normalWeight);
+    }
+    if (paletteDither) {
+      Object.assign(paletteDither.options, next.paletteDither);
+      paletteDither.uniforms.get('uDitherParams')?.value.setW(Number(next.paletteDither.enabled));
+    }
     paletteDither?.setPalette(style.palette, style.tiltColor, next.paletteDither.tiltShade);
     paletteDither?.setStrength(next.paletteDither.strength);
     paletteDither?.setDitherSpread(next.paletteDither.ditherSpread);

@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import type { HighCast } from './highSpells';
 import { crossLight, type SpellLayer, trueSight } from './signatureSpells';
+import { accent, iris, solarCrown } from './spectacle';
 import { SpellGeometry, TAU } from './spellGeometry';
 import { shower } from './spellShapes';
-import { timedLayers, type Wave4aPool } from './wave4aSpells';
+import { heavens, timedLayers, type Wave4aPool } from './wave4aSpells';
 
 // Secondary actions reuse their parent feature's motif, but keep the event ID on each layer.
 const motifs = new Map([
@@ -21,6 +22,21 @@ const motifs = new Map([
   ['boonNightSpiritVeil', 'boonOfTheNightSpirit'],
 ]);
 export const OATH_AVATARS = new Set(['holyNimbus', 'livingLegend', 'elderChampion', 'avengingAngel']);
+export const CAPSTONES = new Set([
+  ...OATH_AVATARS,
+  'primalChampion',
+  'bodyAndMind',
+  'threeExtraAttacks',
+  'foeSlayer',
+  'wordsOfCreation',
+  'archdruid',
+  'arcaneApotheosis',
+  'eldritchMaster',
+  'strokeOfLuck',
+  'signatureSpells',
+  'greaterDivineIntervention',
+]);
+export const motifOf = (action: string) => motifs.get(action) ?? action;
 export const WAVE4B_CAPSTONES = new Set([
   ...motifs.keys(),
   ...motifs.values(),
@@ -33,24 +49,13 @@ export const WAVE4B_CAPSTONES = new Set([
   'scrying',
   'treeStride',
   'yolandesRegalPresence',
-  ...OATH_AVATARS,
+  ...CAPSTONES,
   'boonOfCombatProwess',
   'boonOfFortitude',
   'boonOfIrresistibleOffense',
   'boonOfSkill',
   'boonOfSpellRecall',
   'boonOfTruesight',
-  'primalChampion',
-  'bodyAndMind',
-  'threeExtraAttacks',
-  'foeSlayer',
-  'wordsOfCreation',
-  'archdruid',
-  'arcaneApotheosis',
-  'eldritchMaster',
-  'strokeOfLuck',
-  'signatureSpells',
-  'greaterDivineIntervention',
 ]);
 
 const V = THREE.Vector3;
@@ -134,6 +139,19 @@ function canopy(moon: boolean) {
   return g.build();
 }
 
+function astralGate() {
+  const g = new SpellGeometry();
+  g.piece(new THREE.CircleGeometry(0.95, 32), '#12092f');
+  g.piece(new THREE.RingGeometry(0.89, 1, 32), cyan);
+  for (let i = 0; i < 32; i++) {
+    const a = 2.4 * i,
+      r = 0.81 * Math.sqrt(i / 32);
+    g.shard(Math.cos(a) * r, Math.sin(a) * r, 0.02, 0.021, 0.046, '#ab67ff', light);
+    if (i % 2) g.shard(Math.cos(a), Math.sin(a), 0, 0.044, 0.23, pink, cyan, a - 1.2);
+  }
+  return g.build();
+}
+
 function seal(ink: string, sides = 8) {
   const g = new SpellGeometry();
   g.piece(new THREE.RingGeometry(0.94, 1, 48), ink);
@@ -197,8 +215,8 @@ export function oathAura(id: string, follow: THREE.Object3D, height: number) {
 export function paintWave4bCapstone(cast: HighCast, paint: SpellLayer, pool?: Wave4aPool) {
   const { action, from, at } = cast;
   if (!WAVE4B_CAPSTONES.has(action) || !valid(from) || !valid(at)) return;
-  const id = motifs.get(action) ?? action;
-  const layer = timedLayers(action, paint, cast.speed);
+  const id = motifOf(action);
+  const layer = timedLayers(action, paint, cast.speed, cast.reducedMotion);
   const floor = cast.ground && valid(cast.ground) ? cast.ground : lift(from, -1.05);
   const sky = lift(at, 1.16);
   function pulse(name: string, p: THREE.Vector3, radius: number, color: string, delay = 0) {
@@ -239,6 +257,30 @@ export function paintWave4bCapstone(cast: HighCast, paint: SpellLayer, pool?: Wa
         m.rotation.y = 1.64 * t;
         m.scale.setScalar(0.43 + 0.57 * e);
         m.material.opacity = 0.64 + 0.26 * Math.cos(16 * t);
+      },
+      false,
+      true,
+    );
+  }
+  if (id === 'greaterDivineIntervention') {
+    heavens(layer, floor);
+    return;
+  }
+  // Each boon signs its own constellation on the ground, then winds it up through the bearer.
+  if (id.startsWith('boonOf') || (CAPSTONES.has(id) && id !== 'eldritchMaster')) {
+    const ink = accent(id, id === 'wordsOfCreation' ? crimson : gold);
+    const base = id === 'boonOfIrresistibleOffense' ? lift(at, -0.91) : id === 'boonOfDimensionalTravel' ? at : floor;
+    layer(
+      'ascension',
+      base,
+      iris(ink, id.startsWith('boonOf') ? 8 : 12),
+      0.04,
+      1.29,
+      (m, t, e) => {
+        m.rotation.set(-Math.PI / 2, 0, 2.4 * e);
+        m.position.y = base.y + 0.12 + 2.7 * t * t;
+        m.scale.setScalar(0.13 + e * (2.15 - 1.11 * t * t));
+        m.material.opacity = 0.76 * (1 - t * t);
       },
       false,
       true,
@@ -369,7 +411,7 @@ export function paintWave4bCapstone(cast: HighCast, paint: SpellLayer, pool?: Wa
       layer(
         exit ? 'exit' : 'arrival',
         lift(point, 1.08),
-        seal(cyan, 12),
+        astralGate(),
         exit ? 0 : 0.13,
         exit ? 0.78 : 1.04,
         (m, t, e) => {
@@ -498,8 +540,13 @@ export function paintWave4bCapstone(cast: HighCast, paint: SpellLayer, pool?: Wa
     for (let i = 0; i < (pact ? 4 : 2); i++) {
       const g = new SpellGeometry();
       if (pact) {
-        g.piece(new THREE.IcosahedronGeometry(0.22, 1), pink);
-        g.piece(new THREE.TorusGeometry(0.29, 0.046, 5, 20), gold);
+        g.piece(new THREE.IcosahedronGeometry(0.29, 1), '#1f0634');
+        g.piece(new THREE.TorusGeometry(0.33, 0.046, 5, 20), gold);
+        for (let j = 0; j < 12; j++) {
+          const a = (j * TAU) / 12;
+          g.shard(Math.cos(a) * 0.43, Math.sin(a) * 0.43, 0, 0.043, 0.19, pink, gold, a - 1.19);
+        }
+        g.shard(0, 0, 0.29, 0.075, 0.22, pink, light);
       } else {
         for (let j = 0; j < 42; j++) {
           const node = (n: number) => polar(n * 0.18, 0.22 + n * 0.042, n * 0.038);
@@ -581,26 +628,23 @@ export function paintWave4bCapstone(cast: HighCast, paint: SpellLayer, pool?: Wa
     if (angel) pulse('dread', floor, 3.2, crimson);
     else spark(from, pink, 0.18);
     motes(floor, 2.2);
-  } else if (
-    id === 'holyNimbus' ||
-    id === 'livingLegend' ||
-    id === 'signatureSpells' ||
-    id === 'greaterDivineIntervention'
-  ) {
+  } else if (id === 'holyNimbus' || id === 'livingLegend' || id === 'signatureSpells') {
     const glory = id === 'livingLegend',
       sun = id === 'holyNimbus';
     const ink = id === 'signatureSpells' ? cyan : gold;
     layer(
       glory ? 'laurel' : 'sigil',
       lift(from, 1.18),
-      glory ? laurel() : seal(ink, sun ? 16 : 8),
+      glory ? laurel() : sun ? solarCrown() : seal(ink),
       0,
       1.26,
       (m, t, e) => {
-        if (!glory) m.rotation.set(-1.28, 0, 2.4 * t);
-        m.scale.setScalar(0.08 + e + 0.074 * Math.sin(18 * t));
+        if (sun) m.rotateZ(1.43 * t);
+        else if (!glory) m.rotation.set(-1.28, 0, 2.4 * t);
+        m.scale.setScalar(0.08 + e * (sun ? 1.48 : 1) + 0.074 * Math.sin(18 * t));
       },
-      glory,
+      glory || sun,
+      sun,
     ).side = THREE.DoubleSide;
     pulse('halo', floor, sun ? 9 : 2.25, ink);
     motes(floor, sun ? 8.8 : 1.83);
@@ -632,6 +676,20 @@ export function paintWave4bCapstone(cast: HighCast, paint: SpellLayer, pool?: Wa
       false,
       true,
     );
+    if (phoenix)
+      layer(
+        'rebirth',
+        from,
+        wings('#ff4913'),
+        0.14,
+        1.32,
+        (m, t, e) => {
+          m.position.y = from.y + 3.4 * t;
+          m.scale.set(0.06 + 1.21 * e, 0.14 + Math.sin(Math.PI * t), 1);
+        },
+        true,
+        true,
+      );
     pulse('aura', floor, 2.06, ink);
     motes(floor, 1.35);
   }

@@ -2,7 +2,7 @@
 /** Между страницами — pushState, настройки меню и игры — replaceState. */
 import type { BattleConfig, CharacterDraft } from '@luprodo/game';
 import type { MapDef } from '@luprodo/rules';
-import { ArtProvider } from '@luprodo/ui';
+import { ArtProvider, applyVisualStyle, currentVisualStyle, readVisualStyle } from '@luprodo/ui';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { attachUiSounds, attachUnlock, createAppAudio, type GameAudio } from './audio';
@@ -13,6 +13,7 @@ import { DirtyRoute, type LeaveGuard } from './dirtyRoute';
 import { ErrorBoundary } from './ErrorBoundary';
 import type { RoutePatch } from './GameHost';
 import { Hub } from './Hub';
+import './styles/visualStyles.css';
 import type { SaveRecord } from './saves';
 import type { HubGame } from './session';
 import {
@@ -26,6 +27,11 @@ import {
   routeSearch,
   systemHubPreset,
 } from './url';
+
+function searchForRoute(route: Route) {
+  const search = routeSearch(route);
+  return new URLSearchParams(window.location.search).has('style') ? `${search}&style=${currentVisualStyle()}` : search;
+}
 
 const TowerScreen = lazy(() => import('./tower/TowerScreen').then((m) => ({ default: m.TowerScreen })));
 const MapEditorScreen = lazy(() => import('./mapEditor/MapEditorScreen').then((m) => ({ default: m.MapEditorScreen })));
@@ -285,12 +291,13 @@ function Routes({ guard }: { guard: React.RefObject<LeaveGuard | null> }) {
           history.pushState(
             { luprodoIndex: historyIndex.current },
             '',
-            `${window.location.pathname}${routeSearch(previous)}`,
+            `${window.location.pathname}${searchForRoute(previous)}`,
           );
         }
         return;
       }
       if (Number.isSafeInteger(index)) historyIndex.current = index;
+      if (new URLSearchParams(window.location.search).has('style')) applyVisualStyle(readVisualStyle());
       current.current = next.route;
       setNavigation((n) => n + 1);
       setInitialSave(undefined);
@@ -301,7 +308,7 @@ function Routes({ guard }: { guard: React.RefObject<LeaveGuard | null> }) {
   }, [guard]);
 
   const go = useCallback((next: Route, replace = false, launch?: LocalBattle) => {
-    const search = routeSearch(next);
+    const search = searchForRoute(next);
     if (search !== window.location.search) {
       if (!replace) historyIndex.current++;
       window.history[replace ? 'replaceState' : 'pushState'](
@@ -565,6 +572,7 @@ function Routes({ guard }: { guard: React.RefObject<LeaveGuard | null> }) {
 const container = document.getElementById('root') as (HTMLElement & { __lpRoot?: Root }) | null;
 if (container) {
   container.__lpRoot ??= createRoot(container);
+  applyVisualStyle(readVisualStyle());
   initAssetCssVars();
   // Standalone windows: never mount the hub, audio or private editor on the player display.
   const query = new URLSearchParams(window.location.search);

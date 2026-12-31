@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { iris } from './spectacle';
 import { SpellGeometry, TAU } from './spellGeometry';
 
 const V = THREE.Vector3;
@@ -35,6 +36,39 @@ export function crossLight(gold: string) {
 }
 
 export function divineSmite(feet: THREE.Vector3, layer: SpellLayer) {
+  // The hilt clears the pillar as the point drives into the seal. One draw for the whole sword.
+  const sword = new SpellGeometry();
+  sword.shard(0, 2.8, 0, 0.26, 2.8, '#fffddd', '#ffbc28');
+  sword.shard(0, 5.38, 0, 0.17, 1.17, '#ff9411', '#fff99c', Math.PI / 2);
+  sword.shard(0, 6, 0, 0.13, 0.86, '#ff9811', '#fffde3');
+  for (const sign of [-1, 1]) {
+    for (let j = 0; j < 6; j++) {
+      sword.shard(
+        sign * (0.74 + j * 0.31),
+        5.82 + j * 0.16,
+        0,
+        0.12,
+        0.81 - 0.066 * j,
+        '#ffae13',
+        '#ffffe4',
+        -sign * 0.68,
+      );
+    }
+  }
+  layer(feet, sword.build(), 0.68, (m, t, e) => {
+    m.name = 'vfx:divineSmite:judgement';
+    m.position.y = feet.y + 4.8 * (1 - THREE.MathUtils.smoothstep(t, 0, 0.18));
+    m.rotation.y = 0.21 + 1.9 * e;
+    m.scale.set(1 - t ** 3, 1 - t ** 4, 1 - t ** 3);
+    m.material.opacity = 0.94 * (1 - t * t);
+  }).side = THREE.FrontSide;
+  layer(feet, iris('#ffb325', 8), 0.75, (m, t, e) => {
+    m.name = 'vfx:divineSmite:seal';
+    m.position.y = feet.y + 0.065;
+    m.rotation.set(-Math.PI / 2, 0, -1.34 * e);
+    m.scale.setScalar(0.65 + 1.37 * e);
+    m.material.opacity = 0.88 * (1 - t * t);
+  });
   layer(
     feet.clone().add(new V(0, 1.05, 0)),
     crossLight('#ffad29'),

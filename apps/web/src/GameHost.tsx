@@ -22,7 +22,9 @@ import {
   type NpcSpeedMultiplier,
   nextNpcSpeed,
   PauseMenu,
+  readUiSettings,
   type SlotProps,
+  saveUiSettings,
   TopBar,
   type Translate,
   type UiSettings,
@@ -153,19 +155,14 @@ export function parseNpcSpeed(raw: unknown): NpcSpeedMultiplier {
 function readSavedNpcSpeed(): NpcSpeedMultiplier {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return 1;
-    return parseNpcSpeed(window.localStorage.getItem(NPC_SPEED_STORAGE_KEY));
+    return readUiSettings().speed ?? parseNpcSpeed(window.localStorage.getItem(NPC_SPEED_STORAGE_KEY));
   } catch {
     return 1;
   }
 }
 
 function writeSavedNpcSpeed(mult: NpcSpeedMultiplier): void {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return;
-    window.localStorage.setItem(NPC_SPEED_STORAGE_KEY, String(mult));
-  } catch {
-    // Хранилище недоступно — пропускаем без ошибки.
-  }
+  saveUiSettings({ speed: mult });
 }
 
 function partyNamesFor(session: HubGame['session'], lang: Lang): string[] {
@@ -989,7 +986,7 @@ function GameView(
       onSettingsChange: (s: UiSettings) => {
         uiSettings.current = s;
         saveAudioSettings(audio, s);
-        latest.current.onRoute({ lang: s.lang });
+        if (latest.current.route.lang !== s.lang) latest.current.onRoute({ lang: s.lang });
       },
     }),
     [

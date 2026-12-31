@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { type HighCast, paintHighSpell } from './highSpells';
 import { crossLight, steelWind, trueSight } from './signatureSpells';
+import { Spectacle } from './spectacle';
 import { SpellGeometry, TAU } from './spellGeometry';
 import { corona, grasp, radialBurst, shower, trace } from './spellShapes';
 import type { Wave4aPool } from './wave4aSpells';
@@ -78,7 +79,9 @@ interface Layer {
 }
 
 export class AnimeCombat {
+  constructor(private readonly reducedMotion?: () => boolean) {}
   readonly vfxGroup = new THREE.Group();
+  readonly spectacle = new Spectacle(this.vfxGroup, this.add.bind(this));
   private active = new Set<Layer>();
   private steelBeat = 0;
   private sharedSphereGeo: THREE.BufferGeometry | null = null;
@@ -158,11 +161,13 @@ export class AnimeCombat {
   }
 
   highSpell(cast: HighCast) {
-    paintHighSpell(cast, this.add.bind(this), this.ninth);
+    const reduced = cast.reducedMotion || this.reducedMotion?.();
+    paintHighSpell(reduced ? { ...cast, reducedMotion: true } : cast, this.add.bind(this), this.ninth);
   }
 
   tick(dt: number, camera?: THREE.Camera) {
     if (Number.isNaN(dt) || dt < 0) return;
+    this.spectacle.tick(dt);
     for (const layer of this.active) {
       layer.age += dt;
       if (!Number.isFinite(layer.age) || layer.age >= layer.duration) {
@@ -190,6 +195,7 @@ export class AnimeCombat {
   /** Seek/skip cancels even delayed layers, retaining the warmed scene-owned primitives. */
   cancel() {
     this.steelBeat = 0;
+    this.spectacle.cancel();
     for (const layer of this.active) this.remove(layer);
   }
 
@@ -201,6 +207,108 @@ export class AnimeCombat {
     this.sharedSphereGeo = null;
     this.sharedWaveGeo?.dispose();
     this.sharedWaveGeo = null;
+  }
+
+  /** Sweep in the attacker's frame, not the camera's. A moving index window cuts the tail off the blade. */
+  strike(from: THREE.Vector3, at: THREE.Vector3, beat: number, ranged: boolean, critical: boolean, speed: number) {
+    const delta = at.clone().sub(from);
+    if (!Number.isFinite(delta.lengthSq()) || delta.lengthSq() < 1e-6) return;
+    const yaw = Math.atan2(delta.x, delta.z);
+    const finisher = beat >= 3;
+    const hot = critical || finisher;
+    const sign = beat % 2 ? 1 : -1;
+    const ink = critical ? '#ff3916' : finisher ? '#ffae21' : '#58cfff';
+    if (!ranged) {
+      const radius = THREE.MathUtils.clamp(Math.hypot(delta.x, delta.z), 0.7, 2.4);
+      const blade = new Glyph();
+      // Interleave the bright cutting edge and its thin wake in one indexed ribbon.
+      for (let j = 0; j < 36; j++) {
+        const start = -1.24 + j * 0.065;
+        for (const wake of [false, true])
+          blade.strip(
+            1,
+            wake ? ink : '#fffad0',
+            wake ? '#fff29f' : ink,
+            (u) => {
+              const taper = Math.sin((Math.PI * (j + u)) / 36);
+              return wake ? [1.046, 1.046 + 0.029 * taper] : [1 - (hot ? 0.26 : 0.145) * taper, 1];
+            },
+            start,
+            0.065,
+          );
+      }
+      const ribbon = blade.geometry().rotateY(-Math.PI / 2);
+      this.add(at, ribbon, (hot ? 0.34 : 0.245) / speed, (m, t, e) => {
+        m.name = 'vfx:strike:ribbon';
+        const tail = Math.floor(35 * t * t),
+          head = Math.min(36, 18 + Math.ceil(36 * e));
+        ribbon.setDrawRange(tail * 12, (head - tail) * 12);
+        m.rotation.set(0, yaw, 0);
+        m.position.copy(at).y += 0.08 * Math.sin(t * Math.PI);
+        m.position.x -= radius * Math.sin(yaw);
+        m.position.z -= radius * Math.cos(yaw);
+        m.rotateZ(sign * (beat === 4 ? 0.21 : 1.07));
+        m.scale.set(radius, radius * sign, radius);
+        m.material.opacity = 0.93 * (1 - t * t);
+      });
+    }
+    const sparks = new SpellGeometry();
+    for (let i = 0; i < (hot ? 25 : 11); i++) {
+      const angle = i * 2.4,
+        reach = 0.44 + (i % 7) * 0.18;
+      sparks.shard(
+        0.65 * Math.cos(angle) * reach,
+        Math.sin(angle) * reach * 0.68,
+        reach,
+        0.023,
+        0.1 + (i % 3) * 0.09,
+        ink,
+        '#fffada',
+        angle,
+      );
+    }
+    this.add(at, sparks.build(), (hot ? 0.47 : 0.31) / speed, (m, t, e) => {
+      m.name = 'vfx:strike:sparks';
+      m.rotation.set(0, yaw, 0);
+      m.scale.setScalar(0.09 + e * (hot ? 1.45 : 0.81));
+      m.position.y = at.y + 0.53 * e - 1.09 * t * t;
+      m.material.opacity = 1 - t * t;
+    });
+  }
+
+  /** A rolling pressure front and the hot cap lag behind the initial sphere. */
+  detonation(at: THREE.Vector3, radius: number, speed: number, meteor: boolean) {
+    const r = THREE.MathUtils.clamp(radius, 1, 12);
+    this.add(at, new THREE.TorusGeometry(1, 0.031, 5, 52), 0.76 / speed, (m, t, e) => {
+      m.name = 'vfx:blast:pressure';
+      const size = r * (0.14 + 0.79 * e);
+      m.scale.set(size, size, size * 1.6);
+      m.position.y = at.y + 0.14 + 0.67 * Math.sin(t * Math.PI);
+      m.material.color.setHex(0xffbb39);
+      m.material.opacity = (1 - t) ** 2;
+    });
+    const plume = new SpellGeometry();
+    for (let i = 0; i < 18; i++) {
+      const a = i * 2.4,
+        y = i < 6 ? 0.12 + i * 0.112 : 0.79 + (i % 3) * 0.055;
+      const spread = i < 6 ? 0.052 : 0.56;
+      plume.piece(
+        new THREE.IcosahedronGeometry(i < 6 ? 0.24 : 0.42)
+          .scale(1, 0.5, 1)
+          .translate(Math.cos(a) * spread, y, Math.sin(a) * spread),
+        i < 6 ? '#fff090' : i % 2 ? '#ff6314' : '#ffae20',
+      );
+      plume.shard(1.34 * Math.sin(a), y, 1.34 * Math.cos(a), 0.018, 0.12, '#ff4018', '#fff695', 0.38);
+    }
+    this.add(at, plume.build(), (meteor ? 1.03 : 0.89) / speed, (m, t, e) => {
+      m.name = 'vfx:blast:fireCap';
+      m.rotation.set(0, t * 2.3, 0);
+      const width = (meteor ? 3.2 : 2.45) * (0.08 + e);
+      m.scale.set(width, (meteor ? 9 : 4.7) * (0.04 + e), width);
+      m.material.color.setHex(0xfffce9).lerp(FIREBALL_OUTER_END, t);
+      m.material.opacity = 0.76 * (1 - t * t);
+      m.position.y = at.y + t * t;
+    }).side = THREE.FrontSide;
   }
 
   slash(at: THREE.Vector3, type: string, speed = 1) {

@@ -15,7 +15,8 @@
  * Клавиши слушает окно; поля ввода и сочетания с Ctrl/⌘/Alt игнорируются. Игровые горячие клавиши (контракты
  * §5.2) этих кнопок не используют.
  *
- * С `terrainAt` перспективная камера не уходит в рельеф: если стрела (отрезок цель → камера) задевает рельеф
+ * Свободный наклон: не меняем угол из-за рельефа; в полёте цель — сама точка наблюдения.
+ * В старых ригах с привязкой к зуму: если стрела (отрезок цель → камера) задевает рельеф
  * (галерея за спиной, подъём лестницы; скины 3D передают сюда высоту пола, без колонн и стен), камера
  * поднимается — полярный угол уменьшается ровно настолько, чтобы стрела шла над поверхностью с зазором
  * `BOOM_CLEARANCE`; дистанция сохраняется, цель остаётся в прямой видимости. Подъём и возврат сглажены;
@@ -38,7 +39,7 @@ const MAX_POLAR = Math.PI / 2 - 0.02;
 /** Стрела над рельефом: проверка по горизонтали с этого расстояния от цели, шагом; зазор над препятствием, м. */
 const BOOM_START = 0.4;
 const BOOM_STEP = 0.2;
-export const BOOM_CLEARANCE = 0.3;
+export const BOOM_CLEARANCE = 0.35;
 /** Коррекция наклона реагирует вдвое медленнее горизонтального движения. */
 const BOOM_DAMPING_RATIO = 0.5;
 /** Порог перетаскивания правой кнопкой, px: короче — клик (его обрабатывает хост). */
@@ -97,6 +98,7 @@ export interface RigConfig {
   terrainAt?: (x: number, z: number) => number;
   bounds?: CameraBounds | null;
   target?: Vec3;
+  reducedMotion?: () => boolean;
 }
 
 export interface RigInternals extends CameraRig {
@@ -165,10 +167,11 @@ const PAN_KEYS: Record<string, [number, number]> = {
   ArrowRight: [1, 0],
 };
 
-function isEditable(t: EventTarget | null): boolean {
-  const el = t as HTMLElement | null;
+export function ignoreCameraKey(e: KeyboardEvent): boolean {
+  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return true;
+  const el = e.target as HTMLElement | null;
   if (!el || typeof el.tagName !== 'string') return false;
-  return el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
+  return el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || !!el.closest?.('[aria-modal="true"]');
 }
 
 /** Направление взгляда по горизонтали для рыскания (как `facing`: 0 → +Z, π/2 → +X). */
@@ -190,7 +193,7 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
   let goalYaw = cfg.yaw;
   let zoom = clamp(cfg.zoom.initial, cfg.zoom.min, cfg.zoom.max);
   let goalZoom = zoom;
-  let freePolar = cfg.freePolar?.initial ?? 0;
+  let freePolar = cfg.freePolar ? clamp(cfg.freePolar.initial, cfg.freePolar.min, cfg.freePolar.max) : 0;
   let goalFreePolar = freePolar;
   /** Наклон правой кнопкой: добавка к полярному углу зума (в пределах полярных углов рига). */
   let pitchOffset = 0;
@@ -234,16 +237,46 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
   let lastAspect = -1;
   let lastHalfH = -1;
   let boomLift = 0;
+  let cushion = 0;
+  let previousEyeX = 0;
+  let previousEyeZ = 0;
+  let floorY = target.y;
+  let elevation = 0;
+  let flying = false;
+  let flyPolar = 0;
+  let goalFlyPolar = 0;
+  let returnWeight = 0;
+  const returnEye = new THREE.Vector3();
+  const eye = new THREE.Vector3();
+  const direction = new THREE.Vector3();
+  let shakePower = 0;
+  let shakeTime = 0;
+  let shakeDuration = 0;
+  const motion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+  const reducedMotion = cfg.reducedMotion ?? (() => !!motion?.matches);
 
-  const clampGoal = () => {
+  const clampEye = (p: THREE.Vector3) => {
+    p.x = clamp(p.x, -80, 80);
+    p.z = clamp(p.z, -80, 80);
+    p.y = clamp(p.y, 0.5, 65);
+  };
+  const setDirection = (angle: number) => {
+    yawForward(yaw, direction).multiplyScalar(Math.sin(angle));
+    direction.y = -Math.cos(angle);
+  };
+
+  const clampGoal = (pan = false) => {
+    if (flying) return clampEye(goalTarget);
     if (bounds) {
       goalTarget.x = clamp(goalTarget.x, bounds.minX, bounds.maxX);
       goalTarget.z = clamp(goalTarget.z, bounds.minZ, bounds.maxZ);
     }
+    if (pan && cfg.freePolar) return;
     if (cfg.heightAt) {
       const h = cfg.heightAt(goalTarget.x, goalTarget.z);
-      if (Number.isFinite(h)) goalTarget.y = h;
+      if (Number.isFinite(h)) floorY = h;
     }
+    goalTarget.y = floorY + elevation;
   };
 
   const updateProjection = () => {
@@ -302,7 +335,7 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
   };
 
   /** `k` — доля сглаживания кадра (1 — мгновенно). */
-  const apply = (k = 1) => {
+  const apply = (k = 1, dt = 0) => {
     updateProjection();
     const tZoom = zoomT(zoom);
     let p = cfg.polarFor(tZoom, freePolar);
@@ -311,27 +344,63 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
       p = clamp(p + pitchOffset, lo, hi);
     }
     polar = clamp(p, MIN_POLAR, MAX_POLAR);
-    yawForward(yaw, fwd);
     const dist = !persp ? orthoDistance : cfg.fovFor ? zoom * cam.projectionMatrix.elements[5] : zoom;
     const liftY = cfg.targetYOffsetFor ? cfg.targetYOffsetFor(tZoom) : 0;
     lookTarget.set(target.x, target.y + liftY, target.z);
-    if (persp && cfg.terrainAt) {
+    // A user-controlled pitch must never be driven by a terrain ray. Keep the
+    // legacy boom solver only for zoom-coupled rigs.
+    if (!flying && !cfg.freePolar && persp && cfg.terrainAt) {
       // Сглаживаем только добавку от рельефа, не пользовательский наклон и не зум.
+      yawForward(yaw, fwd);
       const lift = Math.max(0, polar - boomCap(dist, polar, lookTarget.y));
       boomLift = stepTo(boomLift, lift, 1 - (1 - k) ** BOOM_DAMPING_RATIO);
       polar = Math.max(MIN_POLAR, polar - boomLift);
     }
-    const sp = Math.sin(polar);
-    const cp = Math.cos(polar);
-    const h = dist * sp;
-    cam.position.set(lookTarget.x - fwd.x * h, lookTarget.y + dist * cp, lookTarget.z - fwd.z * h);
-    if (persp) {
-      const g = cfg.terrainAt?.(cam.position.x, cam.position.z) ?? 0;
-      const floor = Number.isFinite(g) ? Math.max(0, g) : 0;
-      cam.position.y = Math.max(cam.position.y, floor + BOOM_CLEARANCE);
+    if (flying) {
+      polar = flyPolar;
+      eye.copy(target);
+    } else {
+      setDirection(polar);
+      eye.copy(lookTarget).addScaledVector(direction, -dist);
+      if (persp) {
+        const ground = cfg.terrainAt?.(eye.x, eye.z) ?? 0;
+        const floor = Number.isFinite(ground) ? Math.max(0, ground) : 0;
+        const gap = floor + BOOM_CLEARANCE - eye.y;
+        // Pre-lift toward an approaching step. The actual floor is a last
+        // safety stop (teleports/cliffs); release the cushion gradually.
+        let correction = Math.max(0, gap);
+        // Use actual eye travel so orbit and zoom get the same warning as a
+        // pan. Limit lookahead to nearby ground, even during long focus cuts.
+        if (cfg.freePolar && cfg.terrainAt && dt > 0) {
+          const dx = eye.x - previousEyeX;
+          const dz = eye.z - previousEyeZ;
+          const travel = Math.hypot(dx, dz);
+          if (travel > 1e-5) {
+            const lead = Math.min(0.1 / dt, 1.5 / travel);
+            const ahead = cfg.terrainAt(eye.x + dx * lead, eye.z + dz * lead);
+            if (Number.isFinite(ahead)) correction = Math.max(correction, ahead + BOOM_CLEARANCE - eye.y);
+          }
+        }
+        previousEyeX = eye.x;
+        previousEyeZ = eye.z;
+        const response = dt && correction > cushion ? 1 - Math.exp(-28 * dt) : k;
+        cushion = Math.max(gap, stepTo(cushion, correction, response));
+        eye.y += cushion;
+      }
+      if (returnWeight > 0) {
+        eye.lerp(returnEye, returnWeight);
+        polar += (flyPolar - polar) * returnWeight;
+      }
     }
-    cam.up.set(0, 1, 0);
-    cam.lookAt(lookTarget);
+    cam.position.copy(eye);
+    // Local -Z is forward. Compose directly instead of lookAt's extra world
+    // matrix update, keeping the optical axis independent of vertical lift.
+    cam.rotation.set(polar - Math.PI / 2, yaw + Math.PI, 0, 'YXZ');
+    if (shakePower > 0) {
+      const amp = shakePower * (1 - shakeTime / shakeDuration) ** 2;
+      axis.set(Math.sin(79 * shakeTime), 0.68 * Math.sin(103 * shakeTime), 0).applyQuaternion(cam.quaternion);
+      cam.position.addScaledVector(axis, amp);
+    }
     if (!persp && cfg.snapPixels && cfg.snapPixels > 0) {
       // Сдвиг камеры только на целые пиксели кадра: статичная сцена не «мерцает» при панорамировании.
       const wpp = (2 * zoom) / cfg.snapPixels;
@@ -367,12 +436,18 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
     const bx = goalTarget.x;
     const bz = goalTarget.z;
     rig.pan(-dx * wpp, dy * wpp * ground);
+    if (flying) return;
     target.x += goalTarget.x - bx;
     target.z += goalTarget.z - bz;
   };
 
   /** Наклон правой кнопкой: у стола — свободный наклон, у прочих — добавка к углу зума в пределах рига. */
   const dragPitch = (dy: number) => {
+    if (!Number.isFinite(dy)) return;
+    if (flying) {
+      goalFlyPolar = clamp(goalFlyPolar - dy * 0.005, MIN_POLAR, Math.PI - MIN_POLAR);
+      return;
+    }
     if (cfg.freePolar) {
       goalFreePolar = clamp(goalFreePolar - dy * 0.005, cfg.freePolar.min, cfg.freePolar.max);
       return;
@@ -388,6 +463,42 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
   const rig: RigInternals = {
     kind: cfg.kind,
     camera: cam,
+    get freeFly() {
+      return flying;
+    },
+    setFreeFly(on) {
+      if (!persp || flying === on) return;
+      flying = on;
+      focusing = false;
+      easeIn = 0;
+      focusDamping = cfg.damping;
+      goalYaw = yaw;
+      goalZoom = zoom;
+      if (on) {
+        flyPolar = goalFlyPolar = polar;
+        target.copy(eye);
+        clampEye(target);
+        goalTarget.copy(target);
+        returnWeight = 0;
+      } else {
+        returnEye.copy(eye);
+        returnWeight = 1;
+        if (cfg.freePolar) freePolar = goalFreePolar = clamp(flyPolar, cfg.freePolar.min, cfg.freePolar.max);
+        setDirection(flyPolar);
+        goalTarget.copy(eye).addScaledVector(direction, zoom);
+        elevation = 0;
+        clampGoal();
+        target.copy(goalTarget);
+      }
+    },
+    shake(intensity, durationSec) {
+      shakeTime = 0;
+      shakeDuration = durationSec;
+      shakePower =
+        intensity > 0 && durationSec > 0 && Number.isFinite(intensity + durationSec) && !reducedMotion()
+          ? intensity
+          : 0;
+    },
     get target() {
       return target;
     },
@@ -409,28 +520,46 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
     update(dt) {
       const d = clamp(dt, 0, 0.1);
       if (rotHeld !== 0 && cfg.rotateStepDeg === undefined) goalYaw -= rotHeld * cfg.rotateSpeedDeg * DEG * d;
-      if (panR || panF) {
-        userPan();
-        // W+D не быстрее W: вектор ввода нормируется.
-        let ir = clamp(panR, -1, 1);
-        let iff = clamp(panF, -1, 1);
-        const len = Math.hypot(ir, iff);
-        if (len > 1) {
-          ir /= len;
-          iff /= len;
-        }
-        const z = panZoomRange ? clamp(zoom, panZoomRange[0], panZoomRange[1]) : zoom;
-        const speed = cfg.panSpeed * z * d;
-        rig.pan(ir * speed, iff * speed);
-      }
       const k = 1 - Math.exp(-cfg.damping * d);
+      if (shakePower) {
+        shakeTime += d;
+        if (shakeTime >= shakeDuration || reducedMotion()) shakePower = 0;
+      }
+      if (returnWeight) returnWeight = stepTo(returnWeight, 0, 1 - Math.exp(-9 * d));
+      if (flying) flyPolar = stepTo(flyPolar, goalFlyPolar, k);
+      const epsYaw = snapPx ? 1 / snapPx : 1e-6;
+      yaw = stepTo(yaw, goalYaw, k, epsYaw);
+      const vertical =
+        Number(panHeld.has('KeyR') || panHeld.has('PageUp')) - Number(panHeld.has('KeyF') || panHeld.has('PageDown'));
+      const boost = panHeld.has('ShiftLeft') || panHeld.has('ShiftRight') ? 2.2 : 1;
+      const ir = clamp(panR, -1, 1);
+      const iff = clamp(panF, -1, 1);
+      if (ir || iff || vertical) {
+        userPan();
+        const step = (d * boost) / Math.max(1, Math.hypot(ir, iff, vertical));
+        if (flying) {
+          setDirection(flyPolar);
+          yawRight(yaw, right);
+          goalTarget.addScaledVector(right, ir * 12 * step).addScaledVector(direction, iff * 12 * step);
+          goalTarget.y += vertical * 12 * step;
+          clampGoal();
+        } else {
+          const z = panZoomRange ? clamp(zoom, panZoomRange[0], panZoomRange[1]) : zoom;
+          const speed = cfg.panSpeed * z * step;
+          elevation = clamp(elevation + vertical * 9 * step, 0, 32);
+          rig.pan(ir * speed, iff * speed);
+        }
+      }
       // Пиксельный орто: полупиксель кадра — зум (край кадра), рыскание (на полуширине кадра), позиция.
       const epsZoom = snapPx ? zoom / snapPx : 1e-6;
-      const epsYaw = snapPx ? 1 / snapPx : 1e-6;
       const epsPos = snapPx ? zoom / snapPx : 1e-6;
-      yaw = stepTo(yaw, goalYaw, k, epsYaw);
       zoom = stepTo(zoom, goalZoom, k, epsZoom);
       freePolar = stepTo(freePolar, goalFreePolar, k);
+      if (flying) {
+        target.copy(goalTarget);
+        apply(k);
+        return;
+      }
       pitchOffset = stepTo(pitchOffset, goalPitch, k);
       // Integrate a short linear acceleration ramp for fixed combat cuts. Continuous tracks
       // already have motion of their own and need the full response from frame one.
@@ -441,6 +570,14 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
         easeIn = remaining;
         tracking = 1 - Math.exp(-focusDamping * travel);
       }
+      if (cfg.freePolar && !focusing) {
+        // Sample target terrain at the visible XZ rather than the far end of
+        // a pan. One discontinuity (or a brief NaN over a column) must not
+        // become a step in the height goal.
+        const h = cfg.heightAt?.(target.x, target.z);
+        if (h !== undefined && Number.isFinite(h)) floorY = h;
+        goalTarget.y = stepTo(goalTarget.y, floorY + elevation, 1 - Math.exp(-9 * d));
+      }
       target.set(
         stepTo(target.x, goalTarget.x, tracking, epsPos),
         // Match the horizontal acceleration ramp on a cut between elevations, but
@@ -448,19 +585,23 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
         stepTo(target.y, goalTarget.y, Math.min(k, tracking), epsPos),
         stepTo(target.z, goalTarget.z, tracking, epsPos),
       );
-      apply(k);
+      apply(k, d);
     },
     onUserPan(listener) {
       panListeners.add(listener);
       return () => panListeners.delete(listener);
     },
     focus(p, opts) {
+      if (flying) return;
+      elevation = 0;
+      if (!opts?.grounded) floorY = p.y;
       focusing = !opts?.instant;
       easeIn = focusing && opts?.easeIn ? FOCUS_RAMP : 0;
       focusDamping = opts?.damping && Number.isFinite(opts.damping) && opts.damping > 0 ? opts.damping : cfg.damping;
-      goalTarget.set(p.x, opts?.grounded ? goalTarget.y : p.y, p.z);
+      goalTarget.set(p.x, floorY, p.z);
       clampGoal();
       if (opts?.instant) {
+        returnWeight = 0;
         target.copy(goalTarget);
         apply();
       }
@@ -469,6 +610,12 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
       goalYaw -= deg * DEG;
     },
     zoom(steps) {
+      if (flying) {
+        setDirection(flyPolar);
+        goalTarget.addScaledVector(direction, 2 * steps);
+        clampGoal();
+        return;
+      }
       goalZoom = clamp(goalZoom / cfg.zoom.step ** steps, cfg.zoom.min, cfg.zoom.max);
     },
     pan(r, f) {
@@ -478,21 +625,29 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
       yawForward(goalYaw, fwd);
       yawRight(goalYaw, right);
       goalTarget.addScaledVector(right, r).addScaledVector(fwd, f);
-      clampGoal();
+      clampGoal(true);
     },
     getView() {
-      return { target: { x: goalTarget.x, y: goalTarget.y, z: goalTarget.z }, yaw: goalYaw };
+      return {
+        target: { x: goalTarget.x, y: goalTarget.y, z: goalTarget.z },
+        yaw: goalYaw,
+        ...(elevation ? { elevation } : {}),
+      };
     },
     setView(v: CameraView, opts) {
       easeIn = 0;
       focusing = !opts?.instant;
       focusDamping = cfg.damping;
+      rig.setFreeFly(false);
+      elevation = v.elevation ?? 0;
+      floorY = v.target.y - elevation;
       goalTarget.set(v.target.x, v.target.y, v.target.z);
       clampGoal();
       goalYaw = v.yaw;
       if (opts?.instant) {
         target.copy(goalTarget);
         yaw = goalYaw;
+        returnWeight = 0;
         apply();
       }
     },
@@ -543,10 +698,10 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
       };
       const dragRotate = (dx: number) => {
         if (cfg.rotateStepDeg === undefined) {
-          // Сдвигаем и цель, и текущее значение: перетаскивание отзывчиво, а недоигранный поворот Q/E сохраняется.
+          // Independent rigs smooth both axes at render frequency, not pointer-event frequency.
           const d = dx * ROTATE_PER_PX;
-          goalYaw += d;
-          yaw += d;
+          goalYaw += flying ? -d : d;
+          if (!flying && !cfg.freePolar) yaw += d;
         } else {
           // Шаговый риг: перетаскивание на 120 px — один шаг поворота.
           dragAcc += dx;
@@ -590,7 +745,10 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
           const from = Math.hypot(ax, ay);
           const to = Math.hypot(bx, by);
           if (Math.min(from, to) < MIN_PINCH_SPAN) return;
-          if (from !== to) zoom = goalZoom = clamp((goalZoom * from) / to, cfg.zoom.min, cfg.zoom.max);
+          if (from !== to) {
+            if (flying) rig.zoom(Math.log(to / from) / Math.log(cfg.zoom.step));
+            else zoom = goalZoom = clamp((goalZoom * from) / to, cfg.zoom.min, cfg.zoom.max);
+          }
           // Угол между векторами, без скачка при пересечении ±π.
           const angle = Math.atan2(ax * by - ay * bx, ax * bx + ay * by);
           if (cfg.rotateStepDeg === undefined) {
@@ -648,8 +806,7 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
           return;
         }
         dragRotate(dx);
-        if (dragKind === 'right') dragPitch(dy);
-        else if (cfg.freePolar) goalFreePolar = clamp(goalFreePolar - dy * 0.005, cfg.freePolar.min, cfg.freePolar.max);
+        if (dragKind === 'right' || cfg.freePolar || flying) dragPitch(dy);
       };
       const onUp = (e: PointerEvent) => {
         if (touches.delete(e.pointerId)) {
@@ -687,7 +844,7 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
         if (e.button === 1) e.preventDefault();
       };
       const onKeyDown = (e: KeyboardEvent) => {
-        if (isEditable(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (ignoreCameraKey(e)) return;
         if (e.code === 'KeyQ' || e.code === 'KeyE') {
           const sign = e.code === 'KeyE' ? 1 : -1;
           if (cfg.rotateStepDeg !== undefined) {
@@ -695,11 +852,22 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
           } else rotHeld = sign;
           return;
         }
-        holdPan(e.code, true);
+        if (
+          e.code === 'ShiftLeft' ||
+          e.code === 'ShiftRight' ||
+          e.code === 'KeyR' ||
+          e.code === 'KeyF' ||
+          e.code === 'PageUp' ||
+          e.code === 'PageDown'
+        ) {
+          panHeld.add(e.code);
+          if (e.code.startsWith('Page')) e.preventDefault();
+        } else holdPan(e.code, true);
       };
       const onKeyUp = (e: KeyboardEvent) => {
         if (e.code === 'KeyQ' || e.code === 'KeyE') rotHeld = 0;
-        holdPan(e.code, false);
+        if (PAN_KEYS[e.code]) holdPan(e.code, false);
+        else panHeld.delete(e.code);
       };
       const onBlur = () => {
         rotHeld = 0;

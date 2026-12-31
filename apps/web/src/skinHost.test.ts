@@ -1,5 +1,6 @@
 import type { GameSession } from '@luprodo/game';
 import type { Renderer } from '@luprodo/render-core';
+import { applyVisualStyle } from '@luprodo/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SkinHost } from './skinHost';
 import { type AnySkin, skinEntry } from './skins';
@@ -40,7 +41,7 @@ function setup(preset?: AtmospherePreset) {
     dispose: vi.fn(),
     pick: vi.fn((x: number, y: number) => ({ point: { x, y: 0, z: y } })),
   });
-  const real = { ...renderer(), setPreset: vi.fn(), setNpcSpeed: vi.fn() };
+  const real = { ...renderer(), setPreset: vi.fn(), setNpcSpeed: vi.fn(), setVisualStyle: vi.fn() };
   const box = renderer();
   const entry = skinEntry(DEFAULT_SKIN);
   const module = (r: ReturnType<typeof renderer>): AnySkin => ({
@@ -91,6 +92,18 @@ const fail = () => {
 };
 
 describe('SkinHost (S4)', () => {
+  it('applies visual style before sync and changes it without restarting the renderer', async () => {
+    vi.stubGlobal('document', { documentElement: { dataset: { visualStyle: 'ink' } } });
+    const { host, real } = setup();
+    await host.show(DEFAULT_SKIN);
+    expect(real.setVisualStyle).toHaveBeenCalledBefore(real.sync);
+    applyVisualStyle('monolith');
+    expect(real.sync).toHaveBeenCalledOnce();
+    host.dispose();
+    applyVisualStyle('classic');
+    expect(real.setVisualStyle.mock.calls).toEqual([['ink'], ['monolith']]);
+  });
+
   it('starts in sakura and changes the atmosphere in place without touching state', async () => {
     const { host, real, mount, state, overlay, attach } = setup();
     await host.show(DEFAULT_SKIN);

@@ -62,8 +62,15 @@ export function disposeObject3D(
   });
 }
 
-/** Контекст `createThreeContext`: `setPixelRatio` всегда есть. */
-export type ThreeContext = ThreeCtx & Required<Pick<ThreeCtx, 'setPixelRatio'>>;
+/** Use the actual drawing context, not a second probe canvas or a browser/OS heuristic. */
+export function isSoftwareWebGL(gl: WebGLRenderingContext | WebGL2RenderingContext): boolean {
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  const renderer = (info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) || gl.getParameter(gl.RENDERER);
+  return /swiftshader|llvmpipe|softpipe|mesa offscreen|microsoft basic render/i.test(renderer);
+}
+
+export type ThreeContext = ThreeCtx &
+  Required<Pick<ThreeCtx, 'setPixelRatio'>> & { readonly softwareRenderer: boolean };
 
 export function createThreeContext(container: HTMLElement, opts: ThreeCtxOptions): ThreeContext {
   const parameters = {
@@ -73,6 +80,7 @@ export function createThreeContext(container: HTMLElement, opts: ThreeCtxOptions
   };
   let renderer = new THREE.WebGLRenderer(parameters);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  const softwareRenderer = isSoftwareWebGL(renderer.getContext());
   const canvas = renderer.domElement;
   canvas.style.display = 'block';
   canvas.style.width = '100%';
@@ -92,7 +100,8 @@ export function createThreeContext(container: HTMLElement, opts: ThreeCtxOptions
     const dpr = globalThis.devicePixelRatio || 1;
     if (typeof override === 'number') return override;
     if (override) return override(width, height, dpr);
-    return opts.pixelRatio ?? Math.min(dpr, opts.maxPixelRatio ?? 2);
+    const ratio = opts.pixelRatio ?? Math.min(dpr, opts.maxPixelRatio ?? 2);
+    return softwareRenderer ? Math.min(1, ratio) : ratio;
   };
 
   // Three recreates its caches on restore but leaves old geometry/texture
@@ -125,6 +134,7 @@ export function createThreeContext(container: HTMLElement, opts: ThreeCtxOptions
     canvas.addEventListener('webglcontextrestored', onRestored);
   }
   const ctx: ThreeContext = {
+    softwareRenderer,
     camera: fallbackCamera,
     get renderer() {
       return renderer;

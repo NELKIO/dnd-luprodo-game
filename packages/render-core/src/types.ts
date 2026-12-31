@@ -151,6 +151,8 @@ export interface CameraView {
   target: Vec3;
   /** Рыскание: направление взгляда по горизонтали, как `facing` (0 = взгляд на +Z). */
   yaw: number;
+  /** Manual height above the sampled floor. */
+  elevation?: number;
 }
 
 /** Прямоугольник, в котором держится точка фокуса камеры. */
@@ -163,6 +165,10 @@ export interface CameraBounds {
 
 export interface CameraRig {
   readonly kind: RigKind;
+  readonly freeFly: boolean;
+  setFreeFly(on: boolean): void;
+  /** Transient screen-plane displacement in metres. Zero cancels the impulse. */
+  shake(intensity: number, durationSec: number): void;
   readonly camera: RigCamera;
   /** Цель (точка фокуса) после сглаживания. Не изменять снаружи — только `focus`/`pan`. */
   readonly target: Readonly<THREE.Vector3>;

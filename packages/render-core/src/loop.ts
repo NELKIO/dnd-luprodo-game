@@ -108,6 +108,8 @@ export function createLoop(handlers: LoopHandlers, opts: LoopOptions = {}): Rend
   let rafId = -1;
   let last = -1;
   let nextFrameAt = -1;
+  let previousDt = 0;
+  let phaseError = 0;
 
   const active = () => running && !userPaused && !hiddenPaused;
 
@@ -212,7 +214,16 @@ export function createLoop(handlers: LoopHandlers, opts: LoopOptions = {}): Rend
         const n = accumulate(acc, dt, step, maxSub);
         for (let i = 0; i < n; i++) handlers.fixed(step);
       }
-      handlers.frame(dt, handlers.fixed ? acc.acc / step : 1, now);
+      // Smooth timestamp quantisation only within an uninterrupted refresh cadence.
+      // Pay back the sub-ms phase error; never smear a missed vsync into later frames.
+      // Simulation, interpolation alpha and FPS above always use the real clock.
+      let displayDt = dt;
+      if (!minInterval && dt > 0 && dt < maxDelta && Math.abs(dt - previousDt) < Math.min(0.0015, dt * 0.2)) {
+        displayDt = Math.min(maxDelta, 0.55 * previousDt + 0.45 * dt + 0.2 * phaseError);
+        phaseError += dt - displayDt;
+      } else phaseError = 0;
+      previousDt = displayDt;
+      handlers.frame(displayDt, handlers.fixed ? acc.acc / step : 1, now);
     },
   };
   return loop;

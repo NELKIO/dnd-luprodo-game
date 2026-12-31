@@ -70,6 +70,8 @@ export interface UiSettings {
   volume: { master: number; music: number; sfx: number };
   /** Множитель масштаба HUD поверх автоподгонки под окно. */
   uiScale: number;
+  /** Host-controlled NPC speed. Absent for profiles predating the unified settings. */
+  speed?: NpcSpeedMultiplier;
   reducedMotion: boolean;
   confirmRisk?: boolean;
   confirmEndTurn?: boolean;

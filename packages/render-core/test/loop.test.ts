@@ -138,6 +138,28 @@ describe('createLoop — видимость вкладки и ручная па�
 });
 
 describe('createLoop — maxFps', () => {
+  it.each([60, 75, 120, 144])('delivers every native %i Hz refresh, smoothing only sub-ms jitter', (hz) => {
+    const m = manualScheduler();
+    const dts: number[] = [];
+    const fixed: number[] = [];
+    const loop = createLoop(
+      { frame: (dt) => dts.push(dt), fixed: (dt) => fixed.push(dt) },
+      { scheduler: m.sched, maxFps: 0 },
+    );
+    loop.start();
+    for (let i = 0; i <= hz * 2; i++) m.frame((i * 1000) / hz + (i % 2 ? 0.4 : 0));
+    expect(dts).toHaveLength(2 * hz + 1);
+    expect(fixed).toHaveLength(120);
+    expect(Math.abs(dts.reduce((a, b) => a + b, 0) - 2)).toBeLessThan(0.0004);
+    expect(Math.max(...dts.slice(10).map((d) => Math.abs(d - 1 / hz)))).toBeLessThan(0.00025);
+    m.frame(2300);
+    expect(dts.at(-1)).toBe(0.1);
+    loop.pause();
+    loop.resume();
+    m.frame(3000);
+    expect(dts.at(-1)).toBe(0);
+    loop.stop();
+  });
   it('ограничивает 120 Гц rAF до ~60 FPS через фазовый дедлайн', () => {
     const m = manualScheduler();
     const times: number[] = [];

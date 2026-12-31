@@ -26,7 +26,14 @@ import type {
   RollBreakdown,
   Vec3,
 } from '@luprodo/rules';
-import { areaPoints, creatureDistance, distanceToPoint, featuresOf, toMeters } from '@luprodo/rules';
+import {
+  areaPoints,
+  creatureDistance,
+  distanceToPoint,
+  featuresOf,
+  isAttackActionPart,
+  toMeters,
+} from '@luprodo/rules';
 import * as THREE from 'three';
 import type { AnimState } from './characters/animator';
 import type { CharacterView } from './characters/loadCharacter';
@@ -45,8 +52,9 @@ import {
   type ProjectileKind,
   type ProjectileSystem,
 } from './vfx/projectile';
+import { accent, bossBlast } from './vfx/spectacle';
 import { meteorImpact } from './vfx/wave4aSpells';
-import { WAVE4B_CAPSTONES } from './vfx/wave4bCapstones';
+import { CAPSTONES, motifOf, WAVE4B_CAPSTONES } from './vfx/wave4bCapstones';
 
 // ─── Появление и уход существ (одно место для будущих событий A5) ───────────
 
@@ -108,7 +116,9 @@ export interface PresentApi {
   killBeat?(plan: BeatPlan): (() => void) | undefined;
   /** Read live: the player can change the setting during a packet. */
   reducedMotion?(): boolean;
-  shake(strength: number): void;
+  /** The stock scene routes shake through its controller. Alternate hosts may expose a timed camera directly. */
+  readonly camera?: { shake?: (intensity: number, durationSec: number) => void };
+  shake(strength: number, durationSec?: number): void;
   /** Короткая вспышка света в точке (попадание, взрыв): из пула источников сцены. */
   flash(at: THREE.Vector3, color: string, intensity?: number, seconds?: number): void;
   wait(ms: number): Promise<void>;
@@ -203,7 +213,8 @@ export function guardPresentApi(api: PresentApi, check: () => void): PresentApi 
       if (typeof v !== 'function') return v;
       return (...args: unknown[]) => {
         check();
-        if (p === 'shake' && t.reducedMotion?.()) return;
+        if ((p === 'shake' || p === 'hitStop') && t.reducedMotion?.()) return;
+        if (p === 'shake' && t.camera?.shake) return t.camera.shake?.(Number(args[0]), Number(args[1] ?? 0.26));
         return (v as (...a: unknown[]) => unknown).apply(t, args);
       };
     },
@@ -335,6 +346,10 @@ export function createPresenter(api: PresentApi, hooks: Hooks, opts: PresenterOp
     pannedTurnKey = currentTurnKey();
     for (const run of runs) run.camera?.dispose();
   };
+  const clearEffects = () => {
+    api.projectiles?.cancel?.();
+    api.particles?.combat?.cancel?.();
+  };
   const cancelAll = () => {
     for (const r of runs) {
       r.cancelled = true;
@@ -352,13 +367,17 @@ export function createPresenter(api: PresentApi, hooks: Hooks, opts: PresenterOp
       pending = undefined;
       pannedTurnKey = null;
       cancelAll();
-      api.particles?.combat?.cancel?.();
+      clearEffects();
     },
     async present(events) {
+      if (runs.size) clearEffects();
       cancelAll();
       const queue = api.session?.presentation;
       const gen = queue && 'generation' in queue ? Number(queue.generation) : undefined;
-      if (generation !== gen) pending = undefined;
+      if (generation !== gen) {
+        if (generation !== undefined) clearEffects();
+        pending = undefined;
+      }
       generation = gen;
       if (opts.followTurns) offPan ??= api.onCameraPan?.(yieldCamera);
       // A new local command reclaims the shot, not a continuation after a reaction.
@@ -403,6 +422,7 @@ export function createPresenter(api: PresentApi, hooks: Hooks, opts: PresenterOp
         await createRun(guardPresentApi(api, check), hooks, opts, check, run.camera)(events);
       } catch (err) {
         if (!(err instanceof PresentCancelled)) throw err;
+        if (!run.cancelled) clearEffects();
       } finally {
         if (runs.delete(run)) run.camera?.dispose();
       }
@@ -839,7 +859,8 @@ export function safeNpcSpeed(mult = 1): number {
 }
 
 export function actionAnimation(id: string, style: ActionStyle, twoHanded = false): AnimState {
-  if (CHANNEL.has(id)) return 'channel';
+  if (CHANNEL.has(id) || id === 'timeStop' || id === 'wish' || id === 'greaterDivineIntervention') return 'channel';
+  if (id === 'meteorSwarm' || id === 'constellationNova' || id === 'abyssalFirestorm') return 'elemental_burst';
   if (SMITE_CLEAVE.has(id)) return 'smite_cleave';
   if (WARD_GUARD.has(id)) return 'ward_guard';
   if (id === 'lichTouch') return 'cast';
@@ -1043,6 +1064,14 @@ function createRun(
     api.particles.combat?.wave(landPt, '#e8d8bc', 1.15, 0.28 / aiK);
   }
 
+  function keyLight(at: THREE.Vector3, color: string, peak: number, duration: number) {
+    const power = api.reducedMotion?.() ? peak * 0.46 : peak;
+    if (!api.particles.combat?.spectacle?.flash(at, color, power, duration)) api.flash(at, color, power, duration);
+  }
+  function freeze(seconds: number, tempo: number, minimum = 0.035) {
+    api.hitStop?.(THREE.MathUtils.clamp(seconds / tempo, minimum, 0.075));
+  }
+
   function epic(
     action: string,
     who: EntityId,
@@ -1054,16 +1083,37 @@ function createRun(
     const ground = api.point(who, 'feet') ?? undefined;
     const travel = action === 'boonOfDimensionalTravel' || action === 'boonDimensionalStep';
     const from = travel ? (departure ? new THREE.Vector3().copy(departure) : ground) : api.point(who, 'chest');
-    if (from)
-      api.particles.combat?.highSpell({
-        action,
-        from,
-        ground,
-        at: at ?? from,
-        targets,
-        targetGap,
-        speed: npcMult(who),
-      });
+    if (!from) return;
+    const id = motifOf(action),
+      speed = npcMult(who);
+    const fx = api.particles.combat;
+    const capstone = CAPSTONES.has(id);
+    if (capstone || id.startsWith('boonOf')) {
+      const color = accent(id);
+      if (capstone) {
+        if (!api.reducedMotion?.()) fx?.spectacle?.pulse(color, speed);
+        freeze(0.064, speed);
+        api.shake(0.32, 0.34 / speed);
+      }
+      if (ground && (id === 'holyNimbus' || id === 'greaterDivineIntervention'))
+        fx?.spectacle?.scar('sigil', ground, 3.8);
+      keyLight(
+        (travel || id === 'boonOfIrresistibleOffense') && at ? at : from,
+        color,
+        capstone ? 24 : 14,
+        0.48 / speed,
+      );
+    }
+    fx?.highSpell({
+      action,
+      from,
+      ground,
+      at: at ?? from,
+      targets,
+      targetGap,
+      reducedMotion: api.reducedMotion?.(),
+      speed,
+    });
   }
 
   function hasEpic(who: EntityId, feature: string, classId?: string) {
@@ -1108,6 +1158,7 @@ function createRun(
     customFlash = false,
     resisted?: 'resist' | 'immune' | 'vulnerable',
     heavy = false,
+    stagedImpact = false,
   ) {
     const tc = api.character(target);
     const chest = api.point(target, 'chest');
@@ -1127,8 +1178,9 @@ function createRun(
           api.particles.combat?.slash(chest, type, tempo);
         if (crit) api.particles.combat?.crit(chest, tempo);
         const glow = FLASH_OF[type];
-        if (!customFlash && (glow || resisted || crit || lethal))
-          api.flash(chest, glow ?? '#ffda85', (crit || lethal ? 10 : 6) * strength, 0.35 / tempo);
+        if (!customFlash && !stagedImpact && (crit || lethal))
+          keyLight(chest, glow ?? '#ffda85', 16 * strength, 0.35 / tempo);
+        else if (!customFlash && (glow || resisted)) api.flash(chest, glow ?? '#ffda85', 6 * strength, 0.35 / tempo);
         if (resisted === 'resist')
           api.particles.combat?.wardDeflect(chest, null, 'projected', tc?.height ?? 1.7, tempo);
         if (resisted === 'vulnerable') api.particles.combat?.wave(chest, '#ff244d', 1.35, 0.26 / tempo, true);
@@ -1138,11 +1190,13 @@ function createRun(
       const feet = api.point(target, 'feet');
       if (feet) dustRing(api.particles, feet, lethal ? 0.85 : 0.5, lethal ? 24 : 10, tempo);
       if (crit || lethal) {
-        api.hitStop?.(Math.max(0.045, (lethal ? 0.075 : 0.055) / tempo));
-        api.shake(lethal ? 0.29 : 0.25);
+        if (!stagedImpact) {
+          freeze(lethal ? 0.075 : 0.055, tempo, 0.045);
+          api.shake(lethal ? 0.31 : 0.21, 0.23 / tempo);
+        }
         if (feet && lethal) api.particles.combat?.wave(feet, '#ffc056', 1.8, 0.56 / tempo);
-      } else if (resisted !== 'resist') {
-        api.hitStop?.(0.028 / tempo);
+      } else if (!stagedImpact && resisted !== 'resist') {
+        freeze(0.035, tempo);
         api.shake(0.09);
       }
     }
@@ -1764,10 +1818,21 @@ function createRun(
           const c = api.session.getState().entities[e.who];
           const feature =
             c &&
-            featuresOf(c, api.session.content).find(
-              (id) => WAVE4B_CAPSTONES.has(id) && id.startsWith('boonOf') === (e.level === 19),
+            featuresOf(c, api.session.content).find((id) =>
+              e.level === 19 ? id.startsWith('boonOf') && WAVE4B_CAPSTONES.has(id) : CAPSTONES.has(id),
             );
-          if (feature) epic(feature, e.who);
+          if (feature) {
+            const feet = api.point(e.who, 'feet');
+            if (feet)
+              api.particles.combat?.spectacle?.anticipate(
+                feet,
+                accent(feature),
+                npcMult(e.who),
+                !!api.reducedMotion?.(),
+              );
+            await api.wait(sp(150, e.who));
+            epic(feature, e.who);
+          }
         }
         return;
       }
@@ -1935,6 +2000,61 @@ function createRun(
       return camera.acquire(at ?? aim ?? origin);
     }
     const ready = compose();
+    const level = decl.slotLevel ?? (committed?.t === 'castCommitted' ? committed.level : def?.spell?.level) ?? 0;
+    const caster = api.session.getState?.()?.entities?.[actId];
+    const spent = (res: string) =>
+      group.some((e) => e.t === 'resource' && e.who === actId && e.res === res && e.delta < 0);
+    // Resolve passive L20 augments before the wind-up, but only release after a successful cast.
+    function augmentation() {
+      if (action === 'magicalCunning' && hasEpic(actId, 'eldritchMaster', 'warlock')) return 'eldritchMaster';
+      if (action === 'rage' && hasEpic(actId, 'primalChampion', 'barbarian')) return 'primalChampion';
+      if (action === 'flurryOfBlows' && hasEpic(actId, 'bodyAndMind', 'monk')) return 'bodyAndMind';
+      if (action === 'wildShape' && hasEpic(actId, 'archdruid', 'druid')) return 'archdruid';
+      if (action === 'divineIntervention' && variant === 'wish') return 'greaterDivineIntervention';
+      if (
+        def?.costs?.some((cost) => cost.res === 'sorceryPoints') &&
+        !spent('sorceryPoints') &&
+        hasEpic(actId, 'arcaneApotheosis', 'sorcerer') &&
+        caster?.statuses.some((s) => s.statusId === 'innateSorcery')
+      )
+        return 'arcaneApotheosis';
+      return undefined;
+    }
+    const augment = augmentation();
+    const motif = augment ?? motifOf(action);
+    const special = CAPSTONES.has(motif) || motif.startsWith('boonOf');
+    const blade =
+      action === 'bladeOfDisaster' || action === 'commandBladeOfDisaster' || action === 'bladeOfDisasterStrike';
+    const spellBlast =
+      level >= 6 &&
+      (style === 'area' ||
+        def?.tags.includes('harmful') ||
+        [
+          'sunburst',
+          'earthquake',
+          'disintegrate',
+          'chainLightning',
+          'psychicScream',
+          'weird',
+          'stormOfVengeance',
+          'bladeOfDisaster',
+        ].includes(action) ||
+        group.some((e) => e.t === 'damage'));
+    const nuke = bossBlast(action);
+    const stagedImpact =
+      spellBlast ||
+      nuke ||
+      action === 'fireball' ||
+      action === 'divineSmite' ||
+      action === 'meteorSwarm' ||
+      action === 'powerWordKill';
+    const reduced = () => !!api.reducedMotion?.();
+    const spectacle = api.particles.combat?.spectacle;
+    const ink = accent(motif, (dtype && FLASH_OF[dtype]) || (special || DIVINE.has(action) ? '#ffd761' : '#aa7aff'));
+    if (level >= 4 || special || nuke) {
+      const feet = api.point(actId, 'feet');
+      if (feet) spectacle?.anticipate(feet, ink, aiK, reduced());
+    }
     await api.wait(sp(160, actId)); // поворот
     if (decl.slotLevel !== undefined || def?.tags.includes('spell') || DIVINE.has(action)) {
       const feet = api.point(actId, 'feet');
@@ -1963,23 +2083,9 @@ function createRun(
     // Some features augment a different action; do not require a fictitious second declaration.
     function epicRelease() {
       if (WAVE4B_CAPSTONES.has(action)) return;
-      const caster = api.session.getState?.()?.entities?.[actId];
+      if ((level >= 7 || nuke) && !reduced()) spectacle?.pulse(ink, aiK);
+      if (augment) epic(augment, actId);
       if (!caster) return;
-      const spent = (res: string) =>
-        group.some((e) => e.t === 'resource' && e.who === actId && e.res === res && e.delta < 0);
-      if (action === 'magicalCunning' && hasEpic(actId, 'eldritchMaster', 'warlock')) epic('eldritchMaster', actId);
-      if (action === 'rage' && hasEpic(actId, 'primalChampion', 'barbarian')) epic('primalChampion', actId);
-      if (action === 'flurryOfBlows' && hasEpic(actId, 'bodyAndMind', 'monk')) epic('bodyAndMind', actId);
-      if (action === 'wildShape' && hasEpic(actId, 'archdruid', 'druid')) epic('archdruid', actId);
-      if (action === 'divineIntervention' && variant === 'wish') epic('greaterDivineIntervention', actId);
-      if (
-        def?.costs?.some((cost) => cost.res === 'sorceryPoints') &&
-        !spent('sorceryPoints') &&
-        hasEpic(actId, 'arcaneApotheosis', 'sorcerer') &&
-        caster.statuses.some((s) => s.statusId === 'innateSorcery')
-      )
-        epic('arcaneApotheosis', actId);
-      const level = decl.slotLevel ?? def?.spell?.level;
       if (!level || level > 4 || !def?.spell || spent('spellSlot')) return;
       if ((level === 1 || level === 2) && caster.spellMastery?.[level] === action) return;
       if (level === 3 && def.spell.level === 3 && caster.signatureSpells?.includes(action))
@@ -2055,6 +2161,13 @@ function createRun(
 
     if (attackRolls.length) {
       let propIndex = 0;
+      const turn = api.session.getState?.()?.combat?.turn;
+      const fighter = caster?.classes?.find((c) => c.classId === 'fighter')?.level ?? 0;
+      // Extra Attack normally arrives as separate declarations, with post-spend economy.
+      const firstBeat =
+        turn?.actorId === actId && fighter >= 11 && def && isAttackActionPart(def)
+          ? Math.max(1, (fighter >= 20 ? 4 : 3) - turn.attacksLeft)
+          : 1;
       for (const [ri, rollEv] of attackRolls.entries()) {
         const resolved = rollEv;
         const r: RollBreakdown = resolved.roll;
@@ -2075,18 +2188,19 @@ function createRun(
         if (style === 'ranged') actor?.equipment?.wield('ranged');
         const weapon = actor?.equipment?.rangedKind;
         const bow = weapon === 'shortbow' || weapon === 'longbow';
+        const beat = firstBeat + ri;
         const variantIdx =
           anim === 'attack_heavy'
             ? actor?.equipment?.meleeKind === 'spear'
               ? 2
-              : ri % 2
+              : (beat - 1) % 2
             : anim === 'cast'
               ? 0
               : style === 'ranged'
                 ? bow
                   ? 0
                   : 1
-                : ri;
+                : beat - 1;
         // A ricochet belongs to the first cast, not a second hand animation.
         const continuation = ri > 0 && singleCast;
         const h = continuation ? null : play(actor, anim, variantIdx, actId);
@@ -2196,6 +2310,22 @@ function createRun(
           lastContact = destination.clone();
           await api.wait(sp(90, actId));
         }
+        if (blade && destination && from) {
+          const floor = target ? api.point(target, 'feet') : null;
+          api.particles.combat?.highSpell({
+            action: 'bladeOfDisaster',
+            from,
+            at: floor ?? destination,
+            speed: aiK,
+            reducedMotion: reduced(),
+          });
+          await api.wait(sp(150, actId));
+          check();
+          if (hitRoll) {
+            keyLight(destination, '#ff2352', 20, 0.36 / aiK);
+            api.shake(0.3, 0.28 / aiK);
+          }
+        }
         if (signature && destination && hitRoll && dmg.some((d) => d.target === target && d.resisted !== 'immune')) {
           const fx = api.particles.combat;
           const hand = api.point(actId, 'hand') ?? from;
@@ -2237,6 +2367,30 @@ function createRun(
           ),
         ]);
         epicCrit(r, target);
+        if (hitRoll && destination && !dmg.some((d) => d.target === target && d.resisted === 'immune')) {
+          if (!crit && ((level >= 6 && ri === 0) || blade)) freeze(0.058, aiK);
+          if (crit && !dmg.some((d) => d.target === target)) {
+            api.particles.combat?.crit(destination, aiK);
+            keyLight(destination, '#ffb634', 16, 0.33 / aiK);
+            freeze(0.055, aiK, 0.045);
+            api.shake(0.21, 0.23 / aiK);
+          }
+          if (
+            from &&
+            (style === 'ranged' || style === 'melee') &&
+            !isBeastBite &&
+            !blade &&
+            !def?.spell &&
+            !reduced()
+          ) {
+            api.particles.combat?.strike(from, destination, beat, ranged, crit, aiK);
+            if (fighter >= 20 && beat === 4) epic('threeExtraAttacks', actId, destination);
+            else if (beat >= 3 && !crit) {
+              api.particles.combat?.wave(destination, '#ffba28', beat === 3 ? 1.36 : 2.12, 0.42 / aiK, true);
+              api.shake(beat === 3 ? 0.15 : 0.24, 0.24 / aiK);
+            }
+          }
+        }
         // Урон куска — всем, кого он задел: цели броска (с критом броска), себе, шипам, брызгам.
         const struck = new Set<EntityId>();
         if (target && !hitRoll && !dmg.some((d) => d.target === target)) {
@@ -2387,12 +2541,26 @@ function createRun(
       const h = play(actor, anim, variantIdx, actId);
       await Promise.all([withTimeout(h.impact, sp(1400, actId)), ready]);
       if (releaseCue) impact([releaseCue]);
+      // Clip recovery runs during the spell and impact cues, not after them. In
+      // particular a held pose cannot add a second timeout to every cast.
+      const recovery = withTimeout(h.done, sp(400, actId)).catch(swallow);
       let settle: Promise<void> | undefined;
       const hand = api.point(actId, 'hand');
       const fx = api.particles.combat;
       const ground = api.point(actId, 'feet');
       const meteors = action === 'meteorSwarm' ? centers.slice(0, 4).map((p) => new THREE.Vector3().copy(p)) : [];
       epicRelease();
+      const victimFloor = firstTarget ? api.point(firstTarget, 'feet') : aim;
+      if (nuke && action !== 'deathKnightHellfireOrb') {
+        const damage = group.filter((e) => e.t === 'damage');
+        if (!damage.length || damage.some((d) => d.resisted !== 'immune' && d.resisted !== 'resist'))
+          freeze(0.065, aiK);
+        api.shake(0.56, 0.45 / aiK);
+      } else if (spellBlast && !meteors.length && action !== 'powerWordKill' && action !== 'fireball' && !special)
+        freeze(0.06, aiK);
+      if ((action === 'fingerOfDeath' || action === 'disintegrate') && victimFloor)
+        spectacle?.scar('rift', victimFloor, 1.81);
+      if (action === 'wish' && ground) spectacle?.scar('sigil', ground, 4.2);
       if (
         (action === 'powerWordKill' || action === 'powerWordHeal') &&
         targetIds.length > 1 &&
@@ -2431,6 +2599,10 @@ function createRun(
           const chest = api.point(id, 'chest');
           if (chest) fx?.wardDeflect(chest, origin, 'projected', api.character(id)?.height ?? 1.7, aiK);
         }
+      } else if (action === 'constellationNova' && aim) {
+        fx?.highSpell({ action: 'sunburst', from: hand ?? aim, at: aim, radius: area, speed: aiK });
+        keyLight(aim.clone().add(UP_VEC), ink, 26, 0.49 / aiK);
+        spectacle?.scar('sigil', aim, area * 0.62);
       } else if (EPIC_NOVAS.has(action) && ground) {
         const radius = Math.max(2, area);
         if (action === 'searingBurst') {
@@ -2443,13 +2615,12 @@ function createRun(
           fx?.sonicChime(ground, radius, '#ffc651', aiK);
           fx?.wave(ground, '#af54ff', radius, 0.54 / aiK);
         }
-        api.flash(
+        keyLight(
           origin ?? ground,
           action === 'disruptLife' ? '#52ffdc' : action === 'eclipseWave' ? '#df8aff' : '#ffd047',
-          13,
+          22,
           0.42 / aiK,
         );
-        api.shake(0.19);
       } else if (WAVE4B_CAPSTONES.has(action)) {
         const pts = targetIds.map((id) => api.point(id, 'chest')).filter((p): p is THREE.Vector3 => !!p);
         epic(action, actId, aim, pts, blinkFrom);
@@ -2461,6 +2632,7 @@ function createRun(
           from: hand ?? origin ?? at,
           at,
           centers: meteors,
+          reducedMotion: reduced(),
           radius: def ? area : 12,
           speed: aiK,
         });
@@ -2477,8 +2649,7 @@ function createRun(
         if (action === 'grandCarillon') {
           const targets = targetIds.map((id) => api.point(id, 'chest')).filter((p): p is THREE.Vector3 => p !== null);
           fx?.highSpell({ action, from: castFrom, at: ground ?? castFrom, targets, speed: aiK });
-          api.flash(castFrom, '#ffde82', 15, 0.5 / aiK);
-          api.shake(0.28);
+          keyLight(castFrom, '#ffde82', 22, 0.5 / aiK);
           await api.wait(sp(260, actId));
         } else if (action === 'chainLightning') {
           const pts = targetIds.map((id) => api.point(id, 'chest')).filter((p): p is THREE.Vector3 => p !== null);
@@ -2490,7 +2661,8 @@ function createRun(
             targets: pts.length ? pts : [primary],
             speed: aiK,
           });
-          for (const p of pts.length ? pts : [primary]) api.flash(p, '#70ecff', 14, 0.42 / aiK);
+          keyLight(primary, '#70ecff', 24, 0.38 / aiK);
+          for (const p of pts.slice(1, 4)) api.flash(p, '#70ecff', 14, 0.42 / aiK);
           api.shake(0.3);
           await api.wait(sp(280, actId));
         } else if (action === 'disintegrate') {
@@ -2504,7 +2676,7 @@ function createRun(
                 (ev.t === 'statusApplied' && ev.statusId === 'disintegrated'),
             );
           fx?.highSpell({ action, from: castFrom, at: atPt, lethal, speed: aiK });
-          api.flash(atPt, lethal ? '#78ff92' : '#2eff62', 16, 0.5 / aiK);
+          keyLight(atPt, lethal ? '#78ff92' : '#2eff62', 21, 0.5 / aiK);
           api.shake(0.36);
           await api.wait(sp(280, actId));
         } else if (
@@ -2570,6 +2742,7 @@ function createRun(
             : (aim ?? ground ?? castFrom);
           if (isRing) {
             const rad = hazard?.radius ?? (action === 'bladeBarrier' ? 9 : 3);
+            if (action === 'wallOfIce') spectacle?.scar('frost', basePt, rad);
             fx?.highSpell({ action, from: castFrom, at: basePt, variant: 'ring', radius: rad, speed: aiK });
           } else {
             const dir = direction ? new THREE.Vector3(direction.x, 0, direction.z) : new THREE.Vector3(1, 0, 0);
@@ -2578,6 +2751,7 @@ function createRun(
             const endPt = hazard?.end
               ? new THREE.Vector3(hazard.end.x, hazard.end.y, hazard.end.z)
               : basePt.clone().addScaledVector(dir, Math.min(18, area || 12));
+            if (action === 'wallOfIce') spectacle?.scar('frost', basePt.clone().lerp(endPt, 0.5), 2.6);
             fx?.highSpell({
               action,
               from: castFrom,
@@ -2607,6 +2781,8 @@ function createRun(
           else dir.normalize();
           const len = Math.max(3, area || (action === 'poisonBreath' ? 4.5 : 18));
           const atPt = castFrom.clone().addScaledVector(dir, len);
+          if (action === 'coneOfCold' && ground)
+            spectacle?.scar('frost', ground.clone().addScaledVector(dir, len * 0.68), len * 0.25);
           const pts = targetIds.map((id) => api.point(id, 'chest')).filter((p): p is THREE.Vector3 => p !== null);
           fx?.highSpell({
             action,
@@ -2616,7 +2792,7 @@ function createRun(
             radius: len,
             speed: aiK,
           });
-          api.flash(
+          keyLight(
             castFrom.clone().addScaledVector(dir, len * 0.45),
             action === 'prismaticSpray'
               ? '#ff78e8'
@@ -2628,7 +2804,7 @@ function createRun(
             15,
             0.56 / aiK,
           );
-          api.shake(action === 'prismaticSpray' ? 0.34 : 0.28);
+          if (!nuke) api.shake(action === 'prismaticSpray' ? 0.34 : 0.28, 0.44 / aiK);
           await api.wait(sp(280, actId));
         } else if ((action === 'wallOfStone' || action === 'wallOfForce') && hazard?.end) {
           const at = new THREE.Vector3().copy(hazard.center);
@@ -2638,7 +2814,7 @@ function createRun(
           const atPt = (firstTarget ? api.point(firstTarget, 'chest') : null) ?? aim ?? castFrom;
           const lethal = group.some((ev) => ev.t === 'life' && ev.state === 'dead');
           fx?.highSpell({ action, from: castFrom, at: atPt, lethal, speed: aiK });
-          api.flash(atPt, '#2eff6e', 16, 0.52 / aiK);
+          keyLight(atPt, '#2eff6e', 22, 0.52 / aiK);
           api.shake(lethal ? 0.38 : 0.28);
           await api.wait(sp(280, actId));
         } else if (
@@ -2715,7 +2891,12 @@ function createRun(
                     : action === 'frightfulPresence' || action === 'shadowDash'
                       ? '#ff2240'
                       : '#ffe074';
-          api.flash(atPt.clone().add(new THREE.Vector3(0, 1.1, 0)), fCol, 15, 0.56 / aiK);
+          if (action === 'fireStorm' || action === 'detonateFireball') {
+            const floor = firstCenter ? new THREE.Vector3().copy(firstCenter) : atPt;
+            spectacle?.scar('molten', floor, rad * 0.58, !reduced());
+            if (!reduced()) fx?.detonation(floor, rad, aiK, false);
+          }
+          keyLight(atPt.clone().addScaledVector(UP_VEC, 1.1), fCol, 19, 0.56 / aiK);
           if (
             action === 'fireStorm' ||
             action === 'detonateFireball' ||
@@ -2818,8 +2999,9 @@ function createRun(
                                 : action === 'befuddlement'
                                   ? '#ff38b4'
                                   : '#ffe066';
-          api.flash(atPt.clone().add(new THREE.Vector3(0, 1.1, 0)), fCol, action === 'sunburst' ? 18 : 15, 0.58 / aiK);
-          if (action === 'earthquake') api.shake(0.48);
+          if (action === 'sunburst') spectacle?.scar('sigil', atPt, 4.8);
+          keyLight(atPt.clone().addScaledVector(UP_VEC, 1.1), fCol, action === 'sunburst' ? 32 : 15, 0.58 / aiK);
+          if (action === 'earthquake') api.shake(0.66, 0.58 / aiK);
           else if (action === 'sunburst') api.shake(0.42);
           else if (
             action === 'incendiaryCloud' ||
@@ -2846,12 +3028,19 @@ function createRun(
               ),
             )
             .filter((p): p is THREE.Vector3 => p !== null);
+          const zone =
+            action === 'weird' ||
+            action === 'stormOfVengeance' ||
+            action === 'bladeOfDisaster' ||
+            action === 'deathKnightHellfireOrb';
+          const anchor =
+            action === 'timeStop' || action === 'wish'
+              ? ground
+              : zone && firstCenter
+                ? new THREE.Vector3().copy(firstCenter)
+                : null;
           const atPt =
-            pts[0] ??
-            (hazard ? new THREE.Vector3(hazard.center.x, hazard.center.y, hazard.center.z) : null) ??
-            aim ??
-            ground ??
-            castFrom;
+            anchor ?? pts[0] ?? (hazard ? new THREE.Vector3().copy(hazard.center) : null) ?? aim ?? ground ?? castFrom;
           const rad =
             action === 'circleOfDeath'
               ? Math.max(6, area || 18)
@@ -2860,6 +3049,8 @@ function createRun(
                 : (hazard?.radius ?? Math.max(1.8, area || 3));
           fx?.highSpell({
             action,
+            ground: ground ?? undefined,
+            reducedMotion: reduced(),
             from: castFrom,
             at: atPt,
             targets: pts.length ? pts : [atPt],
@@ -2885,7 +3076,22 @@ function createRun(
                         : action === 'ottoIrresistibleDance' || action === 'massSuggestion' || action === 'mentalPrison'
                           ? '#ff78d8'
                           : '#c48eff';
-          api.flash(atPt.clone().add(new THREE.Vector3(0, 1.0, 0)), flashCol, 13, 0.5 / aiK);
+          const execution = action === 'powerWordKill',
+            hellfire = action === 'deathKnightHellfireOrb';
+          if (execution || hellfire) {
+            await api.wait(sp(execution ? 320 : 406, actId));
+            check();
+            if (execution && victimFloor) spectacle?.scar('rift', victimFloor, 2.52);
+            if (hellfire) spectacle?.scar('molten', atPt, 3.4, !reduced());
+            freeze(0.075, aiK);
+            api.shake(execution ? 0.63 : 0.51, 0.4 / aiK);
+          } else if (action === 'stormOfVengeance' || action === 'psychicScream') api.shake(0.37, 0.44 / aiK);
+          keyLight(
+            execution ? atPt : atPt.clone().add(UP_VEC),
+            accent(action, flashCol),
+            level >= 7 || execution || hellfire ? 24 : 13,
+            0.5 / aiK,
+          );
           if (
             action === 'circleOfDeath' ||
             action === 'destructiveWave' ||
@@ -2894,7 +3100,7 @@ function createRun(
           ) {
             api.shake(0.36);
           }
-          await api.wait(sp(250, actId));
+          if (!execution && !hellfire) await api.wait(sp(250, actId));
         }
       } else if ((action === 'thunderwave' || action === 'thunderclap') && ground) {
         fx?.thunder(ground, area, aiK);
@@ -2936,7 +3142,8 @@ function createRun(
         if (at) {
           const fire = decl.action === 'searingSmite';
           fx?.smite(at, fire, aiK);
-          api.flash(at.clone().setY(at.y + 1), fire ? '#ff5112' : '#ffe785', 16, 0.48 / aiK);
+          keyLight(at.clone().setY(at.y + 1), fire ? '#ff5112' : '#ffe785', 23, 0.48 / aiK);
+          if (!fire && !spellBlast) freeze(0.048, aiK);
           api.shake(0.34);
         }
       } else if (
@@ -2989,6 +3196,7 @@ function createRun(
       } else if (decl.action === 'iceStorm' && aim) {
         const rad = hazard?.radius ?? area;
         fx?.iceStorm(aim, rad, aiK);
+        spectacle?.scar('frost', aim, rad * 0.78);
         api.flash(aim.clone().add(new THREE.Vector3(0, 1.4, 0)), '#9ce8ff', 15, 0.58 / aiK);
         api.shake(0.36);
         await api.wait(sp(320, actId));
@@ -3452,9 +3660,11 @@ function createRun(
             flameCone(api.particles, hand, dir, len, aiK);
             if (action === 'obsidianBreath' || action === 'spiritBreath') {
               fx?.wave(hand, action === 'spiritBreath' ? '#9ffaff' : '#ff421c', 1.3, 0.32 / aiK, true);
-              if (action === 'obsidianBreath') api.shake(0.2);
+              if (action === 'obsidianBreath') fx?.wave(hand, '#ffed93', 1.8, 0.56 / aiK);
             }
-            api.flash(hand.clone().addScaledVector(dir, len * 0.45), '#ff7a24', 12, 0.9 / aiK);
+            if (nuke && ground)
+              spectacle?.scar('molten', ground.clone().addScaledVector(dir, len * 0.68), len * 0.22, !reduced());
+            keyLight(hand.clone().addScaledVector(dir, len * 0.45), '#ff7a24', nuke ? 24 : 12, 0.9 / aiK);
           } else
             impactBurst(
               api.particles,
@@ -3474,10 +3684,16 @@ function createRun(
             if (decl.action === 'fireball') {
               const flyTo = at.clone().add(new THREE.Vector3(0, 0.35, 0));
               if (await fire('fireBolt', hand, flyTo, { speed: 20 * aiK })) settle = api.wait(sp(320, actId));
-              api.shake(0.52);
+              check();
+              api.shake(0.29, 0.31 / aiK);
+              freeze(level >= 6 ? 0.061 : 0.041, aiK);
+            }
+            if (action === 'fireball' || action === 'abyssalFirestorm') {
+              if (!reduced()) fx?.detonation(at, len, aiK, false);
+              spectacle?.scar('molten', at, len * 0.56, !reduced());
             }
             fireball(api.particles, at, len / 4, decl.action === 'fireball' ? len : undefined, aiK);
-            api.flash(at, '#ff8a2a', 14, 0.7 / aiK);
+            keyLight(at.clone().add(UP_VEC), '#ff8a2a', 24, 0.62 / aiK);
           } else
             impactBurst(api.particles, at.add(new THREE.Vector3(0, 0.5, 0)), dtype ?? 'force', undefined, true, aiK);
         }
@@ -3631,6 +3847,7 @@ function createRun(
               spectral,
               e.resisted,
               e.amount >= 12 || /smite/i.test(action),
+              stagedImpact,
             ).catch(swallow);
           }
         }
@@ -3658,14 +3875,24 @@ function createRun(
           const landing = meteorImpact(i);
           await api.wait((1000 * (landing - elapsed)) / aiK);
           elapsed = landing;
-          api.flash(center.clone().add(UP_VEC), '#ff8129', 15, 0.4 / aiK);
-          api.shake(i ? 0.19 : 0.34);
+          check();
+          keyLight(center.clone().add(UP_VEC), '#ff8129', 32, 0.49 / aiK);
+          if (!reduced()) {
+            fx?.detonation(center, def ? area : 12, aiK, true);
+            fireball(api.particles, center, 1.3, undefined, aiK);
+          }
+          spectacle?.scar('molten', center, 4.2, !reduced());
+          if (i === 0 || i === meteors.length - 1) freeze(0.075, aiK);
+          api.shake(i === meteors.length - 1 ? 0.72 : 0.57, 0.53 / aiK);
           contact(batches[i] ?? [], center);
         }
       } else contact(group, style === 'area' && aim ? aim : hand);
-      await (settle ?? api.wait(sp(180, actId)));
+      // High spells already have their own contact timing. Keep the short hold
+      // for instant casts and for the final meteor, never for a decal's lifetime.
+      if (settle) await settle;
+      else if (!HIGH_SPELLS.has(action) || meteors.length) await api.wait(sp(180, actId));
       for (const e of group) if (!handled.has(e)) await presentEvent(e, false, actId);
-      await withTimeout(h.done, sp(400, actId));
+      await recovery;
       return;
     }
     for (const e of group) if (!handled.has(e)) await presentEvent(e, false, actId);

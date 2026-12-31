@@ -1,9 +1,4 @@
-/**
- * `@luprodo/skin-s4` — скин S4 «Пиксель-арт 3D» (HD-2D / сакура и лунные сумерки):
- * внутреннее разрешение `internalHeight` 450/360 с целочисленным nearest-neighbor апскейлом, без MSAA,
- * орто-изометрия `isoFixed` со снапом к сетке пикселей и поворотом 90°, анти-фликер обводка и стабильные огни,
- * 32-цветные палитры со спокойным Байером 4×4, и читаемый тёмно-сланцевый RPG UI поверх `bg3`.
- */
+/** S4 perspective renderer: independent live render styles and seasonal presets. */
 import type { SkinModule } from '@luprodo/render-core';
 import type { UiOverrides } from '@luprodo/ui';
 import { createS4Renderer } from './renderer';
@@ -53,6 +48,7 @@ export {
   type S4OutlineSettings,
   type S4PaletteDitherSettings,
   type S4Settings,
+  type VisualStyleId,
 } from './settings';
 export {
   createLightStabilizer,

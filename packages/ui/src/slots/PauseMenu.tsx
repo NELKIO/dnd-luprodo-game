@@ -11,6 +11,7 @@ import { useSessionValue, useSettings, useUi, useWindows } from '../context';
 import { HOUSE_RULE_KEYS, type HouseRules } from '../gameTypes';
 import { LANGS, useT } from '../i18n/useT';
 import type { SlotProps } from '../types';
+import { VisualStylePicker } from '../visualStyle';
 import { ForkButton } from './TurnForkPanel';
 
 function Row(props: { label: string; children: ReactNode }) {
@@ -94,17 +95,32 @@ export function SettingsPanel(props: { rules: HouseRules; editRules?: (r: HouseR
         ))}
         <SectionTitle>{t('ui.settings.interface')}</SectionTitle>
         {!mobile ? (
-          <Row label={t('ui.settings.uiScale')}>
-            <Slider
-              value={settings.uiScale}
-              min={0.75}
-              max={1.5}
-              step={0.05}
-              label={t('ui.settings.uiScale')}
-              format={(v) => `${Math.round(v * 100)}%`}
-              onChange={(v) => setSettings((s) => ({ ...s, uiScale: v }))}
-            />
-          </Row>
+          <>
+            <Row label={t('ui.settings.uiScale')}>
+              <Slider
+                value={settings.uiScale}
+                min={0.7}
+                max={1.4}
+                step={0.05}
+                label={t('ui.settings.uiScale')}
+                format={(v) => `${Math.round(v * 100)}%`}
+                onChange={(v) => setSettings((s) => ({ ...s, uiScale: v }))}
+              />
+            </Row>
+            <div className="lp-seg lp-scale-steps">
+              {[75, 85, 100, 115, 130].map((percent) => (
+                <button
+                  type="button"
+                  key={percent}
+                  className={`lp-seg__opt ${settings.uiScale === percent / 100 ? 'is-active' : ''}`}
+                  aria-pressed={settings.uiScale === percent / 100}
+                  onClick={() => setSettings((s) => ({ ...s, uiScale: percent / 100 }))}
+                >
+                  {`${percent}%`}
+                </button>
+              ))}
+            </div>
+          </>
         ) : null}
         {(['confirmRisk', 'confirmEndTurn'] as const).map((key) => (
           <Row key={key} label={t(`ui.settings.${key}`)}>
@@ -125,6 +141,20 @@ export function SettingsPanel(props: { rules: HouseRules; editRules?: (r: HouseR
         <small className="lp-settings__motion-hint">{t('ui.settings.motionHint')}</small>
       </div>
       <div className="lp-settings__col">
+        <SectionTitle>{t('ui.settings.visualStyle')}</SectionTitle>
+        <VisualStylePicker lang={settings.lang} />
+        {!mobile && (
+          <>
+            <SectionTitle>{t('ui.settings.camera')}</SectionTitle>
+            <div className="lp-camera-hint">
+              {(['fly', 'height', 'center', 'look'] as const).map((action, i) => (
+                <span key={action}>
+                  <kbd>{['V', 'R/F', 'H', t('ui.settings.rmb')][i]}</kbd> {t(`ui.camera.${action}`)}
+                </span>
+              ))}
+            </div>
+          </>
+        )}
         <SectionTitle>{t('ui.settings.houseRules')}</SectionTitle>
         {HOUSE_RULE_KEYS.map((k) => (
           <Row key={k} label={t(`ui.settings.hr.${k}`)}>

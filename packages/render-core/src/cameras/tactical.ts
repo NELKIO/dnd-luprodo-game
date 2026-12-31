@@ -5,7 +5,7 @@
 import type { EntityId, Vec3 } from '@luprodo/rules';
 import * as THREE from 'three';
 import type { CameraBounds, CameraMode, CameraRig, RendererCamera, ViewHost } from '../types';
-import { createRig, type RigInternals } from './rig';
+import { createRig, ignoreCameraKey, type RigInternals } from './rig';
 
 export interface TacticalRigOptions {
   minDist?: number;
@@ -23,13 +23,14 @@ export interface TacticalRigOptions {
 export function createTacticalRig(ctx: ViewHost, opts: TacticalRigOptions = {}): RigInternals {
   const camera = new THREE.PerspectiveCamera(opts.fov ?? 40, 1, 0.1, 600);
   const polar = opts.polar ?? 0.14;
-  const minDist = opts.minDist ?? 14;
-  const maxDist = opts.maxDist ?? 52;
+  const minDist = opts.minDist ?? 2.2;
+  const maxDist = opts.maxDist ?? 56;
   return createRig(ctx, {
     kind: 'tactical',
     camera,
     zoom: { min: minDist, max: maxDist, initial: opts.initialDist ?? 34, step: 1.15 },
-    polarFor: () => polar,
+    freePolar: { min: THREE.MathUtils.degToRad(8), max: THREE.MathUtils.degToRad(82), initial: polar },
+    polarFor: (_, angle) => angle,
     yaw: 0,
     rotateSpeedDeg: 110,
     panSpeed: 2,
@@ -48,10 +49,16 @@ export interface CameraControllerOptions {
   /** Позиция существа для `focus({ entity })` (обычно `session.live.get(id)?.pos`). */
   resolveEntity?: (id: EntityId) => Vec3 | undefined;
   onUserPan?: () => void;
+  resolveHome?: () => Vec3 | undefined;
+  reducedMotion?: () => boolean;
 }
 
 export interface CameraController extends RendererCamera {
   readonly mode: CameraMode;
+  readonly freeFly: boolean;
+  setFreeFly(on: boolean): void;
+  toggleFreeFly(): void;
+  shake(intensity: number, durationSec: number): void;
   /** Активный риг. */
   readonly rig: CameraRig;
   /** Sample before smoothing each frame. The release function only stops this particular track. */
@@ -82,6 +89,8 @@ export function createCameraController(_host: ViewHost, opts: CameraControllerOp
   };
   let offPan = rig.onUserPan?.(userPan);
   rig.activate();
+  const initialTarget = rig.target.clone();
+  let homeEntity: EntityId | undefined;
 
   const ctl: CameraController = {
     get mode() {
@@ -90,9 +99,25 @@ export function createCameraController(_host: ViewHost, opts: CameraControllerOp
     get rig() {
       return rig;
     },
+    get freeFly() {
+      return rig.freeFly;
+    },
+    setFreeFly(on) {
+      if (on === rig.freeFly) return;
+      userPan();
+      rig.setFreeFly(on);
+    },
+    toggleFreeFly() {
+      ctl.setFreeFly(!rig.freeFly);
+    },
+    shake(intensity, durationSec) {
+      rig.shake(opts.reducedMotion?.() ? 0 : intensity, durationSec);
+    },
     setMode(m) {
+      rig.setFreeFly(false);
       const next = m === 'tactical' && opts.tactical ? opts.tactical : opts.free;
       if (next === rig) return;
+      rig.shake(0, 0);
       next.setView(rig.getView(), { instant: true });
       offPan?.();
       rig = next;
@@ -108,6 +133,8 @@ export function createCameraController(_host: ViewHost, opts: CameraControllerOp
       const p = t.point ?? (t.entity !== undefined ? opts.resolveEntity?.(t.entity) : undefined);
       if (p) {
         userPan();
+        rig.setFreeFly(false);
+        if (t.entity !== undefined) homeEntity = t.entity;
         rig.focus(p, { ...o, easeIn: true, grounded: t.point === undefined });
       }
     },
@@ -116,6 +143,7 @@ export function createCameraController(_host: ViewHost, opts: CameraControllerOp
       return () => listeners.delete(listener);
     },
     follow(source, options) {
+      if (rig.freeFly) return () => {};
       const config = { ...options, grounded: true };
       const sample = () => {
         const p = source();
@@ -145,20 +173,28 @@ export function createCameraController(_host: ViewHost, opts: CameraControllerOp
       dom = el;
       detachRig = rig.attach(el);
       const win = el.ownerDocument?.defaultView;
-      if (win && toggleKey) {
-        const onKey = (e: KeyboardEvent) => {
-          if (e.code !== toggleKey || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-          const t = e.target as HTMLElement | null;
-          if (
-            t &&
-            typeof t.tagName === 'string' &&
-            (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
-          )
-            return;
-          ctl.setMode(mode === 'free' ? 'tactical' : 'free');
+      // Handle V before the window's profile shortcut, but let document-level
+      // modal guards and editable fields keep priority.
+      const keys = typeof el.ownerDocument?.addEventListener === 'function' ? el.ownerDocument : win;
+      if (keys) {
+        const onKey = (event: Event) => {
+          const e = event as KeyboardEvent;
+          if (e.repeat || ignoreCameraKey(e)) return;
+          if (e.code === toggleKey) ctl.setMode(mode === 'free' ? 'tactical' : 'free');
+          else if (e.code === 'KeyV' && rig.camera instanceof THREE.PerspectiveCamera) {
+            e.preventDefault();
+            ctl.toggleFreeFly();
+          } else if (e.code === 'KeyH' || e.code === 'Home') {
+            e.preventDefault();
+            const point =
+              opts.resolveHome?.() ??
+              (homeEntity !== undefined ? opts.resolveEntity?.(homeEntity) : undefined) ??
+              initialTarget;
+            ctl.focus({ point });
+          }
         };
-        win.addEventListener('keydown', onKey);
-        detachKey = () => win.removeEventListener('keydown', onKey);
+        keys.addEventListener('keydown', onKey);
+        detachKey = () => keys.removeEventListener('keydown', onKey);
       }
       return () => {
         detachRig?.();

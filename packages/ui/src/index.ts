@@ -31,6 +31,7 @@ export { DndStore, type DragItem } from './dnd/dnd';
 export { createT, LANGS, type Lang, roman, TContext, type Translate, UI_STRINGS, useT } from './i18n/useT';
 export { handleGameKey, isTypingTarget, isWorldTarget, nextTrapIndex } from './keyboard';
 export { LAYOUTS, type LayoutConfig } from './layout/layouts';
+export { readUiSettings, saveUiSettings } from './preferences';
 export { CharacterSheet } from './slots/CharacterSheet';
 export { CombatBanner, CombatBannerCard, type CombatBannerProps } from './slots/CombatBannerOverlay';
 export { CombatLog, RollDetail } from './slots/CombatLog';
@@ -114,3 +115,11 @@ export {
   type UiWindows,
   type WorldToScreen,
 } from './types';
+export {
+  applyVisualStyle,
+  currentVisualStyle,
+  readVisualStyle,
+  subscribeVisualStyle,
+  type VisualStyleId,
+  VisualStylePicker,
+} from './visualStyle';

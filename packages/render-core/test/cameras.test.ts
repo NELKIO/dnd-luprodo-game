@@ -272,6 +272,206 @@ describe('grounded camera tracking', () => {
   });
 });
 
+describe('independent tilt, elevation and flight', () => {
+  function setup() {
+    const host = stubHost();
+    const { el, dom, win } = stubDom();
+    const free = createTacticalRig(host, {
+      initialDist: 15,
+      polar: 0.9,
+      bounds: boundsFromMap(MINI),
+      heightAt: () => 0,
+    });
+    const home = new THREE.Vector3(2, 0, 3);
+    const ctl = createCameraController(host, { free, tactical: createTacticalRig(host), resolveHome: () => home });
+    ctl.attach(dom);
+    ctl.focus({ point: home }, { instant: true });
+    const key = (code: string, down = true) => win.dispatch(down ? 'keydown' : 'keyup', ev({ code }));
+    const drag = (button: number, clientX: number, clientY: number) => {
+      el.dispatch('pointerdown', ev({ button }));
+      el.dispatch('pointermove', ev({ clientX, clientY }));
+      el.dispatch('pointerup', ev({ button }));
+      settle(ctl);
+    };
+    return { ctl, free, home, key, drag, win, cam: free.camera };
+  }
+  it.each([1, 2])('button %i covers the full orbit and maintains tilt while zooming', (button) => {
+    const { ctl, free, drag } = setup();
+    drag(button, 1000, 800);
+    expect(free.yaw).toBeCloseTo(8);
+    expect(free.polar / DEG).toBeCloseTo(8);
+    ctl.zoom(100);
+    settle(ctl);
+    expect(free.zoomValue).toBeCloseTo(2.2);
+    expect(free.polar / DEG).toBeCloseTo(8);
+    drag(button, 0, -800);
+    ctl.zoom(-100);
+    settle(ctl);
+    expect(free.zoomValue).toBeCloseTo(56);
+    expect(free.polar / DEG).toBeCloseTo(82);
+    ctl.dispose();
+  });
+  it('V detaches tracking, rotates about the eye, flies along the view vector and H returns to the current hero', () => {
+    const { ctl, free, home, key, win, cam, drag } = setup();
+    const start = cam.position.clone();
+    const track = vi.fn(() => home);
+    ctl.follow(track);
+    key('KeyV');
+    win.dispatch('keydown', ev({ code: 'KeyV', repeat: true }));
+    expect(ctl.freeFly).toBe(true);
+    expect(free.freeFly).toBe(true);
+    ctl.update(0.01);
+    expect(track).not.toHaveBeenCalled();
+    expect(cam.position).toEqual(start);
+    key('KeyW');
+    const direction = cam.getWorldDirection(new THREE.Vector3());
+    ctl.update(0.1);
+    expect(cam.position.clone().sub(start).distanceTo(direction.multiplyScalar(1.2))).toBeLessThan(1e-8);
+    expect(cam.position.y).toBeLessThan(start.y);
+    key('KeyW', false);
+    const eye = cam.position.clone();
+    drag(2, 40, -240);
+    expect(cam.position).toEqual(eye);
+    expect(free.pitch).toBeLessThan(0);
+    key('ShiftLeft');
+    key('ArrowUp');
+    ctl.update(0.1);
+    expect(cam.position.distanceTo(eye)).toBeCloseTo(1.2 * 2.2);
+    expect(cam.position.y).toBeGreaterThan(eye.y);
+    key('ArrowUp', false);
+    key('KeyD');
+    settle(ctl);
+    expect(cam.position.x).toBe(-80);
+    win.dispatch('blur', ev({}));
+    const distant = cam.position.clone();
+    home.set(6, 0, 5);
+    key('KeyH');
+    expect(ctl.freeFly).toBe(false);
+    ctl.update(1 / 120);
+    expect(cam.position.distanceTo(distant)).toBeLessThan(10);
+    settle(ctl);
+    expect(free.target).toEqual(home);
+    expect(free.polar / DEG).toBeCloseTo(82);
+    ctl.dispose();
+  });
+  it('R/F and Page keys preserve manual height across pans; Home clears it and flight respects the world box', () => {
+    const { ctl, key, free, cam, home } = setup();
+    key('KeyR');
+    settle(ctl, 60);
+    key('KeyR', false);
+    free.pan(1, 1);
+    settle(ctl);
+    expect(free.target.y).toBeCloseTo(9);
+    key('KeyF');
+    settle(ctl, 30);
+    key('KeyF', false);
+    settle(ctl);
+    expect(free.target.y).toBeCloseTo(4.5);
+    key('PageUp');
+    settle(ctl, 400);
+    key('PageUp', false);
+    expect(free.target.y).toBeCloseTo(32);
+    key('Home');
+    settle(ctl);
+    expect(free.target).toEqual(home);
+    ctl.toggleFreeFly();
+    key('PageDown');
+    settle(ctl);
+    key('PageDown', false);
+    expect(cam.position.y).toBe(0.5);
+    key('KeyR');
+    settle(ctl, 400);
+    key('KeyR', false);
+    expect(cam.position.y).toBe(65);
+    key('KeyO');
+    expect(ctl.mode).toBe('tactical');
+    expect(ctl.freeFly).toBe(false);
+    ctl.dispose();
+  });
+  it('filters stair steps, holds the last valid floor over voids and never pitches the camera for a wall', () => {
+    const host = stubHost();
+    const heightAt = (x: number) => (x < 1 ? 0 : x < 2 ? 3 : Number.NaN);
+    const free = createTacticalRig(host, { heightAt, terrainAt: heightAt, polar: 1.2, initialDist: 12 });
+    free.pan(-1.5, 0);
+    free.update(0.1);
+    expect(free.target.y).toBe(0);
+    free.update(1 / 60);
+    free.update(1 / 60);
+    expect(free.goal.target.y).toBeLessThan(1);
+    settle(free);
+    expect(free.target.y).toBeCloseTo(3);
+    free.pan(-2, 0);
+    settle(free);
+    expect(free.target.y).toBeCloseTo(3);
+    expect(free.polar).toBeCloseTo(1.2);
+    free.dispose();
+  });
+  it('pre-lifts the eye before a ledge during rotation without tilting or clipping', () => {
+    const terrainAt = (x: number) => (x > 1 ? 2 : 0);
+    const rig = createTacticalRig(stubHost(), { terrainAt, polar: 80 * DEG, initialDist: 6 });
+    const eye = rig.camera.position;
+    const y0 = eye.y;
+    let preLift = false;
+    for (let i = 0; i < 80; i++) {
+      const previous = eye.y;
+      rig.rotate(0.35);
+      rig.update(1 / 120);
+      if (eye.x < 1 && eye.y > y0 + 0.1) preLift = true;
+      expect(eye.y).toBeGreaterThanOrEqual(terrainAt(eye.x) + 0.35);
+      expect(eye.y - previous).toBeLessThan(0.3);
+      expect(pitchDown(rig.camera)).toBeCloseTo(10 * DEG);
+    }
+    expect(eye.x).toBeGreaterThan(1);
+    expect(preLift).toBe(true);
+    rig.rotate(-28);
+    settle(rig);
+    expect(eye.y).toBeCloseTo(y0);
+    rig.dispose();
+  });
+  it('leaves modal, editable, and modified shortcuts alone', () => {
+    const { ctl, win, cam } = setup();
+    const before = cam.position.clone();
+    for (const props of [
+      { target: { tagName: 'INPUT' } },
+      { target: { tagName: 'BUTTON', closest: () => ({}) } },
+      { ctrlKey: true },
+      { defaultPrevented: true },
+    ]) {
+      for (const code of ['KeyV', 'KeyO', 'KeyR', 'PageUp']) win.dispatch('keydown', ev({ code, ...props }));
+      ctl.update(0.1);
+      expect(ctl.freeFly).toBe(false);
+      expect(ctl.mode).toBe('free');
+      expect(cam.position).toEqual(before);
+    }
+    ctl.dispose();
+  });
+  it('decays procedural shake with zero target drift, including reduced motion and flight', () => {
+    const { ctl, free, cam } = setup();
+    for (const flying of [false, true]) {
+      ctl.setFreeFly(flying);
+      const target = free.target.clone();
+      const eye = cam.position.clone();
+      ctl.shake(0.25, 0.2);
+      ctl.update(0.02);
+      const early = cam.position.distanceTo(eye);
+      expect(early).toBeGreaterThan(0.1);
+      ctl.update(0.1);
+      expect(cam.position.distanceTo(eye)).toBeLessThan(early);
+      ctl.update(0.1);
+      expect(cam.position).toEqual(eye);
+      expect(free.target).toEqual(target);
+    }
+    ctl.dispose();
+    const host = stubHost();
+    const quiet = createCameraController(host, { free: createTacticalRig(host), reducedMotion: () => true });
+    const at = host.camera.position.clone();
+    quiet.shake(1, 1);
+    quiet.update(0.02);
+    expect(host.camera.position).toEqual(at);
+    quiet.dispose();
+  });
+});
+
 describe('стол (S5)', () => {
   it('наклон свободный (не от зума), узкий FOV', () => {
     const rig = createTabletopRig(stubHost(), { initialPolar: 0.9 });
@@ -595,9 +795,11 @@ describe('сенсорное управление камерой', () => {
     expect(rig.goal.yaw).toBeCloseTo(0.02, 4);
     expect(rig.goal.zoom).toBeCloseTo(34);
     el.dispatch('pointermove', touch(2, 700, 200));
-    expect(rig.goal.zoom).toBe(14);
+    expect(rig.goal.zoom).toBe(2.2);
     el.dispatch('pointermove', touch(2, 220, 200));
-    expect(rig.goal.zoom).toBe(52);
+    expect(rig.goal.zoom).toBeCloseTo(55);
+    el.dispatch('pointermove', touch(2, 216, 200));
+    expect(rig.goal.zoom).toBe(56);
   });
 
   it('отмена, потеря захвата, blur и смена рига не оставляют активных пальцев', () => {

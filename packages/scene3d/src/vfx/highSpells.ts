@@ -111,6 +111,7 @@ export interface HighCast {
   /** Words of Creation measures the gap between footprints, not between chest anchors. */
   targetGap?: number;
   centers?: THREE.Vector3[];
+  reducedMotion?: boolean;
   radius?: number;
   speed?: number;
   variant?: string;
@@ -139,12 +140,11 @@ function arc(delta: THREE.Vector3, seed: number, thickness: number, primary: str
     if (i % 3 === 1 && i < steps) {
       const fork = p.clone().add(new V(Math.sin(i * 1.9 + seed) * 0.62, 0.34, Math.cos(i * 2.1 - seed) * 0.68));
       g.stroke(p, fork, thickness * 0.52, forkColor);
-      g.stroke(
-        fork,
-        fork.clone().addScaledVector(delta, 0.045).addScaledVector(UP, -0.26),
-        thickness * 0.25,
-        '#8c6eff',
-      );
+      const ember = fork.clone().addScaledVector(delta, 0.045).addScaledVector(UP, -0.26);
+      g.stroke(fork, ember, thickness * 0.31, '#88faff');
+      const split = ember.clone().addScaledVector(delta, 0.043);
+      g.stroke(ember, split, thickness * 0.21, primary);
+      g.stroke(ember, split.clone().addScaledVector(UP, -0.37), thickness * 0.16, '#837eff');
     }
     prev = p;
   }
@@ -188,6 +188,23 @@ const ZONE_PALETTES: Readonly<Record<string, [string, string]>> = {
 export function paintHighSpell(cast: HighCast, paint: Paint, pool?: Wave4aPool): void {
   const { action, from, at, variant } = cast;
   if (!valid(from) || !valid(at)) return;
+  // Older casts lack the timed layers' reduced-motion path. Show their contact pose
+  // as a fading cue, preserving geometry ownership and the original scaled lifetime.
+  if (cast.reducedMotion && !WAVE4A_SPELLS.has(action) && !WAVE4B_CAPSTONES.has(action)) {
+    const add = paint;
+    paint = (pos, geo, seconds, pose, billboard) =>
+      add(
+        pos,
+        geo,
+        seconds,
+        (mesh, t) => {
+          mesh.material.opacity = 1;
+          pose(mesh, 0.38, 1 - 0.62 ** 3);
+          mesh.material.opacity *= 0.58 * (1 - t * t);
+        },
+        billboard,
+      );
+  }
   if (BESTIARY12_VFX.has(action)) {
     paintBestiarySpell(cast, paint);
     return;
@@ -371,13 +388,13 @@ export function paintHighSpell(cast: HighCast, paint: Paint, pool?: Wave4aPool):
           i === 0 ? coreColor : tint,
         );
         if (i === 1) {
-          const step = green ? 1.15 : 1.45;
+          const step = Math.max(len / 22, green ? 1.15 : 1.45);
           for (let y = 0.4; y < len; y += step) {
             g.piece(
               new THREE.TorusGeometry(width * 1.55, green ? 0.028 : 0.042, 4, 16)
                 .rotateX(Math.PI / 2)
                 .translate(0, y, 0),
-              i === 1 ? tint : coreColor,
+              green ? '#ffc334' : tint,
             );
           }
           // Twin helical energy ribbons twisting around the beam
@@ -387,7 +404,7 @@ export function paintHighSpell(cast: HighCast, paint: Paint, pool?: Wave4aPool):
             for (let s = 1; s <= segs; s++) {
               const u = s / segs;
               const p = polar(strand * Math.PI + u * TAU * (green ? 3 : 1.8), width * 1.45, u * len);
-              g.stroke(prev, p, green ? 0.026 : 0.04, strand === 0 ? coreColor : tint);
+              g.stroke(prev, p, green ? 0.038 : 0.04, strand === 0 ? coreColor : green ? '#ffbd22' : tint);
               prev = p;
             }
           }
@@ -396,7 +413,8 @@ export function paintHighSpell(cast: HighCast, paint: Paint, pool?: Wave4aPool):
           m.quaternion.copy(align);
           const w = 0.1 + 0.9 * Math.sin(Math.PI * t) ** 0.42;
           m.scale.set(w, Math.min(1, 0.02 + t * 11), w);
-          m.material.opacity *= [1, 0.48, 0.18][i] ?? 1;
+          if (green) m.rotateY(t * 6.2);
+          m.material.opacity *= i === 0 ? 1 : i === 1 ? 0.48 : 0.18;
         });
       }
       if (!green) {
@@ -422,7 +440,21 @@ export function paintHighSpell(cast: HighCast, paint: Paint, pool?: Wave4aPool):
       m.scale.setScalar(0.08 + e * 1.45);
       m.rotation.y = t * (green ? 1.8 : 1.1);
     });
-    if (green && cast.lethal) sparks.blending = THREE.NormalBlending;
+    if (green) {
+      const ash = new SpellGeometry();
+      for (let i = 0; i < 48; i++) {
+        const p = polar(i * 2.4, 0.32 + (i % 6) * 0.13, (i % 11) * 0.18 - 0.91);
+        ash.shard(p.x, p.y, p.z, 0.043, 0.09, '#241832', i % 3 ? '#59ffb8' : '#ffc632', i);
+      }
+      layer(at, ash.build(), 1.08, (m, t) => {
+        m.name = 'vfx:disintegrate:ash';
+        m.position.y = at.y + 2.55 * t * t;
+        m.scale.setScalar(0.16 + 1.24 * t);
+        m.rotation.y = -3.6 * t;
+        m.material.opacity = Math.sin(t * Math.PI);
+      }).blending = THREE.NormalBlending;
+      if (cast.lethal) sparks.blending = THREE.NormalBlending;
+    }
     pulse(at, green ? '#58ff7e' : '#ffe066', green ? 1.7 : 2.1, 0.52);
     return;
   }

@@ -2,7 +2,7 @@
 import type { MaterialHook, MaterialKind, Scene3D } from '@luprodo/scene3d';
 import * as THREE from 'three';
 import { createPixelToonRamp, S4_LIGHTS_SAKURA, type S4PresetId } from './palette';
-import { S4_PRESETS } from './settings';
+import { S4_PRESETS, type VisualStyleId } from './settings';
 
 interface KindGrade {
   /** Сдвиг насыщенности и множитель яркости в HSL. */
@@ -45,12 +45,64 @@ export interface S4MaterialPatcher {
   readonly toonRamp: THREE.DataTexture;
   readonly hook: MaterialHook;
   setPreset(preset: S4PresetId): void;
+  setVisualStyle(style: VisualStyleId, steps: number): void;
   dispose(): void;
 }
 
-export function createS4MaterialHook(toonSteps = 4, preset: S4PresetId = 'twilight'): S4MaterialPatcher {
-  const toonRamp = createPixelToonRamp(toonSteps);
-  toonRamp.userData.shared = true; // Owned by this hook, not the scene's individual materials.
+export function createS4MaterialHook(
+  toonSteps = 4,
+  preset: S4PresetId = 'twilight',
+  visualStyle: VisualStyleId = 'classic',
+): S4MaterialPatcher {
+  // One shared texture per ramp, never resize an uploaded texture in place.
+  const ramps = new Map<string, THREE.DataTexture>();
+  function ramp(steps: number) {
+    const ink = visualStyle === 'ink';
+    const key = `${steps}:${ink}`;
+    let tex = ramps.get(key);
+    if (!tex) {
+      tex = createPixelToonRamp(steps);
+      if (ink) {
+        const data = tex.image.data as Uint8Array;
+        for (let i = 0; i < steps; i++) data.fill(Math.round(32 + (223 * i) / (steps - 1)), i * 4, i * 4 + 3);
+      }
+      tex.userData.shared = true;
+      ramps.set(key, tex);
+    }
+    return tex;
+  }
+  let toonRamp = ramp(toonSteps);
+  // Preserve references held by the character animator, material cache,
+  // occluders and equipment. Three's standard shader supplies the full GGX
+  // BRDF; albedo, skinning, fog, emissive and shadow bindings are shared.
+  function shade(kind: MaterialKind, mat: THREE.Material) {
+    if (!(mat instanceof THREE.MeshToonMaterial)) return;
+    mat.gradientMap = toonRamp;
+    const metal = kind === 'metal';
+    const actor = kind === 'character';
+    const physical = visualStyle === 'astral';
+    const rim = visualStyle === 'monolith';
+    mat.customProgramCacheKey = () => (physical ? 's4-ggx' : rim ? 's4-rim' : 's4-toon');
+    mat.onBeforeCompile = (shader) => {
+      // Supply the same uniform set even when returning to a cached program.
+      shader.uniforms.dfgLUT = new THREE.Uniform(null); // Three binds its shared split-sum lookup.
+      shader.uniforms.roughness = new THREE.Uniform(metal ? 0.26 : actor ? 0.39 : 0.8);
+      shader.uniforms.metalness = new THREE.Uniform(metal ? 0.62 : actor ? 0.12 : 0);
+      if (physical) {
+        shader.vertexShader = THREE.ShaderLib.standard.vertexShader;
+        shader.fragmentShader = THREE.ShaderLib.standard.fragmentShader;
+      } else if (rim) {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <opaque_fragment>',
+          `
+          float rim = pow(1.0 - saturate(dot(normal, geometryViewDir)), 3.5);
+          outgoingLight += vec3(0.26, 0.52, 1.0) * rim * 1.15;
+          #include <opaque_fragment>`,
+        );
+      }
+    };
+    mat.needsUpdate = true;
+  }
   const hsl = { h: 0, s: 0, l: 0 };
   const tintColor = new THREE.Color();
   // Фабрика сцены кэширует материалы. Всегда начинаем с авторского цвета, не с прошлого грейда.
@@ -66,16 +118,14 @@ export function createS4MaterialHook(toonSteps = 4, preset: S4PresetId = 'twilig
     const l = THREE.MathUtils.clamp(hsl.l * g.light, 0.06, 0.95);
     color.setHSL(hsl.h, s, l);
     if (g.tint && g.tintMix) color.lerp(tintColor.set(g.tint), g.tintMix);
+    if (visualStyle === 'astral') color.lerp(base, kind === 'character' ? 0.24 : 0.4);
+    if (visualStyle === 'monolith' && kind !== 'character' && kind !== 'vfx') color.multiplyScalar(0.65);
   }
 
   const hook: MaterialHook = (kind, mat) => {
-    const toon = mat as THREE.MeshToonMaterial;
-    if (toon.isMeshToonMaterial) {
-      toon.gradientMap = toonRamp;
-      toon.needsUpdate = true;
-    }
-    const color = toon.color;
+    const color = (mat as THREE.MeshToonMaterial).color;
     if (!color?.isColor || originals.has(mat)) return;
+    shade(kind, mat);
     const base = color.clone();
     originals.set(mat, { kind, color, base });
     mat.addEventListener('dispose', forget);
@@ -83,8 +133,20 @@ export function createS4MaterialHook(toonSteps = 4, preset: S4PresetId = 'twilig
   };
 
   return {
-    toonRamp,
+    get toonRamp() {
+      return toonRamp;
+    },
     hook,
+    setVisualStyle(next, steps) {
+      if (next === visualStyle && steps === toonSteps) return;
+      visualStyle = next;
+      toonSteps = steps;
+      toonRamp = ramp(steps);
+      for (const [mat, { kind, color, base }] of originals) {
+        shade(kind, mat);
+        grade(kind, color, base);
+      }
+    },
     setPreset(next) {
       if (next === preset) return;
       preset = next;
@@ -93,7 +155,8 @@ export function createS4MaterialHook(toonSteps = 4, preset: S4PresetId = 'twilig
     dispose() {
       for (const mat of originals.keys()) mat.removeEventListener('dispose', forget);
       originals.clear();
-      toonRamp.dispose();
+      for (const tex of ramps.values()) tex.dispose();
+      ramps.clear();
     },
   };
 }
@@ -101,8 +164,59 @@ export function createS4MaterialHook(toonSteps = 4, preset: S4PresetId = 'twilig
 const originalFog = new WeakMap<THREE.Fog | THREE.FogExp2, { color: THREE.Color; density: number }>();
 
 /** После init и при переключении. Нулевую плотность орто-камеры, выставленную scene3d, не повышаем. */
-export function retuneS4Lighting(scene: Scene3D, preset: S4PresetId = 'twilight'): void {
-  const lights = S4_PRESETS[preset].lights;
+export function retuneS4Lighting(
+  scene: Scene3D,
+  preset: S4PresetId = 'twilight',
+  style: VisualStyleId = 'classic',
+): void {
+  const day = preset === 'sakura';
+  const lights = { ...S4_PRESETS[preset].lights };
+  switch (style) {
+    case 'astral':
+      Object.assign(lights, {
+        sun: day ? '#fff1cc' : '#c3dcff',
+        sunIntensity: 3.65,
+        hemiIntensity: 1.58,
+        fill: '#9bc9ff',
+        fillIntensity: 0.8,
+      });
+      break;
+    case 'ink':
+      Object.assign(lights, {
+        sun: '#fff0cc',
+        sunIntensity: 3.45,
+        fill: '#bb98ab',
+        fillIntensity: 0.32,
+        hemiSky: '#eddfce',
+        hemiIntensity: 0.82,
+        skyHorizon: '#ffdfa8',
+      });
+      break;
+    case 'monolith':
+      Object.assign(lights, {
+        sun: '#ffbe91',
+        sunIntensity: 3.55,
+        fill: '#788fff',
+        fillIntensity: 0.94,
+        hemiSky: '#64609b',
+        hemiGround: '#190d27',
+        hemiIntensity: 0.48,
+        skyTop: '#090821',
+        skyMid: '#311c50',
+        skyHorizon: '#ac4663',
+        background: '#0a0716',
+      });
+      break;
+    case 'hd2d':
+      Object.assign(lights, {
+        sun: day ? '#fff2cf' : '#ffdbc7',
+        sunIntensity: 3.2,
+        fill: '#8fa0ff',
+        fillIntensity: 0.65,
+        hemiGround: '#463463',
+      });
+      break;
+  }
   const threeScene = scene.three.scene;
   const sky = scene.root.getObjectByName('sky') as THREE.Mesh | undefined;
   const indoor = sky?.userData.indoor === true;

@@ -456,6 +456,8 @@
 }
 /* Navigation rail */
 .cc-body {
+  /* Keep sticky editor controls below header popovers even without backdrop-filter. */
+  isolation: isolate;
   display: grid;
   grid-template-columns: clamp(205px, 20vw, 360px) minmax(0, 1fr) clamp(390px, 39vw, 740px);
   grid-template-rows: minmax(0, 1fr);

@@ -21,6 +21,42 @@ export class SpellGeometry {
     geometry.dispose();
   }
 
+  /** Tapered, two-tone facets. No intermediate geometries for showers of sparks / gear teeth. */
+  shard(x: number, y: number, z: number, width: number, height: number, ink: string, tip: string, tilt = 0) {
+    const i = this.positions.length / 3;
+    const a = new THREE.Color(ink),
+      b = new THREE.Color(tip);
+    const c = Math.cos(tilt),
+      s = Math.sin(tilt);
+    this.positions.push(
+      x - height * s,
+      y + height * c,
+      z,
+      x + height * s,
+      y - height * c,
+      z,
+      x + width * c,
+      y + width * s,
+      z,
+      x,
+      y,
+      z + width,
+      x - width * c,
+      y - width * s,
+      z,
+      x,
+      y,
+      z - width,
+    );
+    this.colors.push(b.r, b.g, b.b, a.r, a.g, a.b);
+    for (let j = 0; j < 4; j++) {
+      this.colors.push(a.r, a.g, a.b);
+      const p = i + 2 + j,
+        q = i + 2 + ((j + 1) % 4);
+      this.indices.push(i, q, p, i + 1, p, q);
+    }
+  }
+
   /** Straight segments preserve sharp corners even seen end-on. */
   stroke(a: THREE.Vector3, b: THREE.Vector3, width: number, color: string) {
     // A diamond cross-section, directly in the shared buffers (hundreds of web segments).

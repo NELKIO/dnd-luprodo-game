@@ -299,12 +299,15 @@ export interface ProjectileSystem {
   readonly group: THREE.Group;
   fire(kind: ProjectileKind, from: THREE.Vector3, to: THREE.Vector3, opts?: FlightOptions): Promise<void>;
   update(dt: number): void;
+  /** Stop active flights without discarding the scene-owned geometry and material caches. */
+  cancel?(): void;
   dispose(): void;
 }
 
 export function createProjectiles(ps: ParticleSystem, lights?: LightPool, look: ProjectileLook = {}): ProjectileSystem {
   const group = new THREE.Group();
   group.name = 'vfx:projectiles';
+  if (lights) ps.combat?.spectacle?.bindLights(lights);
   /** Полёты — массив (кадр без итераторов), удаление перестановкой с последним. */
   const flights: Flight[] = [];
   const shaftGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.75, 4);
@@ -433,7 +436,24 @@ export function createProjectiles(ps: ParticleSystem, lights?: LightPool, look: 
   const _p = new THREE.Vector3();
   const _n = new THREE.Vector3();
 
+  function finish(f: Flight) {
+    f.trail?.stop();
+    if (f.trail) f.trail.follow = null;
+    f.glow?.stop();
+    if (f.glow) f.glow.follow = null;
+    if (f.light) {
+      f.light.intensity = 0;
+      lights?.release(f.light);
+    }
+    group.remove(f.obj);
+    f.resolve();
+  }
+  function cancel() {
+    for (const f of flights) finish(f);
+    flights.length = 0;
+  }
   return {
+    cancel,
     group,
     fire(kind, from, to, opts = {}) {
       if (!Number.isFinite(from.distanceToSquared(to))) return Promise.resolve();
@@ -514,33 +534,12 @@ export function createProjectiles(ps: ParticleSystem, lights?: LightPool, look: 
         if (k >= 1) {
           flights[i] = flights[flights.length - 1] as Flight;
           flights.pop();
-          f.trail?.stop();
-          if (f.trail) f.trail.follow = null;
-          f.glow?.stop();
-          if (f.glow) f.glow.follow = null;
-          if (f.light) {
-            f.light.intensity = 0;
-            lights?.release(f.light);
-          }
-          group.remove(f.obj);
-          f.resolve();
+          finish(f);
         }
       }
     },
     dispose() {
-      for (const f of flights) {
-        f.trail?.stop();
-        if (f.trail) f.trail.follow = null;
-        f.glow?.stop();
-        if (f.glow) f.glow.follow = null;
-        if (f.light) {
-          f.light.intensity = 0;
-          lights?.release(f.light);
-        }
-        group.remove(f.obj);
-        f.resolve();
-      }
-      flights.length = 0;
+      cancel();
       shaftGeo.dispose();
       headGeo.dispose();
       boulderGeo.dispose();

@@ -16,6 +16,8 @@ export interface OrbitRigOptions {
   /** Q/E шагами на этот угол вместо непрерывного вращения. */
   rotateStepDeg?: number;
   initialDist?: number;
+  /** When supplied, both drags control tilt independently of zoom. */
+  initialPolar?: number;
   /** Начальное рыскание (0 — взгляд на +Z, на север). */
   yaw?: number;
   fov?: number;
@@ -38,7 +40,11 @@ export function createOrbitRig(ctx: ViewHost, opts: OrbitRigOptions): RigInterna
       initial: opts.initialDist ?? (opts.minDist + opts.maxDist) / 2,
       step: 1.2,
     },
-    polarFor: (t) => opts.maxPolar + (opts.minPolar - opts.maxPolar) * smoothstep(t),
+    ...(opts.initialPolar === undefined
+      ? {}
+      : { freePolar: { min: opts.minPolar, max: opts.maxPolar, initial: opts.initialPolar } }),
+    polarFor: (t, angle) =>
+      opts.initialPolar === undefined ? opts.maxPolar + (opts.minPolar - opts.maxPolar) * smoothstep(t) : angle,
     yaw: opts.yaw ?? 0,
     ...(opts.rotateStepDeg !== undefined ? { rotateStepDeg: opts.rotateStepDeg } : {}),
     rotateSpeedDeg: 140,

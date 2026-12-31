@@ -4,6 +4,9 @@
  * атрибуция — assets/ATTRIBUTION.md. Какая тема какой шрифт берёт — переменные --ui-font-* в theme/layouts/*.css.
  */
 
+/* The web build rewrites /assets/ to ./ in emitted CSS for subpath deployments. */
+@import "./styleFonts.css";
+
 @font-face {
   font-family: "Golos Text";
   font-style: normal;
