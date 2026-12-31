@@ -8,8 +8,8 @@
  *   непроходимую клетку, край карты или уступ выше `MAX_STEP_HEIGHT` (вне рамп; концы `climbLinks` от уступов
  *   освобождены — иначе к лестнице у стены галереи не подойти). Сглаживание проверяет отрезки точно: ни одна точка
  *   сглаженного отрезка не ближе `radius` к этим препятствиям (а сетка A* и так держит зазор по центрам клеток).
- * - `blockedBy` — точки, занятые другими существами: закрыты клетки, чьи центры ближе `OCCUPANT_RADIUS + radius`;
- *   сглаженные отрезки держатся от этих точек не ближе `OCCUPANT_RADIUS + radius`.
+ * - `blockedBy` — точки, занятые другими существами: при пересечении по высоте и центры клеток,
+ *   и сглаженные отрезки держатся от таких точек не ближе `OCCUPANT_RADIUS + radius`.
  * - Стартовая клетка не проверяется (существо может выйти из «тесной» точки); целевая обязана быть открытой.
  * - Высота точек пути берётся с карты (y из `from`/`to` игнорируется: карта 2.5D). После сглаживания в XZ
  *   восстанавливаем изломы профиля на границах клеток, а не в их центрах.
@@ -27,6 +27,8 @@ import { type ClearanceData, cellAt, type LinkEdge, type MapMeta, mapMeta, surfa
 export const MAX_STEP_HEIGHT = 0.6;
 /** Радиус «тела» существа из `blockedBy` (м). */
 export const OCCUPANT_RADIUS = 0.5;
+/** Вертикальный зазор, как при проверке занятости в exploration и forced movement (м). */
+const OCCUPANT_HEIGHT = 1.5;
 
 const STEP_TOL = 1e-4;
 const EPS = 1e-9;
@@ -91,8 +93,7 @@ interface Ctx {
   clearance: ClearanceData | null;
   /** Стартовая клетка пути: в ней зазор не проверяется. */
   startCell: number;
-  /** Занятые точки (x, z парами), от которых держать `OCCUPANT_RADIUS + radius`. */
-  occupants: Float64Array;
+  occupants: Vec3[];
 }
 
 function stepOk(ctx: Ctx, a: number, b: number): boolean {
@@ -190,23 +191,23 @@ function clearanceData(map: CompiledMap, meta: MapMeta, radius: number): Clearan
   return data;
 }
 
-function blockedMask(map: CompiledMap, meta: MapMeta, base: Uint8Array, radius: number, occupants: Float64Array) {
+function blockedMask(map: CompiledMap, meta: MapMeta, base: Uint8Array, radius: number, occupants: Vec3[]) {
   if (occupants.length === 0) return base;
   const mask = base.slice();
   const cell = meta.cell;
   const reach = OCCUPANT_RADIUS + radius;
-  for (let k = 0; k < occupants.length; k += 2) {
-    const px = occupants[k] as number;
-    const pz = occupants[k + 1] as number;
+  for (const { x: px, y: py, z: pz } of occupants) {
     const c0 = Math.max(0, Math.floor((px - reach) / cell));
     const c1 = Math.min(map.cols - 1, Math.floor((px + reach) / cell));
     const r0 = Math.max(0, Math.floor((pz - reach) / cell));
     const r1 = Math.min(map.rows - 1, Math.floor((pz + reach) / cell));
     for (let r = r0; r <= r1; r++) {
       for (let c = c0; c <= c1; c++) {
+        const i = r * map.cols + c;
+        if (Math.abs(py - (map.height[i] as number)) >= OCCUPANT_HEIGHT) continue;
         const dx = (c + 0.5) * cell - px;
         const dz = (r + 0.5) * cell - pz;
-        if (Math.sqrt(dx * dx + dz * dz) < reach - EPS) mask[r * map.cols + c] = 1;
+        if (dx * dx + dz * dz < (reach - EPS) ** 2) mask[i] = 1;
       }
     }
   }
@@ -288,11 +289,25 @@ function portionClear(
   return true;
 }
 
-function occupantsClear(ctx: Ctx, a: P2, b: P2): boolean {
+/** На участке внутри одной клетки высота постоянна либо меняется линейно (рампа). */
+function occupantsClear(ctx: Ctx, i: number, ax: number, az: number, bx: number, bz: number): boolean {
   const reach = OCCUPANT_RADIUS + ctx.radius - EPS;
-  const occ = ctx.occupants;
-  for (let k = 0; k < occ.length; k += 2) {
-    if (pointSegDist2(occ[k] as number, occ[k + 1] as number, a.x, a.z, b.x, b.z) < reach * reach) return false;
+  const ay = surfaceY(ctx.map, ctx.meta, i, ax, az);
+  const by = surfaceY(ctx.map, ctx.meta, i, bx, bz);
+  for (const p of ctx.occupants) {
+    if (p.y <= Math.min(ay, by) - OCCUPANT_HEIGHT || p.y >= Math.max(ay, by) + OCCUPANT_HEIGHT) continue;
+    if (pointSegDist2(p.x, p.z, ax, az, bx, bz) >= reach * reach) continue;
+    if (ay === by) return false;
+    // На склоне проверяем расстояние только до части отрезка, пересекающей тело по высоте.
+    const t0 = (p.y - OCCUPANT_HEIGHT - ay) / (by - ay);
+    const t1 = (p.y + OCCUPANT_HEIGHT - ay) / (by - ay);
+    const start = Math.max(0, Math.min(t0, t1));
+    const end = Math.min(1, Math.max(t0, t1));
+    const dx = bx - ax;
+    const dz = bz - az;
+    if (pointSegDist2(p.x, p.z, ax + dx * start, az + dz * start, ax + dx * end, az + dz * end) < reach * reach) {
+      return false;
+    }
   }
   return true;
 }
@@ -514,7 +529,6 @@ interface P2 {
  * в A*). При `radius` > 0 каждая часть отрезка проверяется точно на зазор (кроме стартовой клетки пути).
  */
 function segmentClear(ctx: Ctx, a: P2, b: P2): boolean {
-  if (ctx.occupants.length > 0 && !occupantsClear(ctx, a, b)) return false;
   const { cell, cols, rows, clearance } = ctx;
   let cx = Math.floor(a.x / cell);
   let cz = Math.floor(a.z / cell);
@@ -535,10 +549,14 @@ function segmentClear(ctx: Ctx, a: P2, b: P2): boolean {
   for (;;) {
     const done = cx === ex && cz === ez;
     const tOut = done ? 1 : Math.min(tMaxX, tMaxZ, 1);
-    if (clearance && cur >= 0 && cur !== ctx.startCell && clearance.safe[cur] === 0) {
+    const checkWalls = clearance && cur !== ctx.startCell && clearance.safe[cur] === 0;
+    if (cur >= 0 && (checkWalls || ctx.occupants.length > 0)) {
       const x0 = a.x + dx * tIn;
       const z0 = a.z + dz * tIn;
-      if (!portionClear(ctx, cur, x0, z0, a.x + dx * tOut, a.z + dz * tOut)) return false;
+      const x1 = a.x + dx * tOut;
+      const z1 = a.z + dz * tOut;
+      if (checkWalls && !portionClear(ctx, cur, x0, z0, x1, z1)) return false;
+      if (ctx.occupants.length > 0 && !occupantsClear(ctx, cur, x0, z0, x1, z1)) return false;
     }
     if (done) return true;
     if (budget-- <= 0 || cur < 0) return false;
@@ -601,7 +619,7 @@ export function findPath(map: CompiledMap, from: Vec3, to: Vec3, opts: FindPathO
   const reach = OCCUPANT_RADIUS + radius;
   const toY = surfaceY(map, meta, goal, to.x, to.z);
   const endOverlaps = (p: Vec3) => {
-    if (Math.abs(p.y - toY) >= 1.5) return false;
+    if (Math.abs(p.y - toY) >= OCCUPANT_HEIGHT) return false;
     const dx = p.x - to.x;
     const dz = p.z - to.z;
     return dx * dx + dz * dz < (reach - EPS) * (reach - EPS);
@@ -610,12 +628,13 @@ export function findPath(map: CompiledMap, from: Vec3, to: Vec3, opts: FindPathO
     return null;
   }
   // Существа, с которыми старт уже перекрывается, не запирают выход из стартовой точки (можно выйти наружу).
-  const awayFromStart = (p: Vec3) => {
+  const fromY = surfaceY(map, meta, start, from.x, from.z);
+  const occupants = (opts.blockedBy ?? []).filter((p) => {
+    if (Math.abs(p.y - fromY) >= OCCUPANT_HEIGHT) return true;
     const dx = p.x - from.x;
     const dz = p.z - from.z;
     return dx * dx + dz * dz >= reach * reach;
-  };
-  const occupants = Float64Array.from((opts.blockedBy ?? []).filter(awayFromStart).flatMap((p) => [p.x, p.z]));
+  });
   const clearance = clearanceData(map, meta, radius);
   const blocked = blockedMask(map, meta, clearance.blocked, radius, occupants);
   if (blocked[goal] === 1) return null;

@@ -174,7 +174,7 @@ function choose(cond: Condition, yes: Effect[], no: Effect[]): Effect[] {
 function spend(action: string, cost = 1): Effect[] {
   return [{ e: 'useAction', action, free: true, target: 'target', legendaryCost: cost }];
 }
-function legendary(m: number, onTurnEnd: Effect[]): AuraDef {
+export function legendary(m: number, onTurnEnd: Effect[]): AuraDef {
   return {
     radius: { m },
     affects: 'enemies',
@@ -240,8 +240,12 @@ export const mythicFeatures = [
   A.feature('calderaWings', {
     origin: 'monster',
     aura: legendary(
-      6,
-      choose({ all: [near(4.5), charges(wingCost)] }, spend('wingTempest', wingCost), spend('tailSweep')),
+      18,
+      choose(
+        near(6),
+        choose({ all: [near(4.5), charges(wingCost)] }, spend('wingTempest', wingCost), spend('tailSweep')),
+        choose(charges(2), spend('magmaBomb', 2), []),
+      ),
     ),
   }),
 ];

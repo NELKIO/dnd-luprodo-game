@@ -189,6 +189,21 @@ describe('tabletop combat', () => {
     expect(canConcentrate(cleared)).toBe(true);
     expect(cleared.concentrating).toBe(false);
   });
+  it.each(['stunned', 'incapacitated'] as const)('breaks new concentration when Previous restores %s', (badge) => {
+    const caster = toggleCondition(participant('Mage'), badge, 1);
+    const expired = stepTurn(withParticipants(live, [caster]), 1);
+    const [current] = expired.participants;
+    if (!current) throw new Error('Missing caster');
+    expect(canConcentrate(current)).toBe(true);
+    const concentrating = changeHp({ ...current, concentrating: true }, -1);
+    expect(concentrating.saves).toEqual([10]);
+    const previous = stepTurn(withParticipants(expired, [concentrating]), -1);
+    expect(previous.participants[0]).toMatchObject({ visibleBadges: [badge], concentrating: false, saves: [] });
+    const [row] = buildPublicFrame(previous).rows;
+    expect(row?.visibleBadges).toEqual([badge]);
+    for (const key of ['concentrating', 'saves', 'expires', 'turns']) expect(row).not.toHaveProperty(key);
+    expect(stepTurn(previous, 1).participants[0]).toMatchObject({ visibleBadges: [], concentrating: false, saves: [] });
+  });
   it('expires only on the affected turn, reverses a mistaken Next and leaves permanent badges alone', () => {
     const player = participant('First');
     const monster = toggleCondition(toggleCondition(participant('Second'), 'prone', 0), 'poisoned', 2);

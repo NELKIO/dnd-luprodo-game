@@ -612,6 +612,9 @@
   text-align: center;
   justify-content: center;
 }
+.tw-preview-body {
+  display: contents;
+}
 .tw-preview h3,
 .tw-squad h3 {
   padding-top: 6px;
@@ -622,8 +625,12 @@
 .tw-preview .tw-meta {
   color: var(--dim);
 }
-.tw-preview .tw-primary {
+.tw-launch {
   margin-top: auto;
+  flex: none;
+}
+.tw-launch .tw-primary {
+  width: 100%;
 }
 .tw-preview [role="status"] {
   margin: auto;
@@ -1289,20 +1296,36 @@
   .tw-roster {
     height: clamp(330px, 46dvh, 460px);
   }
+  /* Keep the preselected party and its action together in normal flow. The
+     roster, settings and map remain scrollable without a floating overlay. */
   .tw-setup {
-    padding-bottom: calc(88px + env(safe-area-inset-bottom));
+    gap: var(--space);
   }
-  .tw-setup .tw-preview {
-    backdrop-filter: none;
+  .tw-lobby,
+  .tw-preview {
+    display: contents;
   }
-  .tw-setup .tw-primary {
-    position: fixed;
-    z-index: 4;
-    inset-inline: 0;
-    bottom: calc(12px + env(safe-area-inset-bottom));
-    width: min(94%, 610px);
-    margin-inline: auto;
-    box-shadow: 0 0 0 5px var(--stone);
+  .tw-lobby .tw-heading,
+  .tw-party,
+  .tw-launch {
+    order: -1;
+  }
+  .tw-roster,
+  .tw-preview-body {
+    order: 1;
+  }
+  .tw-preview-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space);
+    padding: var(--pad);
+    background: var(--hub-glass);
+    border: 1px solid var(--line);
+  }
+  .tw-launch {
+    background: var(--stone);
+    padding: var(--space) var(--pad);
+    border-top: 1px solid var(--line);
   }
   .tw-tabs button {
     padding-inline: 4px;
@@ -1336,7 +1359,8 @@
   }
   .tw-levels button {
     min-height: 40px;
-    scroll-margin-bottom: 84px;
+    /* Keep the launch action in view when navigating to a level. */
+    scroll-margin-top: min(45dvh, 360px);
   }
   .tw-key label {
     grid-template-columns: calc(32% + 17px) minmax(0, 1fr);
@@ -1346,6 +1370,13 @@
   }
   .tw-lobby .tw-heading {
     padding-top: 0;
+  }
+  .tw-lobby .tw-crest {
+    display: none;
+  }
+  .tw-lobby .tw-heading h2 {
+    margin-block: 0 4px;
+    font-size: 26px;
   }
   .tw-plan {
     flex: auto;

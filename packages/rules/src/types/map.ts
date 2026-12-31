@@ -52,6 +52,8 @@ export interface MapDef {
   name: LocKey;
   size: { w: number; d: number };
   cell: 0.5;
+  /** Absolute underside of the roof in metres; omitted for open sky. */
+  ceilingY?: number;
   brushes: MapBrush[];
   props: MapProp[];
   spawns: MapSpawn[];

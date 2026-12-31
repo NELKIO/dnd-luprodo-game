@@ -193,15 +193,8 @@ export function sharedTurnGroup(state: GameState): EntityId[] {
 }
 
 /** Активирует участника текущего блока инициативы: восстанавливает сохранённый ход или начинает новый. */
-function activateGroupActor(
-  s: GameState,
-  content: ContentBundle,
-  out: GameEvent[],
-  map: CompiledMap | undefined,
-  actor: EntityId,
-  hops = 0,
-  decideAiReaction?: AiReactionDecider,
-): void {
+function activateGroupActor(d: TurnDraft, actor: EntityId, hops = 0): void {
+  const { s, out } = d;
   const b = s.combat;
   if (!b) return;
   const nextIdx = b.order.findIndex((o) => o.entityId === actor);
@@ -220,7 +213,16 @@ function activateGroupActor(
     return;
   }
 
-  beginTurn(s, content, out, map, false, hops, decideAiReaction);
+  startSlot(d, hops);
+}
+
+function wrapRound(d: TurnDraft, hops: number): void {
+  d.onRoundEnd?.(d);
+  const b = d.s.combat;
+  if (!b) return;
+  b.round++;
+  b.index = 0;
+  openRound(d, hops);
 }
 
 function runField20(d: TurnDraft, continuation: Field20Continuation): void {
@@ -238,17 +240,15 @@ export function finishField20(d: TurnDraft, continuation: Field20Continuation): 
     continuation.next === 'low' ? b.order.findIndex((e) => e.initiative < 20 && eligible(d.s, e.entityId)) : -1;
   if (low >= 0) {
     b.index = low;
-    beginTurn(d.s, d.content, d.out, d.map, false, continuation.hops, d.decideAiReaction);
+    startSlot(d, continuation.hops);
     return;
   }
-  b.round++;
-  b.index = 0;
-  openRound(d, continuation.hops);
+  wrapRound(d, continuation.hops);
 }
 
 /** First activation is outside the initiative replay boundary, including on an initiative resume. */
 export function openRound(d: TurnDraft, hops = 0): void {
-  const { s, content, out, map, decideAiReaction } = d;
+  const { s, content, out } = d;
   const b = s.combat;
   if (!b || s.pendingReaction) return;
   if (b.round === 2) b.order = b.order.filter((e) => !e.thiefReflexesSlot);
@@ -261,19 +261,20 @@ export function openRound(d: TurnDraft, hops = 0): void {
   emit(s, out, { t: 'roundStarted', round: b.round });
   roundStartRules(s, out, content);
   if (b.field) encounterHandlers(content).onRoundStart?.(d);
-  if (hasField20(b.field)) {
-    b.index = b.order.findIndex((e) => eligible(s, e.entityId));
-    const first = b.order[b.index];
-    if (!first) {
-      if (checkCombatEnd(d)) return;
-      reject('noCombatants');
-    }
-    if (first.initiative < 20 && b.field?.last20 !== b.round) {
-      runField20(d, { round: b.round, phase: 'beforeFirst', next: 'low', hops });
-      return;
-    }
+  if (!s.combat || s.pendingReaction) return;
+  // Mid-turn despawns leave the cursor on the predecessor. At round start there
+  // is no predecessor: choose from the live roster after all expiry and hooks.
+  b.index = b.order.findIndex((e) => eligible(s, e.entityId));
+  const first = b.order[b.index];
+  if (!first) {
+    checkCombatEnd(d);
+    return;
   }
-  beginTurn(s, content, out, map, false, hops, decideAiReaction);
+  if (hasField20(b.field) && first.initiative < 20 && b.field?.last20 !== b.round) {
+    runField20(d, { round: b.round, phase: 'beforeFirst', next: 'low', hops });
+    return;
+  }
+  startSlot(d, hops);
 }
 
 export function beginTurn(
@@ -285,12 +286,15 @@ export function beginTurn(
   hops = 0,
   decideAiReaction?: AiReactionDecider,
 ): void {
+  const d = { s, content, out, ...(map ? { map } : {}), ...(decideAiReaction ? { decideAiReaction } : {}) };
+  if (newRound) openRound(d, hops);
+  else startSlot(d, hops);
+}
+
+function startSlot(d: TurnDraft, hops: number): void {
+  const { s, content, out, map, decideAiReaction } = d;
   const b = s.combat;
   if (!b) return;
-  if (newRound) {
-    openRound({ s, content, out, ...(map ? { map } : {}), ...(decideAiReaction ? { decideAiReaction } : {}) }, hops);
-    return;
-  }
   const actor = b.order[b.index]?.entityId;
   if (!actor) reject('noCombatants');
   const startedAlive = s.entities[actor]?.life.state === 'alive' && !s.entities[actor]?.fled;
@@ -300,23 +304,16 @@ export function beginTurn(
   if (startStatus === 'paused' || s.pendingReaction) return;
   const cur = s.entities[actor];
   if (!cur || cur.fled || cur.life.state !== 'alive' || isBanished(s, cur, content)) {
-    const td: TurnDraft = {
-      s,
-      content,
-      out,
-      ...(map ? { map } : {}),
-      ...(decideAiReaction ? { decideAiReaction } : {}),
-    };
-    if (checkCombatEnd(td)) return;
+    if (checkCombatEnd(d)) return;
     if (hops < b.order.length && turnEndRules(s, actor, content, map, out, decideAiReaction) === 'continue') {
-      advanceTurn(td, hops + 1, !startedAlive);
+      advanceTurn(d, hops + 1, !startedAlive);
     }
   }
 }
 
 /** Свободное переключение активного бойца внутри общего блока инициативы (BG3 Shared Initiative Group). */
 export function switchTurnActor(d: Draft, actor: EntityId): void {
-  const { s, content, out, map, decideAiReaction } = d;
+  const { s } = d;
   const b = s.combat;
   if (!b) reject('notInCombat');
   if (s.pendingReaction) reject('reactionPending');
@@ -328,12 +325,12 @@ export function switchTurnActor(d: Draft, actor: EntityId): void {
   if (b.groupDone?.includes(actor)) reject('notYourTurn');
 
   b.groupTurns = { ...(b.groupTurns ?? {}), [curId]: cloneState(b.turn) };
-  activateGroupActor(s, content, out, map, actor, 0, decideAiReaction);
+  activateGroupActor(d, actor);
 }
 
 /** Продолжение после onTurnEnd, в том числе при паузе на реакции на урон поверхности. */
 export function advanceTurn(d: TurnDraft, hops = 0, skipGroup = false): void {
-  const { s, content, out, map, decideAiReaction } = d;
+  const { s, content, out } = d;
   const b = s.combat;
   if (!b || s.pendingReaction) return;
   const actor = b.turn.actorId;
@@ -351,7 +348,7 @@ export function advanceTurn(d: TurnDraft, hops = 0, skipGroup = false): void {
       !isBanished(s, caster, content)
     ) {
       extra.remaining--;
-      beginTurn(s, content, out, map, false, hops, decideAiReaction);
+      startSlot(d, hops);
       return;
     }
     delete b.extraTurns;
@@ -368,7 +365,7 @@ export function advanceTurn(d: TurnDraft, hops = 0, skipGroup = false): void {
     const span = blockSpan(s);
     const remaining = span.ids.filter((id) => !done.has(id));
     if (remaining.length > 0) {
-      activateGroupActor(s, content, out, map, remaining[0] as EntityId, hops, decideAiReaction);
+      activateGroupActor(d, remaining[0] as EntityId, hops);
       return;
     }
 
@@ -388,13 +385,12 @@ export function advanceTurn(d: TurnDraft, hops = 0, skipGroup = false): void {
     runField20(d, { round: b.round, phase: 'afterHigh', next: plan.field20, hops });
     return;
   }
-  b.index = plan.index;
   if (plan.wrapped) {
-    b.round++;
-    openRound(d, hops);
+    wrapRound(d, hops);
     return;
   }
-  beginTurn(s, content, out, map, false, hops, decideAiReaction);
+  b.index = plan.index;
+  startSlot(d, hops);
 }
 
 export function endTurn(d: Draft, actor: string): void {

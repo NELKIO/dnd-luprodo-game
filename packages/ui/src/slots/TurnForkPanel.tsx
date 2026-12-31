@@ -1,5 +1,7 @@
 import type { TurnLineSummary } from '@luprodo/game';
+import { useRef } from 'react';
 import { Btn } from '../components/Bits';
+import { useModalFocus } from '../components/useModalFocus';
 import { useSessionValue, useUi } from '../context';
 import { roman, useT } from '../i18n/useT';
 
@@ -34,11 +36,20 @@ export function TurnForkPanel() {
   const { session } = useUi();
   const t = useT();
   const comparison = useSessionValue((_, s) => s.turnFork?.comparison);
+  const ref = useRef<HTMLDivElement>(null);
+  useModalFocus(ref, !!comparison);
   if (!comparison) return null;
   const close = () => session.turnFork?.dismiss();
   return (
     <div className="lp-modal">
-      <div role="dialog" aria-modal="true" aria-label={t('ui.fork.title')} className="lp-frame lp-fork">
+      <div
+        ref={ref}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('ui.fork.title')}
+        className="lp-frame lp-fork"
+      >
         <h2 className="lp-title">{t('ui.fork.title')}</h2>
         <div className="lp-fork__lines lp-num">
           <Line title={t('ui.fork.before')} line={comparison.before} />

@@ -3,7 +3,7 @@ import type { GameState } from '@luprodo/rules';
 import type { UiSettings } from '@luprodo/ui';
 import { setAudioSettings } from './audioSettings';
 import type { SfxKind } from './effects';
-import { GameAudio } from './gameAudio';
+import { GameAudio, redundantFeedback } from './gameAudio';
 import type { MusicTheme } from './music';
 import type { Atmosphere } from './synth';
 
@@ -11,16 +11,18 @@ export { AUDIO_SETTINGS_KEY } from './audioSettings';
 export function createAppAudio() {
   return new GameAudio({ followSettings: true });
 }
-export function saveAudioSettings(audio: GameAudio, settings: Pick<UiSettings, 'volume'>) {
+export function saveAudioSettings(audio: GameAudio, settings: Pick<UiSettings, 'volume' | 'muted'>) {
   const prev = audio.getVolumes();
   const changed = (['master', 'music', 'sfx'] as const).some((k) => settings.volume[k] !== prev[k]);
-  audio.applySettings(settings, prev.muted && !changed);
+  // Older hosts have no mute switch and unmute on slider changes.
+  audio.applySettings(settings, settings.muted ?? (prev.muted && !changed));
   setAudioSettings(audio.getVolumes());
 }
 
-const CONTROL = 'button,[role="tab"],[role="button"],a[href],select,input[type="checkbox"],input[type="radio"]';
+const DISABLED = ':disabled,[aria-disabled="true"],.is-disabled';
+const CONTROL = `button,[role="tab"],[role="button"],a[href],select,input[type="checkbox"],input[type="radio"],${DISABLED}`;
 export function controlSound(control: Element): SfxKind {
-  if (control.matches(':disabled,[aria-disabled="true"],.is-disabled')) return 'uiError';
+  if (control.matches(DISABLED)) return 'uiError';
   if (
     control.matches(
       '.lp-slot,.lp-slot__upcast,.lp-slot__variant,[data-creator-spell],[data-creator-cantrip],[data-spell],[data-ability]',
@@ -36,8 +38,19 @@ export function controlSound(control: Element): SfxKind {
 /** Capture before React changes screens. pointerdown also reaches native disabled buttons (no click). */
 export function attachUiSounds(doc: Document, audio: GameAudio) {
   let hover = -Infinity;
+  let preview: ReturnType<typeof setTimeout> | undefined;
   function handle(event: Event) {
-    const el = event.target instanceof Element ? event.target.closest(CONTROL) : null;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    if (event.type === 'input') {
+      if (!target.matches('[data-sfx-preview],[data-hub-volume="sfx"]')) return;
+      clearTimeout(preview);
+      preview = setTimeout(() => {
+        if (target.isConnected) audio.playSfx('uiClick');
+      }, 120);
+      return;
+    }
+    const el = target.closest(CONTROL);
     if (!el) return;
     if (event.type === 'pointerover') {
       const pointer = event as PointerEvent;
@@ -55,17 +68,20 @@ export function attachUiSounds(doc: Document, audio: GameAudio) {
       return;
     }
     if (event.type === 'pointerdown') {
-      if (el.matches(':disabled')) audio.playSfx('uiError');
+      if (el.matches(DISABLED)) audio.playSfx('uiError');
       return;
     }
     const kind = controlSound(el);
+    // Pointer activation already sounded on press. Retain keyboard/synthetic clicks.
+    if (kind === 'uiError' && (event as MouseEvent).detail > 0) return;
     const preset = el.getAttribute('data-preset-pick');
     if (kind !== 'uiError' && (preset === 'twilight' || preset === 'sakura')) audio.setScene(`hub-${preset}`, preset);
     audio.playSfx(kind);
   }
-  const events = ['pointerover', 'pointerdown', 'click'];
+  const events = ['pointerover', 'pointerdown', 'click', 'input'];
   for (const type of events) doc.addEventListener(type, handle, true);
   return () => {
+    clearTimeout(preview);
     for (const type of events) doc.removeEventListener(type, handle, true);
   };
 }
@@ -131,9 +147,9 @@ export function bindSessionAudio(audio: GameAudio, session: GameSession, preset:
   const cr = (id: string) => session.content.creatures[id]?.cr ?? 0;
   let returnTimer: ReturnType<typeof setTimeout> | undefined;
   let strideTimer: ReturnType<typeof setTimeout> | undefined;
-  // The renderer presents the final roll at contact. Its earlier revisions may still
-  // arrive as a separate fallback packet when the presentation queue drains.
-  const obsoleteRolls = new Set<number>();
+  // A contact can arrive separately from its cleanup events, older roll revisions
+  // and repeated area feedback when the presentation queue drains.
+  let suppressed = new Set<number>();
   // One pair of boots for the party, even if several paths are being interpolated.
   const visibility = typeof document === 'undefined' ? undefined : document;
   function syncStride() {
@@ -176,18 +192,18 @@ export function bindSessionAudio(audio: GameAudio, session: GameSession, preset:
   });
   const offPresentation = session.presentation.subscribe((p) => {
     if (p.phase !== 'start' && p.phase !== 'impact') {
-      obsoleteRolls.clear();
+      suppressed.clear();
       if (session.presentation.isIdle()) sync();
       return;
     }
     const state = session.getState();
     if (p.phase === 'start') {
-      obsoleteRolls.clear();
+      suppressed = redundantFeedback(p.events);
       const revisions = new Map<string, number>();
       for (const e of p.events) {
         if (e.t !== 'roll' || !e.roll.id) continue;
         const previous = revisions.get(e.roll.id);
-        if (previous !== undefined) obsoleteRolls.add(previous);
+        if (previous !== undefined) suppressed.add(previous);
         revisions.set(e.roll.id, e.seq);
       }
       if (state.combat) sync();
@@ -201,8 +217,7 @@ export function bindSessionAudio(audio: GameAudio, session: GameSession, preset:
     }
     const end = p.phase === 'impact' && p.events.some((e) => e.t === 'combatEnded' || e.t === 'sceneEnded');
     const result = end ? outcome(state) : undefined;
-    const fresh =
-      p.phase === 'impact' && obsoleteRolls.size ? p.events.filter((e) => !obsoleteRolls.has(e.seq)) : p.events;
+    const fresh = p.phase === 'impact' && suppressed.size ? p.events.filter((e) => !suppressed.has(e.seq)) : p.events;
     audio.onEvents(fresh, {
       phase: p.phase,
       state,

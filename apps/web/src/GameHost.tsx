@@ -29,6 +29,7 @@ import {
   TopBar,
   type Translate,
   type UiSettings,
+  useModalFocus,
   useSessionValue,
   useT,
   useUi,
@@ -52,7 +53,8 @@ import { bindSessionAudio, type GameAudio, saveAudioSettings } from './audio';
 import { ASSETS_BASE } from './baseUrl';
 import { CHALK_TTL } from './battle/chalkMarks';
 import { nextBattleSeed } from './battle/lobbyModel';
-import type { OnlineMatch, OnlineRoom } from './battle/onlineRoom';
+import { canLaunch, type OnlineMatch, type OnlineRoom } from './battle/onlineRoom';
+import { ConfirmAction, type Confirmation } from './ConfirmAction';
 import { caravanGoal, receiptOffer, takeReceipt } from './chronicle';
 import { DevOverlay } from './devOverlay';
 import { hubT } from './i18n/hubT';
@@ -78,7 +80,7 @@ import {
 import { createGameSession, type HubGame, prepareNextEcho } from './session';
 import { SkinHost } from './skinHost';
 import { type AnySkin, type FallbackReason, fallbackSkin, loadSkin, SKINS, skinEntry } from './skins';
-import { type AtmospherePreset, type GameRoute, normalizeSkinId } from './url';
+import { type AtmospherePreset, type GameRoute, normalizeSkinId, selectAtmosphere } from './url';
 import './host.css';
 
 /** `window.__luprodo`: контракты §10 + расширения хаба (статус скина, ожидание готовности, шаги записи). */
@@ -478,6 +480,8 @@ function useChalk(
   );
 }
 
+const noRoomSubscription = () => () => {};
+
 function GameView(
   props: GameHostProps & {
     game: HubGame;
@@ -534,7 +538,8 @@ function GameView(
   );
   useLayoutEffect(() => host.setPreset(route.preset), [host, route.preset]);
   const setPreset = useCallback(
-    (preset: AtmospherePreset) => {
+    (preset: AtmospherePreset, remember = true) => {
+      if (remember) selectAtmosphere(preset);
       host.setPreset(preset);
       latest.current.onRoute({ preset });
     },
@@ -647,13 +652,14 @@ function GameView(
   }, [session, host]);
 
   // Настройки UI переживают пересоздание `<GameUI>` при переходе на контрольную точку и загрузке.
-  const { master, music, sfx } = audio.getVolumes();
-  const uiSettings = useRef<Partial<UiSettings>>({ lang: route.lang, volume: { master, music, sfx } });
+  const { muted, ...volume } = audio.getVolumes();
+  const uiSettings = useRef<Partial<UiSettings>>({ lang: route.lang, volume, muted });
   const isBattleSim = Boolean(props.battleConfig);
   const [canQuickLoad, setCanQuickLoad] = useState<boolean>(
     () => !isBattleSim && latestSave(defaultSaveStorage()) !== null,
   );
   const [savesOpen, setSavesOpen] = useState(false);
+  const [confirmation, setConfirmation] = useState<Confirmation>();
   const [storageIssue, setStorageIssue] = useState<SaveStorageStatus & { auto?: boolean; previous?: number }>(() =>
     isBattleSim ? { storage: 'persistent' } : getSaveStorageStatus(),
   );
@@ -675,7 +681,7 @@ function GameView(
         : '')
     : undefined;
   const savesOpenRef = useRef(savesOpen);
-  savesOpenRef.current = savesOpen;
+  savesOpenRef.current = savesOpen || !!confirmation;
   const [saveToast, setSaveToast] = useState<{ id: number; text: string; tone: 'ok' | 'warn' } | null>(null);
   const toastId = useRef(0);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -714,7 +720,7 @@ function GameView(
   useEffect(() => {
     if (hs.ready || hs.error) {
       if (match) match.room.rendererReady(match.matchId);
-      else session.setAutoAi?.(true);
+      else session.setAutoAi?.(!savesOpenRef.current);
     }
   }, [session, hs.ready, hs.error, match]);
 
@@ -831,7 +837,7 @@ function GameView(
       jumps.current = [];
       for (const j of superseded) j.done();
       script.current = { cp: undefined, i: 0 };
-      setPreset(rec.preset);
+      setPreset(rec.preset, false);
       host.resync();
       setUiEpoch((e) => e + 1);
       setCanQuickLoad(true);
@@ -851,11 +857,14 @@ function GameView(
       showSaveToast(tr('ui.game.noSave'), 'warn');
       return null;
     }
-    if (
-      chapterId(session.getState().scenarioId) !== chapterId(rec.scenarioId) &&
-      !window.confirm(wt(tr.lang, 'crossChapter', { save: formatSaveMeta(rec, tr.lang, tr) }))
-    )
+    if (chapterId(session.getState().scenarioId) !== chapterId(rec.scenarioId)) {
+      setConfirmation({
+        question: wt(tr.lang, 'crossChapter', { save: formatSaveMeta(rec, tr.lang, tr) }),
+        action: tr('ui.saves.load'),
+        run: () => loadFromRecord(rec),
+      });
       return null;
+    }
     return loadFromRecord(rec);
   }, [loadFromRecord, showSaveToast, session]);
 
@@ -955,6 +964,12 @@ function GameView(
     return { ...uiSettings.current };
   }, [uiEpoch]);
   const chalk = useChalk(session, match, host, worldRef);
+  const rematchBlocked = useSyncExternalStore(match?.room.subscribe ?? noRoomSubscription, () => {
+    if (!match?.room.isHost) return undefined;
+    const { lobby, offline, connection } = match.room.get();
+    if (connection !== 'online' || offline.length) return t('ui.online.absent');
+    return lobby && canLaunch(lobby, offline) ? undefined : t('ui.online.waiting');
+  });
   const hub = useMemo<HubCallbacks>(
     () => ({
       ...chalk,
@@ -972,6 +987,7 @@ function GameView(
               returnTo: props.returnTo,
               ...(!props.towerGame && (!match || match.room.isHost)
                 ? {
+                    rematchBlocked,
                     rematch: () =>
                       match
                         ? match.room.rematch()
@@ -994,6 +1010,7 @@ function GameView(
     }),
     [
       chalk,
+      rematchBlocked,
       props.onTurnFork,
       props.returnTo,
       props.towerGame,
@@ -1054,7 +1071,7 @@ function GameView(
                 onRenderedFrame={hs.ready ? hs.renderer?.onRenderedFrame : undefined}
                 assetsBase={ASSETS_BASE}
                 settings={settings}
-                captureKeyboard={!(savesOpen && !match && !isBattleSim)}
+                captureKeyboard={!confirmation && !(savesOpen && !match && !isBattleSim)}
                 hub={hub}
               />
             </LocalLoad.Provider>
@@ -1090,7 +1107,7 @@ function GameView(
         </div>
       ) : null}
       {!savesOpen && !isBattleSim && (notice || goal) && (
-        <div className="gh-toast gh-toast--warn" style={{ zIndex: 5, maxWidth: '80%', textAlign: 'center' }}>
+        <div className="gh-toast gh-toast--warn" style={{ zIndex: 42, maxWidth: '80%', textAlign: 'center' }}>
           {notice && (
             <div role="status" data-save-warning>
               {notice}{' '}
@@ -1106,6 +1123,9 @@ function GameView(
           )}
           {goal && <CaravanObjective goal={goal} lang={route.lang} />}
         </div>
+      )}
+      {confirmation && (
+        <ConfirmAction request={confirmation} cancel={t('ui.saves.cancel')} close={() => setConfirmation(undefined)} />
       )}
       {savesOpen && !match && !isBattleSim ? (
         <SaveSlotsModal
@@ -1167,13 +1187,14 @@ const NextEntry = createContext<(() => boolean) | null>(null);
 
 /** During an AI turn even a stale movement selection must not eat Escape. */
 function LocalPause(slot: SlotProps) {
-  const { session, hub, setWindows, store } = useUi();
+  const { session, hub, setWindows, store, captureKeyboard } = useUi();
   const { pause } = useWindows();
+  const paused = pause || captureKeyboard === false;
   useEffect(() => {
-    if (!pause) return;
+    if (!paused) return;
     session.setAutoAi?.(false);
     return () => session.setAutoAi?.(true);
-  }, [pause, session]);
+  }, [paused, session]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (
@@ -1182,7 +1203,8 @@ function LocalPause(slot: SlotProps) {
         e.repeat ||
         isTypingTarget(e.target) ||
         hub.chalkKind ||
-        document.querySelector('[data-save-slots-modal]')
+        document.querySelector('[data-save-slots-modal], .confirm-action[open]') ||
+        document.querySelector('.lp-tip.is-pinned')
       )
         return;
       const ui = store.get();
@@ -1297,15 +1319,29 @@ function OnlinePause(slot: SlotProps) {
   const { hub, setWindows } = useUi();
   const { pause, settings } = useWindows();
   const t = useT();
+  const ref = useRef<HTMLElement>(null);
+  useModalFocus(ref, !!pause && !settings && !!hub.battle);
   if (!pause || settings || !hub.battle) return <PauseMenu {...slot} />;
   return (
     <div className="lp-modal">
-      <nav className="lp-pause lp-frame" role="dialog" aria-modal="true" aria-label={t('ui.menu.pause')}>
+      <nav
+        ref={ref}
+        tabIndex={-1}
+        className="lp-pause lp-frame"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('ui.menu.pause')}
+      >
         <h2 className="lp-title lp-pause__title">{t('ui.menu.pause')}</h2>
         <Btn variant="primary" onClick={() => setWindows((w) => ({ ...w, pause: false }))} hotkey="Esc">
           {t('ui.menu.resume')}
         </Btn>
-        {hub.battle.rematch && <Btn onClick={hub.battle.rematch}>{t('ui.endScreen.rematch')}</Btn>}
+        {hub.battle.rematch && (
+          <Btn onClick={hub.battle.rematch} disabled={!!hub.battle.rematchBlocked}>
+            {t('ui.endScreen.rematch')}
+            {hub.battle.rematchBlocked && ` · ${hub.battle.rematchBlocked}`}
+          </Btn>
+        )}
         <Btn onClick={hub.battle.lobby}>{t('ui.endScreen.lobby')}</Btn>
         <Btn onClick={() => setWindows((w) => ({ ...w, settings: true }))}>{t('ui.menu.settings')}</Btn>
         <Btn onClick={() => hub.onNextSkin?.()} hotkey="F9">

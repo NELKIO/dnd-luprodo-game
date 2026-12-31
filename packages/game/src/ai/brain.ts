@@ -16,6 +16,7 @@ import {
   activeStatusIds,
   applyCommand,
   canSeeThroughHidden,
+  isMagicMissileAction,
   queries,
   relationOf,
   validateReactionDecision,
@@ -226,7 +227,7 @@ export function evaluateAiReaction(
 
   const shield = prompt.reaction === 'shield' || prompt.reaction === 'initiateShield';
   if (shield && activeStatusIds(reactor, content, state).has('shieldSpell')) return declineResult();
-  if (shield && !roll && prompt.trigger.action === 'magicMissile') {
+  if (shield && !roll && isMagicMissileAction(content.actions[prompt.trigger.action ?? ''])) {
     // Против Magic Missile броска атаки нет — Shield полностью блокирует все дротики.
     const attacker = prompt.trigger.actor ? state.entities[prompt.trigger.actor] : undefined;
     const targetsSelf = !prompt.trigger.target || prompt.trigger.target === reactor.id;

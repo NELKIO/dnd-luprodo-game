@@ -104,6 +104,7 @@ export function matchHighLevelEnemies<T extends EncounterEnemy>(
   profile: ReadonlySet<string> | null,
   variation: number,
   seed?: string,
+  canPlace?: (members: T[]) => boolean,
 ): T[] {
   const level = Math.floor(alpha.avgLevel);
   const high = alpha.high ?? (BATTLE_HIGH_XP[level] ?? 0) * alpha.count;
@@ -183,12 +184,15 @@ export function matchHighLevelEnemies<T extends EncounterEnemy>(
   const ranked = [...formations.values()].sort((a, b) => b.score - a.score);
   const good = ranked.filter((f) => f.xp >= Math.max(floor, budget * 0.75));
   const valid = good.length ? good : ranked.filter((f) => f.xp >= floor);
-  if (!valid.length)
-    return capEncounterXp(
+  if (!valid.length) {
+    const fallback = capEncounterXp(
       affordable.sort((a, b) => b.xp - a.xp),
       high,
     ).slice(0, cap);
+    if (!canPlace || canPlace(fallback)) return fallback;
+  }
   const rotation = Number.isFinite(variation) ? Math.abs(Math.trunc(variation)) : 0;
+  let rotationPool = valid;
   if (solo && level >= 5) {
     const duel = valid.find((f) => f.members.length === 1);
     if (duel) valid.unshift(...valid.splice(valid.indexOf(duel), 1));
@@ -227,10 +231,21 @@ export function matchHighLevelEnemies<T extends EncounterEnemy>(
         groups.flatMap((group) => group.slice(i, i + 1)),
       ).flat();
       if (choices.length < 4) choices.push(...valid.filter((f) => !choices.includes(f)));
-      if (choices.length) return choices[rotation % choices.length]?.members ?? [best];
+      if (choices.length) rotationPool = choices;
     }
   }
-  return valid[rotation % valid.length]?.members ?? [];
+  // Preserve the usual rotation on the first try. Only probe alternatives on failure;
+  // a narrow arena may rule out the entire showcase or even every full formation.
+  for (let i = 0; i < rotationPool.length; i++) {
+    const group = rotationPool[((rotation % rotationPool.length) + i) % rotationPool.length];
+    if (group && (!canPlace || canPlace(group.members))) return group.members;
+  }
+  if (canPlace) {
+    const tried = new Set(rotationPool);
+    for (const group of ranked) if (!tried.has(group) && canPlace(group.members)) return group.members;
+    for (const enemy of candidates.sort((a, b) => b.xp - a.xp)) if (canPlace([enemy])) return [enemy];
+  }
+  return [];
 }
 export type TeamSide = 'alpha' | 'beta';
 export interface CombatantSlot {

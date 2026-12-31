@@ -1,4 +1,4 @@
-import { type ContentBundle, MAX_CHARACTER_LEVEL } from '@luprodo/rules';
+import { type ContentBundle, createRng, MAX_CHARACTER_LEVEL, rollDie } from '@luprodo/rules';
 import { compileDraftToUnit } from '../creator/builder';
 import { relicId } from '../creator/magicItems';
 import type { StorageLike } from '../creator/storage';
@@ -30,7 +30,7 @@ function restoreResources(h: TowerHero, expected: TowerHero['resources']) {
     const pool = h.resources[id];
     if (!pool || !natural(pool.current) || !natural(pool.max)) return false;
     if (id !== 'spellSlot') {
-      if (pool.max !== fresh.max) return false;
+      if (pool.max !== fresh.max || (id === 'portentDice' && pool.current > pool.max)) return false;
       if (pool.byLevel !== undefined || pool.byLevelMax !== undefined || pool.createdSlots !== undefined) return false;
       pool.current = Math.min(pool.current, pool.max);
       continue;
@@ -71,6 +71,20 @@ function restoreResources(h: TowerHero, expected: TowerHero['resources']) {
     pool.current = byLevel.reduce((sum, n) => sum + n, 0);
   }
   return true;
+}
+function restorePortent(h: TowerHero, run: TowerRunState) {
+  const pool = h.resources.portentDice;
+  if (!pool) return h.portentDice === undefined;
+  if (h.portentDice === undefined) {
+    // Legacy v1 saved only the count. Repeated reads before the next write must agree.
+    const rng = createRng(`${run.seed}:portent:${h.slotId}:legacy:${run.floor}`);
+    h.portentDice = Array.from({ length: pool.current }, () => rollDie(rng, 20));
+  }
+  return (
+    Array.isArray(h.portentDice) &&
+    h.portentDice.length === pool.current &&
+    h.portentDice.every((face) => Number.isInteger(face) && face >= 1 && face <= 20)
+  );
 }
 function validHero(h: TowerHero, index: number, content: ContentBundle, run: TowerRunState) {
   const base = run.startLevel === 'ascending' ? ascentLevel(run.floor) : run.startLevel;
@@ -114,7 +128,8 @@ function validHero(h: TowerHero, index: number, content: ContentBundle, run: Tow
     !!h.resources &&
     typeof h.resources === 'object' &&
     !Array.isArray(h.resources) &&
-    restoreResources(h, template.resources ?? {})
+    restoreResources(h, template.resources ?? {}) &&
+    restorePortent(h, run)
   );
 }
 function validSummary(run: TowerRunState | TowerRecord) {

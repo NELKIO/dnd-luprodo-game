@@ -333,26 +333,30 @@ function Setup({
         </div>
       </section>
       <section className="tw-panel tw-preview">
-        <h3>{t('preview')}</h3>
-        {preview ? (
-          <>
-            <h2>{biome(preview.floor.biome)}</h2>
-            <div className="tw-meta">
-              {trial(preview.floor.theme)} · {t('threat')} {preview.floor.threat.toLocaleString(lang)}
-            </div>
-            <SpireMinimap def={preview.floor.spireMap} lang={lang} />
-          </>
-        ) : (
-          <p role="status">{t(!selected.length ? 'pick' : !previewSeed ? 'missingSeed' : 'error')}</p>
-        )}
-        <button
-          className="tw-primary"
-          type="button"
-          disabled={!preview || previewSeed !== seed.trim()}
-          onClick={() => preview && begin(preview.run)}
-        >
-          {t('begin')} <Glyph name="daggers" />
-        </button>
+        <div className="tw-preview-body">
+          <h3>{t('preview')}</h3>
+          {preview ? (
+            <>
+              <h2>{biome(preview.floor.biome)}</h2>
+              <div className="tw-meta">
+                {trial(preview.floor.theme)} · {t('threat')} {preview.floor.threat.toLocaleString(lang)}
+              </div>
+              <SpireMinimap def={preview.floor.spireMap} lang={lang} />
+            </>
+          ) : (
+            <p role="status">{t(!selected.length ? 'pick' : !previewSeed ? 'missingSeed' : 'error')}</p>
+          )}
+        </div>
+        <footer className="tw-launch">
+          <button
+            className="tw-primary"
+            type="button"
+            disabled={!preview || previewSeed !== seed.trim()}
+            onClick={() => preview && begin(preview.run)}
+          >
+            {t('begin')} <Glyph name="daggers" />
+          </button>
+        </footer>
       </section>
     </div>
   );

@@ -9,6 +9,7 @@ export { type Art, ArtProvider, createArt, type PortraitStyle, parseArtIndex, us
 export { ArtIcon, PortraitImg } from './components/Art';
 export { Btn, HpBar, TurnBadge, Window } from './components/Bits';
 export { Glyph, type GlyphName } from './components/Glyph';
+export { useModalFocus } from './components/useModalFocus';
 export {
   type Toast,
   type UiApi,

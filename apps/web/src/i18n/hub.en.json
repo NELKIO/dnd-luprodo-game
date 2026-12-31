@@ -696,6 +696,8 @@
   "ui.lobby.err.beta.wrongTeam": "A combatant in Team B is assigned to the wrong team",
   "ui.lobby.err.seed.invalid": "Enter a non-empty battle seed",
   "ui.lobby.err.arenaId.unknown": "Select a valid arena",
+  "ui.lobby.err.arenaId.invalidCustomMap": "Check the map in the editor or select another arena.",
+  "ui.lobby.err.noWalkableSpawn": "{team}, slot {slot}: no room to spawn or no path to an opponent. Change the fighter or arena.",
   "ui.lobby.err.preset.invalid": "Select a valid arena atmosphere",
   "ui.lobby.err.mode.invalid": "Select a valid battle mode",
   "ui.lobby.err.aiDifficulty.invalid": "Select a valid AI difficulty",

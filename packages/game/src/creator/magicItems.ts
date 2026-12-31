@@ -217,6 +217,7 @@ function grantUse(item: MagicItem, content: ContentBundle, template: CreatureTem
     action = {
       ...source,
       id,
+      extends: missile.id,
       name: missile.name,
       description: missile.description,
       icon: missile.icon,

@@ -73,6 +73,7 @@ import {
   isAttackActionPart,
   isCantripAttackAction,
   isLightExtraAttack,
+  isMagicMissileAction,
   lightExtraEconomy,
   markForMove,
   quickened,
@@ -896,7 +897,7 @@ export function resolveActionIn(
     res.kind === 'auto' && def.spell !== undefined && (def.outcomes.always ?? []).some(isTargetDamage);
   for (const id of targets.entities) {
     const t = draft.entities[id];
-    if (def.id === 'magicMissile' && t && t.life.state !== 'dead') {
+    if (isMagicMissileAction(def) && t && t.life.state !== 'dead') {
       if (!missileTargets.has(id) && !activeStatusIds(t, content, draft).has('shieldSpell'))
         openWindowIn(
           draft,

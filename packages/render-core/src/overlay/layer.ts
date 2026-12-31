@@ -94,6 +94,7 @@ export function createOverlayLayer(
       highlights.set(o);
       refreshMarkers();
     },
+    moveReticle: markers.moveReticle,
     setHints(h) {
       hints = h;
       path.set(overlay.path, h.reachLength);

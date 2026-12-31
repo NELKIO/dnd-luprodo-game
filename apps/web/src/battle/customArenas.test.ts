@@ -1,15 +1,31 @@
-import { AI_DIFFICULTIES, type BattleConfig, buildBattleScenario, validateBattleConfig } from '@luprodo/game';
+import {
+  AI_DIFFICULTIES,
+  type BattleConfig,
+  buildBattleScenario,
+  validateBattleConfig,
+  validateBattlePlacement,
+} from '@luprodo/game';
+import { canLand, compileMap } from '@luprodo/rules';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appContent, appT } from '../content';
 import { CUSTOM_MAPS_KEY, saveCustomMap } from '../mapEditor/customMapsStorage';
-import { compileCustomMap, emptyMap, paintCells } from '../mapEditor/editorModel';
+import { compileCustomMap, emptyMap, paintCells, validateCustomMap } from '../mapEditor/editorModel';
 import { createMemoryStorage } from '../saves';
 import { BattleLobby } from './BattleLobby';
 import { createMapPlaytest, findCustomArena, localBattleContent, withCustomArena } from './customArenas';
 import { roomEngine } from './hostlessEngine';
-import { applyArena, applyBattleMode, arenaCaps, createInitialBattleConfig, resolveArenas } from './lobbyModel';
+import {
+  applyArena,
+  applyBattleMode,
+  applyEncounterPreset,
+  arenaCaps,
+  autoMatchBetaTeam,
+  createInitialBattleConfig,
+  matchPartyLevel,
+  resolveArenas,
+} from './lobbyModel';
 import { restoreSquad, snapshotSquad } from './squadLibrary';
 
 const duel = paintCells(paintCells(emptyMap('ui.lobby.startBattle', 8, 8), [0], 'player'), [63], 'enemy');
@@ -34,6 +50,71 @@ afterEach(() => {
 });
 
 describe('local editor arenas', () => {
+  it('keeps a 6×6 corridor playable, blocks a manual Huge boss by slot and retries L20 formations', () => {
+    const store = createMemoryStorage();
+    vi.stubGlobal('localStorage', store);
+    const open = paintCells(paintCells(emptyMap('Pass', 6, 6), [12, 13], 'player'), [16, 17], 'enemy');
+    const narrow = paintCells(
+      open,
+      open.tiles.flatMap((_, i) => (i < 12 || i >= 18 ? [i] : [])),
+      'blocked',
+    );
+    expect(validateCustomMap(narrow, appContent()).ok).toBe(true);
+    saveCustomMap(narrow, store);
+    const map = compileCustomMap(narrow);
+    const local = localBattleContent();
+    const initial = createMapPlaytest(map);
+    expect(buildBattleScenario(initial, undefined, map).state.mode).toBe('combat');
+    const party = matchPartyLevel(initial, local, 20);
+    const manual = applyEncounterPreset(party, ['wolf', 'ancientMagmaWyrm']);
+    expect(validateBattleConfig(manual, local).ok).toBe(true);
+    expect(validateBattlePlacement(manual, map).errors).toEqual([{ field: 'beta.1', code: 'noWalkableSpawn' }]);
+    for (const [lang, text] of [
+      ['en', 'Team B, slot 2'],
+      ['ru', 'Отряд Б, место 2'],
+    ] as const) {
+      const html = renderLobby(lang, manual);
+      expect(html).toContain('data-lobby-errors');
+      expect(html).toContain(text);
+      expect(html).toMatch(/<button[^>]*disabled=""[^>]*data-battle-start/);
+    }
+    const roomy = withCustomArena(appContent(), compileCustomMap(open));
+    const variation = Array.from({ length: 12 }, (_, i) => i).find(
+      (i) => !validateBattlePlacement(autoMatchBetaTeam(party, roomy, i), map).ok,
+    );
+    expect.assert(variation !== undefined);
+    const matched = autoMatchBetaTeam(party, local, variation);
+    expect(matched).toEqual(autoMatchBetaTeam(party, local, variation));
+    expect(buildBattleScenario(matched, undefined, map).state.mode).toBe('combat');
+    expect(renderLobby('en', matched)).not.toContain('data-lobby-errors');
+  });
+
+  it('blocks a boss that can stand in its chamber but cannot approach through the doorway', () => {
+    const store = createMemoryStorage();
+    vi.stubGlobal('localStorage', store);
+    const hall = paintCells(paintCells(emptyMap('Chamber', 6, 6), [12], 'player'), [16], 'enemy');
+    const level = paintCells(
+      hall,
+      hall.tiles.flatMap((_, i) => (i % 6 < 3 && (i < 12 || i >= 18) ? [i] : [])),
+      'blocked',
+    );
+    saveCustomMap(level, store);
+    const map = compileCustomMap(level);
+    expect(canLand(compileMap(map), { x: 6.75, y: 0, z: 3.75 }, 1.5)).toBe(true);
+    const config = applyEncounterPreset(createMapPlaytest(map), ['ancientMagmaWyrm']);
+    expect(validateBattlePlacement(config, map).errors).toEqual([{ field: 'beta.0', code: 'noWalkableSpawn' }]);
+    expect(renderLobby('en', config)).toContain('Team B, slot 1');
+  });
+
+  it('allows a connected single-tile ladder start that needs room at the top to engage', () => {
+    const raised = paintCells(duel, [0], 'rise');
+    expect(validateCustomMap(raised).ok).toBe(true);
+    const map = compileCustomMap(raised);
+    const config = createMapPlaytest(map);
+    const { state } = buildBattleScenario(config, undefined, map);
+    expect(state.entities.alpha_1?.pos.y).toBe(1.5);
+  });
+
   it('lists only playable maps after pack arenas, and respects their actual caps on selection and squad load', () => {
     const store = createMemoryStorage();
     vi.stubGlobal('localStorage', store);

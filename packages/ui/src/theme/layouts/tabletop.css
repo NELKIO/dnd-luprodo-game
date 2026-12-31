@@ -294,7 +294,7 @@
 }
 .lp-ui--tabletop .lp-tip__title,
 .lp-ui--tabletop .lp-window__title,
-.lp-ui--tabletop .lp-dlg__name,
+.lp-ui--tabletop .lp-vn__ribbon,
 .lp-ui--tabletop .lp-rollview__label {
   font-size: calc(var(--ui-title-size) * 1.05);
 }

@@ -47,7 +47,7 @@ export function heroicOrbit(min: number, max: number) {
 }
 
 export function createOrbitRig(ctx: ViewHost, opts: OrbitRigOptions): RigInternals {
-  const camera = new THREE.PerspectiveCamera(opts.fov ?? 40, 1, 0.1, 600);
+  const camera = new THREE.PerspectiveCamera(opts.fov ?? 40, 1, 0.35, 380);
   return createRig(ctx, {
     kind: 'orbit',
     camera,

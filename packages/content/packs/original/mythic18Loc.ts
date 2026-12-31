@@ -80,8 +80,8 @@ text(
   'calderaWings',
   'Крылья кальдеры',
   'Wings of the Caldera',
-  'В конце хода врага в пределах 6 м дракон тратит 1 легендарное действие на удар хвостом или 2 на взмах крыльев вблизи.',
-  'At the end of an enemy’s turn within 6 m, the wyrm spends 1 legendary action on a tail sweep or 2 on a close-range wing tempest.',
+  'В конце хода врага дракон тратит 1 легендарное действие на удар хвостом в пределах 6 м или 2 на взмах крыльев вблизи. Если враг дальше 6 м, но в пределах 18 м, дракон бросает лавовую бомбу за 2 легендарных действия.',
+  'At the end of an enemy’s turn, the wyrm spends 1 legendary action on a tail sweep within 6 m or 2 on a close-range wing tempest. Beyond 6 m and up to 18 m, it hurls a magma bomb for 2 legendary actions.',
 );
 
 text(

@@ -247,11 +247,14 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
       if (!scene.presentApi) return; // освобождён посреди загрузки (F9)
       ready = true;
       applyAtmosphere();
+      await scene.warmupMaterials?.();
     },
     sync: (state: GameState) => scene.sync(state),
     stagesMovement: scene.stagesMovement,
     present: (events: GameEvent[]) => scene.present(events),
     setOverlay: (o: OverlayState) => scene.setOverlay(o),
+    queueHover: (x, y) => scene.queueHover?.(x, y),
+    cancelHover: () => scene.cancelHover?.(),
     pick: (x: number, y: number): PickResult => scene.pick(x, y),
     worldToScreen: (p: Vec3) => scene.worldToScreen(p),
     onRenderedFrame: scene.onRenderedFrame,

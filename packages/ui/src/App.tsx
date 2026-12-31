@@ -26,7 +26,7 @@ import { type UiApi, UiContext, useScale, useTickerValue } from './context';
 import { DndContext, DndStore, useDragState } from './dnd/dnd';
 import type { Command, GameEvent } from './gameTypes';
 import { createT, type Lang, TContext, useT } from './i18n/useT';
-import { handleGameKey, handleGameKeyUp, hasModal, isWorldTarget, setVisionOverlay } from './keyboard';
+import { handleGameKey, handleGameKeyUp, hasModal, isWorldTarget, lockCamera, setVisionOverlay } from './keyboard';
 import { LAYOUTS, type LayoutConfig, slotVisible } from './layout/layouts';
 import { readUiSettings, saveUiSettings } from './preferences';
 import { BanterOverlay } from './slots/BanterOverlay';
@@ -228,7 +228,7 @@ export function GameUI(props: GameUIProps) {
   // Position the targeting controls above the actual dock, including extra rows and wrapped resources.
   useLayoutEffect(() => {
     const dock = dockRef.current;
-    const hud = dock?.parentElement;
+    const hud = dock?.closest<HTMLElement>('.lp-hud');
     if (!dock || !hud || typeof ResizeObserver === 'undefined') return;
     const position = () => {
       hud.style.setProperty('--ui-targeting-bottom', `${hud.offsetHeight - dock.offsetTop + 8}px`);
@@ -306,7 +306,7 @@ export function GameUI(props: GameUIProps) {
     () => hasModal(store.get().windows),
     () => hasModal(store.get().windows),
   );
-  const { mode, cinematic, targeting, reaction, pinScope } = useTickerValue(
+  const { mode, cinematic, targeting, reaction, comparing, pinScope } = useTickerValue(
     ticker,
     (vm, s) => {
       const st = s.getState();
@@ -317,6 +317,7 @@ export function GameUI(props: GameUIProps) {
         cinematic: !!vm.dialogue() || !!vm.pendingRoll(),
         targeting: s.input.mode.kind === 'targeting',
         reaction,
+        comparing: !!s.turnFork?.comparison,
         pinScope: `${st.mode}|${s.input.mode.kind}|${actor}|${st.combat?.round ?? 0}|${st.combat?.turn.actorId ?? ''}|${st.seq}|${reaction}`,
       };
     },
@@ -328,7 +329,14 @@ export function GameUI(props: GameUIProps) {
     () => !!store.get().confirmation || !!store.get().focusRoll,
     () => false,
   );
-  const decision = modal || cinematic || reaction || choosing || mode === 'dialogue';
+  const endDismissed = useSyncExternalStore(
+    store.subscribe,
+    () => !!store.get().windows.endScreenDismissed,
+    () => !!store.get().windows.endScreenDismissed,
+  );
+  const hudInert = cinematic || mode === 'dialogue' || (mode === 'ended' && !endDismissed);
+  const decision = modal || cinematic || reaction || choosing || mode === 'dialogue' || comparing;
+  const cameraLocked = decision || hudInert || props.captureKeyboard === false;
   const accelerated = (props.npcSpeed ?? 1) > 1;
   const hudBusy = decision || targeting;
   const blockStroke = useCallback(() => {
@@ -430,6 +438,7 @@ export function GameUI(props: GameUIProps) {
   const api = useMemo<UiApi>(
     () => ({
       mobile,
+      captureKeyboard: props.captureKeyboard,
       session,
       layout,
       worldToScreen: props.worldToScreen,
@@ -454,6 +463,7 @@ export function GameUI(props: GameUIProps) {
     }),
     [
       mobile,
+      props.captureKeyboard,
       session,
       layout,
       props.worldToScreen,
@@ -619,29 +629,10 @@ export function GameUI(props: GameUIProps) {
 
   // Клавиатура.
   const capture = props.captureKeyboard !== false;
-  // The renderer listens on window in the bubble phase. Release held keys on
-  // entry, but leave keys inside the dialog (including arrow navigation) intact.
+  // A host dialog (saves, exam result) can own the keyboard even without a UiWindow.
   useLayoutEffect(() => {
-    if (!capture || !modal) return;
-    const cameraKeys = new Set([
-      'KeyW',
-      'KeyA',
-      'KeyS',
-      'KeyD',
-      'KeyQ',
-      'KeyE',
-      'ArrowUp',
-      'ArrowDown',
-      'ArrowLeft',
-      'ArrowRight',
-    ]);
-    for (const code of cameraKeys) window.dispatchEvent(new KeyboardEvent('keyup', { code }));
-    const blockCamera = (e: KeyboardEvent) => {
-      if (cameraKeys.has(e.code)) e.stopImmediatePropagation();
-    };
-    document.addEventListener('keydown', blockCamera);
-    return () => document.removeEventListener('keydown', blockCamera);
-  }, [capture, modal]);
+    if (cameraLocked) return lockCamera(window);
+  }, [cameraLocked]);
   useEffect(() => {
     if (!capture) return;
     const onKey = (e: KeyboardEvent) => {
@@ -742,18 +733,20 @@ export function GameUI(props: GameUIProps) {
                 style={{ '--ui-scale': scale } as CSSProperties}
               >
                 <div className="lp-hud">
-                  <div className="lp-area lp-area--top">{slot('TopBar')}</div>
-                  {!mobile && <div className="lp-area lp-area--party">{slot('PartyPanel')}</div>}
-                  {!mobile && <div className="lp-area lp-area--init">{slot('InitiativeBar')}</div>}
-                  {!cinematic && <div className="lp-area lp-area--log">{slot('CombatLog')}</div>}
-                  <div ref={dockRef} className="lp-area lp-area--dock">
-                    {slot('ResourceBar')}
-                    {slot('Hotbar')}
+                  <div className="lp-hud__controls" inert={hudInert}>
+                    <div className="lp-area lp-area--top">{slot('TopBar')}</div>
+                    {!mobile && <div className="lp-area lp-area--party">{slot('PartyPanel')}</div>}
+                    {!mobile && <div className="lp-area lp-area--init">{slot('InitiativeBar')}</div>}
+                    {!cinematic && <div className="lp-area lp-area--log">{slot('CombatLog')}</div>}
+                    <div ref={dockRef} className="lp-area lp-area--dock">
+                      {slot('ResourceBar')}
+                      {slot('Hotbar')}
+                    </div>
+                    <div className="lp-layer lp-layer--world">{slot('FloatingText')}</div>
+                    <div className="lp-layer lp-layer--hover">{slot('HoverPreview')}</div>
+                    {mode === 'combat' && <EndTurnBanner />}
                   </div>
-                  <div className="lp-layer lp-layer--world">{slot('FloatingText')}</div>
-                  <div className="lp-layer lp-layer--hover">{slot('HoverPreview')}</div>
-                  {mode === 'combat' && <EndTurnBanner />}
-                  <div className="lp-notices">
+                  <div className="lp-notices" inert={hudInert}>
                     {!decision && mode === 'combat' && Field && <Field session={session} blocked={false} />}
                     {!hudBusy && (
                       <div className="lp-layer lp-layer--banner">

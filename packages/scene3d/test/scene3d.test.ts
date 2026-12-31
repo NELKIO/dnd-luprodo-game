@@ -47,6 +47,40 @@ import { PROP_MODELS } from '../src/props';
 import { createAuras } from '../src/vfx/buff';
 import { createParticleSystem } from '../src/vfx/particles';
 
+it('throneHall: cloth clears both stair flights, follows risers and stays inside the gate', async () => {
+  const { throneHall } = (await import(
+    new URL('../../content/packs/campaign-stage0/maps/throneHall.ts', import.meta.url).href
+  )) as { throneHall: MapDef };
+  const { buildArena } = await import('../src/arena');
+  const compiled = compileMap(throneHall);
+  expect(mapKit(compiled).some((p) => p.kind === 'cloth' || p.brush === 'carpet_main')).toBe(false);
+  const mats = createMaterialFactory('flat');
+  const arena = buildArena(compiled, { assets: {} as never, mats, detail: null });
+  const rug = arena.getObjectByName('palace:brocade') as THREE.Mesh;
+  const bounds = new THREE.Box3().setFromObject(rug);
+  expect(bounds.min.z).toBeGreaterThan(0.5);
+  expect(bounds.min.x).toBeCloseTo(17);
+  expect(bounds.max.x).toBeCloseTo(25);
+  const ray = new THREE.Raycaster();
+  for (const [z, y, d] of [
+    [19, 0, 4],
+    [25, 1.5, 3],
+  ] as const)
+    for (let i = 0; i < 6; i++) {
+      const top = y + (i + 1) * 0.25;
+      for (const x of [17.55, 21, 24.45]) {
+        ray.set(new THREE.Vector3(x, 5, z + ((i + 0.5) * d) / 6), new THREE.Vector3(0, -1, 0));
+        expect(ray.intersectObject(rug)[0]?.point.y).toBeCloseTo(top + 0.022, 4);
+        ray.set(new THREE.Vector3(x, top - 0.1, z + (i * d) / 6 - 0.2), new THREE.Vector3(0, 0, 1));
+        expect(ray.intersectObject(rug)[0]?.point.z).toBeCloseTo(z + (i * d) / 6 - 0.014, 4);
+      }
+    }
+  arena.traverse((o) => {
+    if (o instanceof THREE.Mesh) o.geometry.dispose();
+  });
+  mats.dispose();
+});
+
 const session = createMockSession('combat');
 const map = session.map;
 const catalog = JSON.parse(

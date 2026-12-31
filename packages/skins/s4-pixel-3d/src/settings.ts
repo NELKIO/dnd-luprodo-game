@@ -300,7 +300,7 @@ export function createS4CameraRigs(settings: S4Settings): NonNullable<Scene3DOpt
     const orbit = (tactical: boolean) =>
       createRig(ctx, {
         kind: tactical ? 'tactical' : 'orbit',
-        camera: new PerspectiveCamera(40, 1, 0.08, 600),
+        camera: new PerspectiveCamera(40, 1, 0.35, 380),
         zoom: {
           min,
           max,
@@ -338,7 +338,8 @@ export function buildScene3DOptions(
     // Stable material identities across switches; the hook selects the
     // standard PBR shader or the ramp shader on these same material instances.
     materialMode: 'pbr',
-    maxPixelRatio: settings.quality === 'low' ? 1 : Number.POSITIVE_INFINITY,
+    maxPixelRatio: settings.quality === 'low' ? 1 : 1.5,
+    maxRenderPixels: 2160 * 1215,
     maxFps: settings.quality === 'low' ? 30 : 0,
     decorDensity: settings.decorDensity,
     internalHeight: settings.internalHeight,

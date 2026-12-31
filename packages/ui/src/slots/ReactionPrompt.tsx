@@ -9,6 +9,7 @@ import { type CSSProperties, useCallback, useEffect, useRef, useState } from 're
 import { reactionPromptVM } from '../adapters/reaction';
 import { ArtIcon, PortraitImg } from '../components/Art';
 import { Glyph } from '../components/Glyph';
+import { useModalFocus } from '../components/useModalFocus';
 import { useSessionStateValue, useUi } from '../context';
 import type { ReactionPolicy } from '../gameTypes';
 import { useT } from '../i18n/useT';
@@ -91,7 +92,7 @@ export function PolicySwitch(props: {
 }
 
 export function ReactionPrompt(_: SlotProps) {
-  const { send, store } = useUi();
+  const { send, store, captureKeyboard } = useUi();
   const t = useT();
   const vm = useSessionStateValue((vms, s) => {
     const prompt = s.getState().pendingReaction;
@@ -103,6 +104,8 @@ export function ReactionPrompt(_: SlotProps) {
   const [selection, setSelection] = useState<{ promptId: string; option: string } | null>(null);
   const [focus, setFocus] = useState<{ promptId: string; target: ReactionFocus } | null>(null);
   const rootRef = useRef<HTMLElement>(null);
+  const interactive = !!vm && captureKeyboard !== false;
+  useModalFocus(rootRef, interactive);
   const tip = useTip(vm?.tooltip);
 
   const activeFocus: ReactionFocus =
@@ -132,7 +135,7 @@ export function ReactionPrompt(_: SlotProps) {
 
   // Переносим реальный DOM-фокус на выбранный элемент реакции при появлении нового окна или переходе стрелками.
   useEffect(() => {
-    if (!vm) return;
+    if (!interactive || !vm) return;
     const el = rootRef.current;
     if (!el) return;
     let selector = '[data-reaction-action="accept"]';
@@ -147,10 +150,10 @@ export function ReactionPrompt(_: SlotProps) {
     }
     const btn = el.querySelector<HTMLButtonElement>(selector);
     if (btn && document.activeElement !== btn) btn.focus({ preventScroll: true });
-  }, [activeFocus, enabledPolicies, vm]);
+  }, [activeFocus, enabledPolicies, interactive, vm]);
 
   useEffect(() => {
-    if (!vm) return;
+    if (!interactive || !vm) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || isTypingTarget(e.target)) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -197,7 +200,7 @@ export function ReactionPrompt(_: SlotProps) {
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [accept, activeFocus, decline, enabledPolicies, store, vm]);
+  }, [accept, activeFocus, decline, enabledPolicies, interactive, store, vm]);
 
   if (!vm) return null;
   const effect = chosen?.effect ?? vm.effect;
@@ -221,7 +224,14 @@ export function ReactionPrompt(_: SlotProps) {
   const focusedPolicy = activeFocus.row === 'policy' ? enabledPolicies[activeFocus.index] : undefined;
   return (
     <div className="lp-reaction-wrap">
-      <section ref={rootRef} className="lp-reaction lp-frame" aria-label={t('ui.reaction.title')}>
+      <section
+        ref={rootRef}
+        role="dialog"
+        aria-modal="true"
+        tabIndex={-1}
+        className="lp-reaction lp-frame"
+        aria-label={t('ui.reaction.title')}
+      >
         <header className="lp-reaction__head">
           <span className="lp-reaction__portrait lp-portrait-frame">
             <PortraitImg portrait={vm.portrait} name={whoName} />

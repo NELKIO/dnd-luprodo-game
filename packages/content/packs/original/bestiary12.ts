@@ -1,5 +1,6 @@
 import type { Ability, ActionDef, CreatureTemplate, DamageType, Effect } from '@luprodo/rules';
 import { abilities, authoring, ORIGINAL } from '../../src/pack';
+import { legendary } from './mythic18';
 
 const A = authoring('original', ORIGINAL);
 const enemy = { p: 'relation', a: 'self', b: 'target', is: 'enemy' } as const;
@@ -279,32 +280,21 @@ export const bestiaryFeatures = [
   A.feature('chronoDominion', {
     origin: 'monster',
     modifiers: [{ m: 'resistance', types: ['force', 'radiant'], level: 'resist' }],
-    aura: {
-      radius: { m: 36 },
-      affects: 'enemies',
-      when: {
-        all: [
-          { not: { p: 'hasStatus', who: 'source', status: 'notYetActed' } },
-          { p: 'hp', who: 'target', cmp: '>', value: 0 },
-          { p: 'canSee', who: 'source', target: 'target' },
-        ],
-      },
-      onTurnEnd: [
-        {
-          e: 'if',
-          cond: {
-            all: [
-              { p: 'distance', a: 'self', b: 'target', cmp: '<=', d: { m: 9 } },
-              { p: 'resource', who: 'self', res: 'legendaryActions', atLeast: 2 },
-              { p: 'hp', who: 'self', cmp: '<=', value: { percent: 90 } },
-            ],
-          },
-          // biome-ignore lint/suspicious/noThenProperty: effect branch
-          then: [{ e: 'useAction', action: 'chronoRewind', free: true, target: 'target', legendaryCost: 2 }],
-          else: [{ e: 'useAction', action: 'chronoRay', free: true, target: 'target', legendaryCost: 1 }],
+    aura: legendary(36, [
+      {
+        e: 'if',
+        cond: {
+          all: [
+            { p: 'distance', a: 'self', b: 'target', cmp: '<=', d: { m: 9 } },
+            { p: 'resource', who: 'self', res: 'legendaryActions', atLeast: 2 },
+            { p: 'hp', who: 'self', cmp: '<=', value: { percent: 90 } },
+          ],
         },
-      ],
-    },
+        // biome-ignore lint/suspicious/noThenProperty: effect branch
+        then: [{ e: 'useAction', action: 'chronoRewind', free: true, target: 'target', legendaryCost: 2 }],
+        else: [{ e: 'useAction', action: 'chronoRay', free: true, target: 'target', legendaryCost: 1 }],
+      },
+    ]),
   }),
 ];
 

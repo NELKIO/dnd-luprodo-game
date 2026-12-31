@@ -34,15 +34,24 @@ const declarations = /* glsl */ `
   uniform sampler2D uSurface;
   uniform sampler2D uBrush;
   uniform vec4 uFinish;
+  // Almost all floor/slab fragments have one nonzero projection. Take
+  // derivatives before diverging so bevels still pick the correct mip.
   vec4 projectTile(sampler2D tile, vec3 p, vec3 w, out vec3 slope) {
-    vec4 x = texture2D(tile, p.zy), y = texture2D(tile, p.xz), z = texture2D(tile, p.xy);
+    vec3 dx = dFdx(p), dy = dFdy(p);
+    if (w.y > 0.9999) {
+      vec4 y = textureGrad(tile,p.xz,dx.xz,dy.xz);
+      slope = vec3(y.g*2.-1.,0.,y.b*2.-1.);
+      return y;
+    }
+    vec4 x = textureGrad(tile,p.zy,dx.zy,dy.zy), y = textureGrad(tile,p.xz,dx.xz,dy.xz), z = textureGrad(tile,p.xy,dx.xy,dy.xy);
     vec2 a = x.gb * 2.0 - 1.0, b = y.gb * 2.0 - 1.0, c = z.gb * 2.0 - 1.0;
     slope = vec3(0.,a.yx)*w.x + vec3(b.x,0.,b.y)*w.y + vec3(c,0.)*w.z;
     return x*w.x + y*w.y + z*w.z;
   }
 `;
 const relief = /* glsl */ `
-  vec3 wSurface = pow(abs(vSurfaceN),vec3(4.));
+  vec3 wSurface = vSurfaceN*vSurfaceN;
+  wSurface *= wSurface;
   wSurface /= max(dot(wSurface,vec3(1.)),0.0001);
   vec3 slope;
   vec4 grain = projectTile(uSurface,vSurfacePos/uFinish.x,wSurface,slope);

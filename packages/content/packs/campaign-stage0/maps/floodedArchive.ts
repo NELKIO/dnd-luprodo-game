@@ -21,6 +21,7 @@ export const floodedArchive: MapDef = {
   name: 'content.campaign-stage0.map.floodedArchive.name',
   size: { w: 36, d: 28 },
   cell: 0.5,
+  ceilingY: 6,
   brushes: [
     { id: 'folio', kind: 'floor', min: v(0, -0.5, 0), max: v(36, 0, 28), material: 'archive_stone' },
     { id: 'gallery', kind: 'platform', min: v(9, 0, 1), max: v(27, 1.5, 5), material: 'archive_marble' },

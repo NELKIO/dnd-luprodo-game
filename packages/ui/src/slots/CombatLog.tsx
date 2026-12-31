@@ -198,6 +198,14 @@ const LogLine = memo(
     (a.line === b.line || deepEqual(a.line, b.line)),
 );
 
+// Variable-height rows and fractional HUD scaling make a fixed line-height snap unreliable.
+export function clippedLogStart(
+  entry: Pick<IntersectionObserverEntry, 'rootBounds' | 'boundingClientRect' | 'intersectionRatio'>,
+) {
+  const { rootBounds, boundingClientRect: row, intersectionRatio } = entry;
+  return !!rootBounds && intersectionRatio < 0.99 && row.top < rootBounds.top && row.height < rootBounds.height;
+}
+
 export function atLogEnd(el: Pick<HTMLElement, 'scrollTop' | 'clientHeight' | 'scrollHeight'>) {
   return el.scrollHeight - el.scrollTop - el.clientHeight < 28;
 }
@@ -248,6 +256,20 @@ export function CombatLog(_: SlotProps) {
   const pastWindow = focusIndex >= 0 && focusIndex < lines.length - 40;
   const first = reading ? lines.findIndex((l) => l.id === reading.first) : -1;
   const shown = expanded || pastWindow ? lines : lines.slice(first >= 0 ? first : -40);
+  const firstShown = shown[0]?.id;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-observe only when the rendered slice changes
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) entry.target.toggleAttribute('data-clipped-start', clippedLogStart(entry));
+      },
+      { root: list, threshold: [0, 0.99, 1] },
+    );
+    for (const row of list.children) observer.observe(row);
+    return () => observer.disconnect();
+  }, [firstShown, last, shown.length]);
   const trackScroll = () => {
     const el = listRef.current;
     if (!el?.clientHeight) return;

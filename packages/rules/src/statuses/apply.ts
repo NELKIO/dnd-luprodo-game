@@ -267,7 +267,6 @@ export function applyStatus(
         c.controller = controller.controller;
       }
     }
-    if (inst.statusId === 'gravitySuspended' || inst.statusId === 'whirlwindCaught') lift(draft, c, inst, out);
     if (inst.statusId === 'crownOfStars' && inst.params)
       inst.params.stars = 7 + 2 * Math.max(0, Number(inst.params.slotLevel ?? 7) - 7);
     if (inst.statusId === 'delayedBlastFireball') inst.params = { ...inst.params, rounds: 0 };
@@ -275,6 +274,11 @@ export function applyStatus(
     if (inst.statusId === 'tashaBubblingCauldron') initCauldronDoses(draft, c, inst, content);
     if (inst.statusId === 'antimagicField') syncControl(draft);
     emit(draft, out, { t: 'statusApplied', target, statusId: inst.statusId, instanceId: inst.id });
+    if (inst.statusId === 'gravitySuspended' || inst.statusId === 'whirlwindCaught') {
+      lift(draft, c, inst, content, out, opts.hooks);
+      // Ceiling damage can despawn a summon or end the caster's own concentration.
+      if (!draft.entities[target] || !c.statuses.includes(inst)) return;
+    }
     if (inst.statusId === 'cauldronDose') consumeCauldronDose(draft, target, content, out);
     if (inst.statusId === 'danceAttempt') attemptResistDance(draft, target, content, out, opts.hooks);
     if (inst.statusId === 'prisonBreach') breakMentalPrison(draft, target, content, out, opts.hooks);
@@ -308,6 +312,7 @@ export function applyStatus(
   const refresh = (inst: StatusInstance): string => {
     if (duration !== 'instant') inst.duration = duration;
     inst.sourceId = sourceId;
+    const groundY = inst.params?.groundY;
     if (params)
       inst.params =
         statusId === 'smiteOpening'
@@ -331,6 +336,8 @@ export function applyStatus(
                     origController: inst.params.origController ?? c.controller,
                   }
                 : { ...params };
+    if ((statusId === 'gravitySuspended' || statusId === 'whirlwindCaught') && typeof groundY === 'number')
+      inst.params = { ...inst.params, groundY };
     const holder = inst.concentrationOf;
     if (holder !== opts.concentrationOf) {
       if (opts.concentrationOf === undefined) delete inst.concentrationOf;

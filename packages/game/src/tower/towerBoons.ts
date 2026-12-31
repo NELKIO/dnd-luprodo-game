@@ -123,7 +123,7 @@ export function chooseTowerBoon(run: TowerRunState, id: TowerBoonId, content: Co
         break;
       case 'wisdom':
       case 'crown':
-        advanceTowerHero(hero, id === 'wisdom' ? 1 : 2, content);
+        advanceTowerHero(hero, id === 'wisdom' ? 1 : 2, content, run.seed);
         break;
     }
   }
@@ -189,6 +189,9 @@ function shortRest(run: TowerRunState, content: ContentBundle) {
   }
 }
 export function syncTowerConsequences(target: TowerHero | Creature, source: TowerHero | Creature) {
+  // Copy even an exhausted []: the newly spawned actor otherwise carries a fresh set of faces.
+  if (source.portentDice) target.portentDice = [...source.portentDice];
+  else delete target.portentDice;
   if (source.wishLost) target.wishLost = true;
   if (source.wishStress) target.wishStress = { ...source.wishStress };
   else delete target.wishStress;
@@ -213,7 +216,7 @@ export function chooseTowerShrine(run: TowerRunState, choice: ShrineChoice, cont
     if (choice === 'ritual') restoreSlots(hero.resources, 2);
     if (next.startLevel === 'ascending') {
       const levels = ascentLevel(next.floor + 1) - ascentLevel(next.floor);
-      advanceTowerHero(hero, levels, content);
+      advanceTowerHero(hero, levels, content, run.seed);
     }
   }
   next.floor++;

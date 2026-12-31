@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import type { MaterialFactory, MaterialKind } from '../materials/palette';
 import { TAU } from '../vfx/spellGeometry';
 import type { CharacterDef, CharacterView } from './loadCharacter';
-import { type CreatureRigParts, makeBuilder } from './proceduralCreatures';
-import { gem, type Mount, pivot, Relief, reliefMount, rock } from './relief';
+import { type CreatureRigParts, makeBuilder, sculptDragon } from './proceduralCreatures';
+import { gem, type Mount, pivot, Relief, reliefMount, rock, sail } from './relief';
 
 function mythic(id: string, radius: number, height: number) {
   return { base: `proc:${id}`, rig: 'procedural', scale: 1, radius, height } satisfies CharacterDef & {
@@ -40,147 +40,6 @@ const flame = '#ff5313',
   wine = '#8f1b34';
 const sides = [-1, 1];
 
-/** The wyrm's fingers support scalloped sails. The sovereign's pinions instead break up into flames. */
-function wing(s: number, dragon: boolean) {
-  const g = new Relief();
-  const root = new V();
-  const elbow = new V(s * 0.61, 0.51, -0.26);
-  const wrist = new V(s * 1.41, 1.36, -0.39);
-  g.taper(root, elbow, 0.22, 0.16, coal);
-  g.taper(elbow, wrist, 0.165, 0.115, dragon ? wine : bronze);
-  g.taper(wrist, new V(s * 1.55, 1.68, -0.28), 0.13, 0, dragon ? bone : gold);
-  g.stroke(elbow, wrist, 0.047, flame);
-  let prev = elbow;
-  for (let i = 0; i < 6; i++) {
-    const u = i / 5;
-    const tip = new V(s * (0.32 + 2.49 * u), -0.39 + 1.51 * u ** 2, -0.7 - 0.38 * Math.sin(u * Math.PI));
-    const notch = prev
-      .clone()
-      .lerp(tip, 0.5)
-      .lerp(wrist, dragon ? 0.19 : 0.44);
-    // Duplicate the back face so both sides are lit correctly with a single FrontSide batch.
-    for (const [a, b] of [
-      [prev, notch],
-      [notch, tip],
-    ] as const) {
-      const face = new THREE.BufferGeometry().setFromPoints([wrist, a, b, b, a, wrist]);
-      g.piece(face, dragon ? (i % 2 ? '#902036' : '#641633') : i % 2 ? '#ff5015' : '#bf2023');
-    }
-    g.taper(wrist, tip, 0.074, 0.013, dragon ? coal : flame);
-    g.stroke(wrist, tip.clone().lerp(wrist, 0.35), 0.031, dragon ? flame : sun);
-    if (!dragon) {
-      g.taper(tip, tip.clone().add(new V(0.13 * s, -0.36, -0.03)), 0.088, 0, gold);
-      g.taper(notch, notch.clone().add(new V(0.17 * s, -0.5, 0)), 0.12, 0, flame);
-    }
-    prev = tip;
-  }
-  return g;
-}
-
-function magmaWyrm(parts: CreatureRigParts, mount: Mount) {
-  const { body } = parts;
-  parts.wingSpeed = 1.45;
-  const trunk = new Relief(),
-    lava = new Relief(),
-    face = new Relief(),
-    eyes = new Relief();
-  trunk.piece(rock(0.82, 0.69, 1.28).translate(0, 1.02, -0.24), '#64192e');
-  trunk.piece(rock(0.74, 0.8, 0.66).translate(0, 1.14, 0.49), wine);
-  trunk.taper(new V(0, 1.23, 0.51), new V(0, 2.03, 1.03), 0.59, 0.34, '#781b32');
-  for (let i = 0; i < 6; i++) {
-    const y = 0.9 + 0.194 * i,
-      z = 0.99 + i * 0.069;
-    trunk.piece(gem(0.49 - i * 0.038, 0.21, 0.15).translate(0, y, z), i % 2 ? '#b54b30' : bronze);
-    trunk.piece(
-      gem(0.16, 0.37 - i * 0.024, 0.23)
-        .rotateX(-0.49)
-        .translate(0, 1.87 - i * 0.08, 0.38 - 0.307 * i),
-      coal,
-    );
-    for (const s of sides) {
-      const p = new V(s * (0.48 - i * 0.047), y, z + 0.03);
-      const q = new V(s * (0.58 - i * 0.052), y + 0.083, z - 0.25);
-      lava.stroke(p, q, 0.034, i % 3 ? flame : gold);
-      lava.stroke(q, q.clone().add(new V(0, 0.11, -0.17)), 0.029, flame);
-    }
-  }
-  const head = pivot(body, 0, 2.02, 1.08);
-  parts.head = head;
-  face.piece(rock(0.48, 0.38, 0.54), '#901d31');
-  face.block(0, -0.025, 0.47, 0.62, 0.28, 0.66, '#8a2430');
-  face.block(0, -0.29, 0.42, 0.55, 0.12, 0.64, coal);
-  eyes.block(0, -0.2, 0.46, 0.48, 0.073, 0.51, flame);
-  for (const s of sides) {
-    for (const z of [-0.73, 0.48]) {
-      const x = s * (z < 0 ? 0.63 : 0.56);
-      const knee = new V(x * 1.33, 0.57, z - 0.13);
-      trunk.taper(new V(x * 0.7, 1.03, z), knee, z < 0 ? 0.46 : 0.32, 0.255, '#721c2f');
-      trunk.taper(knee, new V(x * 1.4, 0.17, z + 0.2), 0.23, 0.19, coal);
-      trunk.block(x * 1.4, 0.14, z + 0.25, 0.48, 0.24, 0.44, wine);
-      for (let i = -1; i <= 1; i++) {
-        trunk.taper(
-          new V(x * 1.4 + i * 0.145, 0.15, z + 0.39),
-          new V(x * 1.4 + i * 0.18, 0.04, z + 0.64),
-          0.09,
-          0,
-          bone,
-        );
-      }
-    }
-    const joint = pivot(body, s * 0.46, 1.32, -0.02);
-    if (s < 0) parts.leftWing = joint;
-    else parts.rightWing = joint;
-    mount(joint, `magma-wing:${s}`, wing(s, true));
-    for (let j = 0; j < 3; j++) {
-      const horn = new V(s * (0.14 + 0.14 * j), 0.27 - j * 0.115, -0.12);
-      const bend = horn.clone().add(new V(s * 0.14, 0.27 - j * 0.058, -0.19));
-      face.taper(horn, bend, 0.15, 0.096, coal);
-      face.taper(
-        bend,
-        bend.clone().add(new V(0.08 * s, 0.19 - j * 0.068, -0.39)),
-        0.098,
-        0,
-        j === 0 ? gold : '#ef8240',
-      );
-      face.taper(new V(s * 0.27, -0.13, 0.41 + 0.155 * j), new V(s * 0.3, -0.29, 0.43 + 0.155 * j), 0.05, 0, bone);
-    }
-    face.piece(
-      gem(0.21, 0.075, 0.22)
-        .rotateZ(s * 0.35)
-        .translate(s * 0.295, 0.185, 0.32),
-      coal,
-    );
-    eyes.piece(
-      gem(0.121, 0.056, 0.068)
-        .rotateZ(s * 0.38)
-        .translate(s * 0.315, 0.095, 0.39),
-      sun,
-    );
-    face.block(s * 0.18, 0.12, 0.72, 0.095, 0.044, 0.1, ink);
-  }
-  face.taper(new V(0, 0.19, 0.32), new V(0, 0.53, 0.19), 0.11, 0, gold);
-  mount(body, 'basalt-scales', trunk);
-  mount(body, 'lava-veins', lava, true);
-  mount(head, 'horn-crown', face);
-  mount(head, 'furnace', eyes, true);
-  const tail = pivot(body, 0, 0.94, -1.05);
-  parts.tail = tail;
-  const barbs = new Relief();
-  let prev = new V();
-  for (let i = 1; i <= 8; i++) {
-    const p = new V(0.98 * Math.sin(i * 0.42), -0.57 * Math.sin(i * 0.36), -i * 0.29);
-    barbs.taper(prev, p, 0.53 - i * 0.054, 0.48 - i * 0.054, i % 2 ? wine : coal);
-    barbs.piece(
-      gem(0.085, 0.2, 0.12)
-        .rotateX(-0.5)
-        .translate(p.x, p.y + 0.51 - i * 0.047, p.z),
-      i % 2 ? flame : gold,
-    );
-    prev = p;
-  }
-  mount(tail, 'spined-tail', barbs);
-}
-
 function archlich(parts: CreatureRigParts, mount: Mount) {
   const { body } = parts;
   parts.baseY = 0.29;
@@ -215,10 +74,35 @@ function archlich(parts: CreatureRigParts, mount: Mount) {
       i % 2 ? '#4a235c' : bronze,
     );
   }
-  mount(mantle, 'tattered-mantle', shreds);
+  mount(mantle, 'tattered-mantle', shreds, false, 'cloth');
   const head = pivot(body, 0, 1.82, 0.02);
   parts.head = head;
-  skull.piece(rock(0.26, 0.294, 0.224), bone);
+  skull.piece(rock(0.26, 0.294, 0.224, 10), bone);
+  skull.piece(gem(0.039, 0.059, 0.038).translate(0, -0.05, 0.22), ink);
+  const ribs = new Relief();
+  for (const s of sides) {
+    skull.piece(rock(0.084, 0.051, 0.07, 6).translate(0.14 * s, -0.063, 0.163), bone);
+    for (let i = 0; i < 4; i++) {
+      const y = 1.19 + i * 0.101,
+        w = 0.317 + i * 0.028;
+      ribs.curve(
+        [
+          new V(s * w, y + 0.086, -0.04),
+          new V(s * (w - 0.037), y + 0.05, 0.224),
+          new V(s * 0.13, y - 0.043, 0.369),
+          new V(s * 0.082, y - 0.015, 0.382),
+        ],
+        [0.021, 0.04, 0.021, 0],
+        i === 3 ? gold : bone,
+        6,
+        5,
+      );
+    }
+  }
+  const cage = mount(body, 'floating-ribs', ribs, false, 'metal');
+  parts.animateDetails = (t) => {
+    cage.position.y = 0.037 * Math.sin(t * 2.7);
+  };
   skull.block(0, -0.12, 0.19, 0.235, 0.156, 0.088, ink);
   for (let i = -2; i <= 2; i++) skull.block(i * 0.046, -0.144, 0.238, 0.034, 0.092, 0.021, bone);
   eclipse.piece(new THREE.CylinderGeometry(0.433, 0.433, 0.083, 24).rotateX(Math.PI / 2), '#100920');
@@ -241,7 +125,11 @@ function archlich(parts: CreatureRigParts, mount: Mount) {
         .translate(s * 0.113, 0.035, 0.245),
       soul,
     );
-    skull.taper(new V(0.17 * s, 0.17, 0.04), new V(0.33 * s, 0.489, 0.025), 0.087, 0, gold);
+    skull.curve(
+      [new V(0.17 * s, 0.17, 0.04), new V(0.304 * s, 0.287, 0.039), new V(0.33 * s, 0.489, 0.025)],
+      [0.087, 0.048, 0],
+      gold,
+    );
     robes.stroke(new V(0, 1.06, 0.295), new V(s * 0.305, 1.57, 0.16), 0.044, gold);
     const arm = pivot(body, s * 0.39, 1.49, 0);
     if (s < 0) parts.leftArm = arm;
@@ -289,7 +177,17 @@ function champion(parts: CreatureRigParts, mount: Mount, fiend: boolean) {
   parts.wingSpeed = 2.27;
   parts.gears = [];
   parts.gearSpeed = 0.34;
-  cuirass.piece(new THREE.CylinderGeometry(0.583, 0.326, 0.776, 8).scale(1, 1, 0.77).translate(0, 1.399, 0), plate);
+  cuirass.piece(new THREE.CylinderGeometry(0.583, 0.326, 0.776, 14).scale(1, 1, 0.77).translate(0, 1.399, 0), plate);
+  cuirass.piece(new THREE.TorusGeometry(0.389, 0.061, 5, 16).rotateX(1.57).translate(0, 1.763, 0), gold);
+  if (!fiend) {
+    cuirass.piece(new THREE.IcosahedronGeometry(0.448).scale(1.31, 1, 0.749).translate(0, 1.421, 0.185), '#425597');
+    const meridian = new Relief();
+    for (const s of sides)
+      meridian.piece(new THREE.TorusGeometry(0.806, 0.022, 4, 28).rotateY(0.93 * s), s < 0 ? gold : star);
+    const axis = pivot(body, 0, 1.773, -0.394);
+    parts.gears.push(axis);
+    mount(axis, 'armillary', meridian, false, 'metal');
+  }
   cuirass.piece(new THREE.CylinderGeometry(0.383, 0.425, 0.18, 8).translate(0, 1.005, 0), bronze);
   cuirass.piece(gem(0.37, 0.48, 0.13).translate(0, 0.731, 0.332), fiend ? wine : '#29477f');
   cuirass.piece(gem(0.21, 0.29, 0.094).translate(0, 1.47, 0.36), gold);
@@ -306,13 +204,22 @@ function champion(parts: CreatureRigParts, mount: Mount, fiend: boolean) {
     );
     if (fiend) {
       const p = new V(s * 0.493, 0.257, -0.133);
-      helm.taper(new V(s * 0.16, 0.124, 0), p, 0.165, 0.124, ink);
-      helm.taper(p, new V(s * 0.38, 0.634, 0.098), 0.129, 0, gold);
+      helm.curve(
+        [new V(s * 0.16, 0.124, 0), p, new V(s * 0.513, 0.451, 0.011), new V(s * 0.38, 0.634, 0.098)],
+        [0.162, 0.114, 0.069, 0],
+        ink,
+        10,
+        8,
+      );
+      helm.taper(new V(s * 0.52, 0.38, -0.06), new V(s * 0.517, 0.445, 0.009), 0.103, 0.084, gold);
       helm.taper(new V(s * 0.137, -0.18, 0.27), new V(s * 0.192, -0.026, 0.353), 0.052, 0, bone);
       const hinge = pivot(body, 0.36 * s, 1.56, -0.26);
       if (s < 0) parts.leftWing = hinge;
       else parts.rightWing = hinge;
-      mount(hinge, 'hellwing', wing(s, false)).scale.set(0.76, 0.81, 0.75);
+      const wing = sail(s, 2.13, 1.252, coal, gold, ['#a51e2d', '#df4120']);
+      mount(hinge, 'hellwing', wing.frame);
+      const membrane = mount(hinge, 'infernal-web', wing.skin, false, 'cloth');
+      (membrane.material as THREE.Material).side = THREE.DoubleSide;
     } else {
       helm.piece(
         gem(0.081, 0.26, 0.17)
@@ -356,11 +263,12 @@ function champion(parts: CreatureRigParts, mount: Mount, fiend: boolean) {
     sleeve.piece(rock(0.362, 0.289, 0.366), plate);
     sleeve.piece(gem(0.409, 0.155, 0.391).translate(0, 0.088, 0), gold);
     if (fiend) sleeve.taper(new V(s * 0.144, 0.106, 0), new V(s * 0.329, 0.487, -0.064), 0.162, 0, ink);
-    mount(arm, 'pauldron', sleeve);
+    sleeve.piece(rock(0.332, 0.172, 0.33).translate(0, -0.142, 0.038), bronze);
+    mount(arm, 'pauldron', sleeve, false, 'metal');
   }
   if (!fiend) helm.piece(gem(0.11, 0.26, 0.32).translate(0, 0.236, 0.014), '#3655a4');
   mount(head, fiend ? 'horns' : 'celestial-helm', helm);
-  mount(body, 'cuirass', cuirass);
+  mount(body, 'cuirass', cuirass, false, 'metal');
   mount(body, 'heart', runes, true);
   const shaft = new Relief(),
     crown = new Relief();
@@ -388,7 +296,7 @@ function champion(parts: CreatureRigParts, mount: Mount, fiend: boolean) {
   }
   const hand = yoke ? pivot(yoke, 0.24, -0.39, 0.69) : pivot(parts.rightArm ?? body, 0.11, -0.65, 0.32);
   hand.rotation.z = fiend ? -Math.atan2(0.24, 0.18) : -0.12;
-  mount(hand, fiend ? 'infernal-maul' : 'star-spear', shaft);
+  mount(hand, fiend ? 'infernal-maul' : 'star-spear', shaft, false, 'metal');
   mount(hand, 'weapon-flare', crown, true);
 }
 
@@ -437,7 +345,7 @@ export function createWave4aCharacter(
   const mount = reliefMount(b);
   switch (id) {
     case 'ancientMagmaWyrm':
-      magmaWyrm(parts, mount);
+      sculptDragon(b, parts, 'magma');
       break;
     case 'eclipseArchlich':
       archlich(parts, mount);

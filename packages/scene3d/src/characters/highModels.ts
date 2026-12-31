@@ -1,5 +1,5 @@
 /**
- * Bespoke low-poly procedural 3D models for Wave 2B L11–12:
+ * Bespoke procedural 3D models for Wave 2B L11–12:
  * - `fiendishSpirit` with 3 distinct forms: `demon`, `devil`, `yugoloth`
  * - 4 CR 11–12 Bosses: `hornedAbyssalFiend`, `arcaneArchon`, `archmageOfEclipse`, `titanIronGolem`
  *
@@ -12,6 +12,22 @@ import type { MaterialFactory, MaterialKind } from '../materials/palette';
 import { TAU } from '../vfx/spellGeometry';
 import type { CharacterDef, CharacterView } from './loadCharacter';
 import { addRuneRing, type CreatureRigParts, makeBuilder } from './proceduralCreatures';
+import { batWing, contour, sweep } from './relief';
+
+const V = THREE.Vector3;
+function curledHorn(s: number, r: number, h: number) {
+  return sweep(
+    [
+      new V(0, -0.5 * h, 0),
+      new V(s * r * 0.83, -0.18 * h, -r),
+      new V(s * r * 1.14, 0.19 * h, -0.73 * r),
+      new V(-s * r * 0.5, h * 0.5, 0.1 * r),
+    ],
+    [r, r * 0.85, r * 0.58, 0],
+    9,
+    7,
+  );
+}
 
 export type ProceduralFiendVariant = 'demon' | 'devil' | 'yugoloth';
 export type ProceduralFiendId =
@@ -117,38 +133,7 @@ export function proceduralFiendVariantOf(
   return 'devil';
 }
 
-function batWingMembrane(side: -1 | 1, span: number, height: number): THREE.BufferGeometry {
-  const g = new THREE.BufferGeometry();
-  const s = side;
-  g.setAttribute(
-    'position',
-    new THREE.Float32BufferAttribute(
-      [
-        0,
-        0,
-        0,
-        s * span * 0.52,
-        height * 0.92,
-        -0.06,
-        s * span,
-        height * 0.34,
-        -0.38,
-        s * span * 0.68,
-        -height * 0.14,
-        -0.52,
-        s * span * 0.32,
-        -height * 0.38,
-        -0.62,
-      ],
-      3,
-    ),
-  );
-  g.setIndex([0, 1, 3, 1, 2, 3, 0, 3, 4]);
-  g.computeVertexNormals();
-  return g;
-}
-
-/** Build articulated low-poly `fiendishSpirit` (demon, devil, or yugoloth silhouette). */
+/** Build articulated `fiendishSpirit` (demon, devil, or yugoloth silhouette). */
 export function createProceduralFiendCharacter(
   mats: MaterialFactory,
   c: Pick<Creature, 'id'> & Partial<Pick<Creature, 'modelKey' | 'name' | 'statuses'>> & { templateId?: string },
@@ -159,7 +144,7 @@ export function createProceduralFiendCharacter(
   const def = PROCEDURAL_FIEND_DEFS[fiendId];
   const key = fiendId === 'fiendishSpirit' ? 'summon:fiendishSpirit' : `summon:fiendishSpirit:${variant}`;
   const { model, body, b } = makeBuilder(mats, key, onMesh);
-  const parts: CreatureRigParts = { body, baseY: 0, fadeMats: [] };
+  const parts: CreatureRigParts = { body, baseY: 0, fadeMats: [], batchRigid: true };
 
   if (variant === 'demon') {
     // Hulking abyssal molten-hide brute with jagged horns & massive clawed arms.
@@ -169,13 +154,13 @@ export function createProceduralFiendCharacter(
     const magma = b.mat({ color: '#ffae44', emissive: '#ff3610', emissiveIntensity: 1.75 });
     const horn = b.mat({ color: '#1b1418', roughness: 0.35, metalness: 0.4 });
 
-    b.mesh(body, 'torso', new THREE.DodecahedronGeometry(0.56, 0).scale(1.18, 1.15, 0.92), hide, [0, 1.24, 0]);
+    b.mesh(body, 'torso', new THREE.SphereGeometry(0.56, 10, 6).scale(1.18, 1.15, 0.92), hide, [0, 1.24, 0]);
     b.mesh(body, 'chest-fissure', new THREE.OctahedronGeometry(0.24, 0).scale(1.15, 1.1, 0.5), magma, [0, 1.26, 0.36]);
-    b.mesh(body, 'belt', new THREE.CylinderGeometry(0.46, 0.38, 0.24, 7), armor, [0, 0.72, 0]);
+    b.mesh(body, 'belt', new THREE.CylinderGeometry(0.46, 0.38, 0.24, 12), armor, [0, 0.72, 0]);
     for (const s of [-1, 1] as const) {
-      b.mesh(body, `leg-${s}`, new THREE.BoxGeometry(0.26, 0.68, 0.3), hide, [s * 0.26, 0.34, 0]);
-      b.mesh(body, `hoof-${s}`, new THREE.BoxGeometry(0.28, 0.14, 0.34), horn, [s * 0.26, 0.07, 0.06]);
-      b.mesh(body, `pauldron-${s}`, new THREE.DodecahedronGeometry(0.26, 0), armor, [s * 0.62, 1.62, 0]);
+      b.mesh(body, `leg-${s}`, contour(0.26, 0.68, 0.3), hide, [s * 0.26, 0.34, 0]);
+      b.mesh(body, `hoof-${s}`, contour(0.28, 0.14, 0.34), horn, [s * 0.26, 0.07, 0.06]);
+      b.mesh(body, `pauldron-${s}`, new THREE.SphereGeometry(0.26, 10, 6), armor, [s * 0.62, 1.62, 0]);
       b.mesh(
         body,
         `spike-${s}`,
@@ -189,25 +174,18 @@ export function createProceduralFiendCharacter(
       body.add(arm);
       if (s < 0) parts.leftArm = arm;
       else parts.rightArm = arm;
-      b.mesh(arm, `arm-${s}`, new THREE.BoxGeometry(0.26, 0.78, 0.28), hide, [0, -0.34, 0.08], [-0.2, 0, 0]);
+      b.mesh(arm, `arm-${s}`, contour(0.26, 0.78, 0.28), hide, [0, -0.34, 0.08], [-0.2, 0, 0]);
       b.mesh(arm, `claw-${s}`, new THREE.ConeGeometry(0.11, 0.46, 4), magma, [0, -0.78, 0.24], [0.85, 0, 0]);
     }
     const head = new THREE.Group();
     head.position.set(0, 1.88, 0.14);
     body.add(head);
     parts.head = head;
-    b.mesh(head, 'skull', new THREE.BoxGeometry(0.42, 0.36, 0.42), hide);
-    b.mesh(head, 'jaw', new THREE.BoxGeometry(0.36, 0.16, 0.3), armor, [0, -0.14, 0.12]);
+    b.mesh(head, 'skull', contour(0.42, 0.36, 0.42), hide);
+    b.mesh(head, 'jaw', contour(0.36, 0.16, 0.3), armor, [0, -0.14, 0.12]);
     for (const s of [-1, 1] as const) {
       b.mesh(head, `eye-${s}`, new THREE.SphereGeometry(0.055, 6, 5), magma, [s * 0.12, 0.06, 0.22]);
-      b.mesh(
-        head,
-        `horn-${s}`,
-        new THREE.ConeGeometry(0.09, 0.62, 5),
-        horn,
-        [s * 0.24, 0.28, -0.04],
-        [-0.45, 0, s * -0.58],
-      );
+      b.mesh(head, `horn-${s}`, curledHorn(s, 0.09, 0.62), horn, [s * 0.24, 0.28, -0.04], [-0.45, 0, s * -0.58]);
     }
     parts.tail = b.mesh(body, 'tail', new THREE.ConeGeometry(0.1, 0.95, 5).rotateX(-1.35), hide, [0, 0.66, -0.68]);
     parts.halo = addRuneRing(b, model, 0.68, '#ff3018', '#ffb844');
@@ -226,8 +204,8 @@ export function createProceduralFiendCharacter(
     const acid = b.mat({ color: '#c4ff52', emissive: '#76e81c', emissiveIntensity: 1.75 });
     const blade = b.mat({ color: '#d094ff', emissive: '#8834d8', emissiveIntensity: 1.35 });
 
-    b.mesh(body, 'cloak', new THREE.ConeGeometry(0.46, 1.36, 7), chitin, [0, 0.68, 0]);
-    b.mesh(body, 'torso', new THREE.CylinderGeometry(0.28, 0.22, 0.72, 6), olive, [0, 1.32, 0.06], [0.2, 0, 0]);
+    b.mesh(body, 'cloak', new THREE.ConeGeometry(0.46, 1.36, 12), chitin, [0, 0.68, 0]);
+    b.mesh(body, 'torso', new THREE.CylinderGeometry(0.28, 0.22, 0.72, 12), olive, [0, 1.32, 0.06], [0.2, 0, 0]);
     b.mesh(
       body,
       'collar',
@@ -249,7 +227,7 @@ export function createProceduralFiendCharacter(
       body.add(arm);
       if (s < 0) parts.leftArm = arm;
       else parts.rightArm = arm;
-      b.mesh(arm, `arm-${s}`, new THREE.BoxGeometry(0.14, 0.66, 0.16), chitin, [0, -0.28, 0.08], [0.3, 0, 0]);
+      b.mesh(arm, `arm-${s}`, contour(0.14, 0.66, 0.16), chitin, [0, -0.28, 0.08], [0.3, 0, 0]);
       b.mesh(
         arm,
         `scythe-${s}`,
@@ -306,9 +284,9 @@ export function createProceduralFiendCharacter(
       opacity: 0.92,
     });
 
-    b.mesh(body, 'greaves', new THREE.CylinderGeometry(0.32, 0.24, 0.76, 7), brass, [0, 0.38, 0]);
-    b.mesh(body, 'torso', new THREE.CylinderGeometry(0.38, 0.26, 0.84, 7), hide, [0, 1.18, 0]);
-    b.mesh(body, 'cuirass', new THREE.BoxGeometry(0.62, 0.48, 0.42), brass, [0, 1.32, 0.04]);
+    b.mesh(body, 'greaves', new THREE.CylinderGeometry(0.32, 0.24, 0.76, 12), brass, [0, 0.38, 0]);
+    b.mesh(body, 'torso', new THREE.CylinderGeometry(0.38, 0.26, 0.84, 12), hide, [0, 1.18, 0]);
+    b.mesh(body, 'cuirass', contour(0.62, 0.48, 0.42), brass, [0, 1.32, 0.04]);
     b.mesh(body, 'heart', new THREE.OctahedronGeometry(0.14, 0), fire, [0, 1.32, 0.26]);
 
     for (const s of [-1, 1] as const) {
@@ -317,22 +295,17 @@ export function createProceduralFiendCharacter(
       body.add(wing);
       if (s < 0) parts.leftWing = wing;
       else parts.rightWing = wing;
-      b.mesh(wing, `membrane-${s}`, batWingMembrane(s, 1.25, 0.95), wingMat, undefined, undefined, false);
-      b.mesh(wing, `spar-${s}`, new THREE.CylinderGeometry(0.04, 0.075, 1.05, 5).rotateZ(s * -0.82), brass, [
-        s * 0.34,
-        0.36,
-        -0.02,
-      ]);
+      batWing(b, wing, s, 1.25, 0.95, brass, wingMat, `membrane-${s}`);
 
       const arm = new THREE.Group();
       arm.position.set(s * 0.48, 1.42, 0.1);
       body.add(arm);
       if (s < 0) parts.leftArm = arm;
       else parts.rightArm = arm;
-      b.mesh(arm, `arm-${s}`, new THREE.BoxGeometry(0.18, 0.62, 0.18), hide, [0, -0.26, 0.08], [0.25, 0, 0]);
+      b.mesh(arm, `arm-${s}`, contour(0.18, 0.62, 0.18), hide, [0, -0.26, 0.08], [0.25, 0, 0]);
       if (s === 1) {
         // Blazing hellfire trident in right hand
-        b.mesh(arm, 'shaft', new THREE.CylinderGeometry(0.036, 0.042, 1.85, 6), brass, [0, 0.18, 0.24], [0.18, 0, 0]);
+        b.mesh(arm, 'shaft', new THREE.CylinderGeometry(0.036, 0.042, 1.85, 12), brass, [0, 0.18, 0.24], [0.18, 0, 0]);
         for (const p of [-0.14, 0, 0.14]) {
           b.mesh(arm, `prong-${p}`, new THREE.ConeGeometry(0.042, 0.42, 4), fire, [p, 1.15, 0.4]);
         }
@@ -342,17 +315,10 @@ export function createProceduralFiendCharacter(
     head.position.set(0, 1.8, 0.04);
     body.add(head);
     parts.head = head;
-    b.mesh(head, 'skull', new THREE.BoxGeometry(0.32, 0.34, 0.32), hide);
+    b.mesh(head, 'skull', contour(0.32, 0.34, 0.32), hide);
     for (const s of [-1, 1] as const) {
       b.mesh(head, `eye-${s}`, new THREE.SphereGeometry(0.045, 6, 5), fire, [s * 0.09, 0.04, 0.16]);
-      b.mesh(
-        head,
-        `horn-${s}`,
-        new THREE.ConeGeometry(0.065, 0.56, 5),
-        brass,
-        [s * 0.18, 0.34, -0.08],
-        [-0.45, 0, s * -0.35],
-      );
+      b.mesh(head, `horn-${s}`, curledHorn(s, 0.065, 0.56), brass, [s * 0.18, 0.34, -0.08], [-0.45, 0, s * -0.35]);
     }
     parts.tail = b.mesh(body, 'tail', new THREE.ConeGeometry(0.07, 0.9, 5).rotateX(-1.45), fire, [0, 0.62, -0.58]);
     parts.halo = addRuneRing(b, model, 0.62, '#ff6818', '#ffd868');
@@ -361,7 +327,7 @@ export function createProceduralFiendCharacter(
   return b.finalize(c.id, key, def, def.height, parts);
 }
 
-/** Build articulated low-poly 3D model for any of the 4 Wave 2B CR 11–12 Bosses. */
+/** Build articulated 3D model for any of the 4 Wave 2B CR 11–12 Bosses. */
 export function createProceduralBossCharacter(
   mats: MaterialFactory,
   c: Pick<Creature, 'id'>,
@@ -372,7 +338,7 @@ export function createProceduralBossCharacter(
   const def = PROCEDURAL_BOSS_DEFS[bossId];
   const key = form ? `beast:${form}` : `summon:${bossId}`;
   const { model, body, b } = makeBuilder(mats, key, onMesh);
-  const parts: CreatureRigParts = { body, baseY: 0, fadeMats: [] };
+  const parts: CreatureRigParts = { body, baseY: 0, fadeMats: [], batchRigid: true };
 
   switch (bossId) {
     case 'hornedAbyssalFiend': {
@@ -387,7 +353,7 @@ export function createProceduralBossCharacter(
         roughness: 0.52,
         metalness: 0.25,
       });
-      const iron = b.mat({ color: '#1e1a24', roughness: 0.38, metalness: 0.72 });
+      const iron = b.mat({ kind: 'metal', color: '#1e1a24', roughness: 0.38, metalness: 0.72 });
       const fire = b.mat({ color: '#ffd868', emissive: '#ff3c0e', emissiveIntensity: 1.9 });
       const wingMat = b.mat({
         color: '#b82814',
@@ -396,15 +362,15 @@ export function createProceduralBossCharacter(
         side: THREE.DoubleSide,
       });
 
-      b.mesh(body, 'torso', new THREE.DodecahedronGeometry(0.68, 0).scale(1.16, 1.24, 0.88), hide, [0, 1.56, 0]);
-      b.mesh(body, 'breastplate', new THREE.BoxGeometry(0.96, 0.72, 0.52), iron, [0, 1.72, 0.14]);
+      b.mesh(body, 'torso', new THREE.SphereGeometry(0.68, 10, 6).scale(1.16, 1.24, 0.88), hide, [0, 1.56, 0]);
+      b.mesh(body, 'breastplate', contour(0.96, 0.72, 0.52), iron, [0, 1.72, 0.14]);
       b.mesh(body, 'furnace-rib', new THREE.OctahedronGeometry(0.24, 0).scale(1.2, 0.9, 0.5), fire, [0, 1.68, 0.42]);
-      b.mesh(body, 'tasset', new THREE.CylinderGeometry(0.56, 0.44, 0.36, 7), iron, [0, 0.96, 0]);
+      b.mesh(body, 'tasset', new THREE.CylinderGeometry(0.56, 0.44, 0.36, 12), iron, [0, 0.96, 0]);
 
       for (const s of [-1, 1] as const) {
-        b.mesh(body, `leg-${s}`, new THREE.BoxGeometry(0.32, 0.86, 0.34), hide, [s * 0.32, 0.43, 0]);
-        b.mesh(body, `hoof-${s}`, new THREE.BoxGeometry(0.36, 0.18, 0.42), iron, [s * 0.32, 0.09, 0.06]);
-        b.mesh(body, `pauldron-${s}`, new THREE.DodecahedronGeometry(0.32, 0), iron, [s * 0.78, 2.04, 0]);
+        b.mesh(body, `leg-${s}`, contour(0.32, 0.86, 0.34), hide, [s * 0.32, 0.43, 0]);
+        b.mesh(body, `hoof-${s}`, contour(0.36, 0.18, 0.42), iron, [s * 0.32, 0.09, 0.06]);
+        b.mesh(body, `pauldron-${s}`, new THREE.SphereGeometry(0.32, 10, 6), iron, [s * 0.78, 2.04, 0]);
         b.mesh(
           body,
           `shoulder-spike-${s}`,
@@ -419,35 +385,30 @@ export function createProceduralBossCharacter(
         body.add(wing);
         if (s < 0) parts.leftWing = wing;
         else parts.rightWing = wing;
-        b.mesh(wing, `wing-mem-${s}`, batWingMembrane(s, 2.1, 1.48), wingMat, undefined, undefined, false);
-        b.mesh(wing, `wing-spar-${s}`, new THREE.CylinderGeometry(0.065, 0.12, 1.72, 6).rotateZ(s * -0.84), iron, [
-          s * 0.58,
-          0.58,
-          -0.02,
-        ]);
+        batWing(b, wing, s, 2.1, 1.48, iron, wingMat, `wing-mem-${s}`);
 
         const arm = new THREE.Group();
         arm.position.set(s * 0.78, 1.92, 0.12);
         body.add(arm);
         if (s < 0) parts.leftArm = arm;
         else parts.rightArm = arm;
-        b.mesh(arm, `arm-${s}`, new THREE.BoxGeometry(0.28, 0.86, 0.28), hide, [0, -0.38, 0.08], [0.22, 0, 0]);
+        b.mesh(arm, `arm-${s}`, contour(0.28, 0.86, 0.28), hide, [0, -0.38, 0.08], [0.22, 0, 0]);
         if (s === 1) {
           // Giant flaming barbed iron fork
           b.mesh(
             arm,
             'fork-shaft',
-            new THREE.CylinderGeometry(0.055, 0.065, 2.65, 6),
+            new THREE.CylinderGeometry(0.055, 0.065, 2.65, 12),
             iron,
             [0, 0.18, 0.32],
             [0.16, 0, 0],
           );
-          b.mesh(arm, 'fork-guard', new THREE.BoxGeometry(0.56, 0.1, 0.12), iron, [0, 1.38, 0.52]);
+          b.mesh(arm, 'fork-guard', contour(0.56, 0.1, 0.12), iron, [0, 1.38, 0.52]);
           for (const px of [-0.22, 0, 0.22]) {
             b.mesh(arm, `fork-tine-${px}`, new THREE.ConeGeometry(0.062, 0.58, 4), fire, [px, 1.66, 0.56]);
           }
         } else {
-          b.mesh(arm, 'gauntlet-l', new THREE.DodecahedronGeometry(0.22, 0), iron, [0, -0.82, 0.22]);
+          b.mesh(arm, 'gauntlet-l', new THREE.SphereGeometry(0.22, 10, 6), iron, [0, -0.82, 0.22]);
         }
       }
 
@@ -455,33 +416,35 @@ export function createProceduralBossCharacter(
       head.position.set(0, 2.42, 0.12);
       body.add(head);
       parts.head = head;
-      b.mesh(head, 'skull', new THREE.BoxGeometry(0.48, 0.44, 0.46), hide);
-      b.mesh(head, 'jaw', new THREE.BoxGeometry(0.42, 0.18, 0.34), iron, [0, -0.18, 0.1]);
+      b.mesh(head, 'skull', contour(0.48, 0.44, 0.46), hide);
+      b.mesh(head, 'jaw', contour(0.42, 0.18, 0.34), iron, [0, -0.18, 0.1]);
       for (const s of [-1, 1] as const) {
         b.mesh(head, `eye-${s}`, new THREE.SphereGeometry(0.062, 6, 5), fire, [s * 0.13, 0.06, 0.24]);
         b.mesh(
           head,
           `horn-base-${s}`,
-          new THREE.ConeGeometry(0.11, 0.72, 5),
+          sweep(
+            [new V(0, -0.36, 0), new V(0.08 * s, 0, -0.094), new V(0.105 * s, 0.246, -0.021)],
+            [0.141, 0.104, 0.068],
+          ),
           iron,
           [s * 0.28, 0.36, -0.06],
           [-0.42, 0, s * -0.52],
         );
-        b.mesh(
-          head,
-          `horn-tip-${s}`,
-          new THREE.ConeGeometry(0.065, 0.48, 5),
-          fire,
-          [s * 0.52, 0.62, -0.2],
-          [0.22, 0, s * -0.18],
-        );
+        b.mesh(head, `horn-tip-${s}`, curledHorn(s, 0.071, 0.48), fire, [s * 0.52, 0.62, -0.2], [0.22, 0, s * -0.18]);
       }
 
       const tail = new THREE.Group();
       tail.position.set(0, 0.9, -0.52);
       body.add(tail);
       parts.tail = tail;
-      b.mesh(tail, 'tail-base', new THREE.ConeGeometry(0.15, 1.35, 6).rotateX(-1.45), hide, [0, -0.08, -0.62]);
+      b.mesh(
+        tail,
+        'tail-base',
+        sweep([new V(0, 0.08, 0.62), new V(0.256, -0.309, 0), new V(0, -0.1, -0.7)], [0.153, 0.091, 0.052], 12, 8),
+        hide,
+        [0, -0.08, -0.62],
+      );
       b.mesh(tail, 'tail-barb', new THREE.OctahedronGeometry(0.18, 0).scale(0.85, 0.6, 1.9), fire, [0, -0.18, -1.32]);
       parts.halo = addRuneRing(b, model, 1.05, '#ff3a18', '#ffbb44');
       break;
@@ -511,13 +474,13 @@ export function createProceduralBossCharacter(
         opacity: 0.92,
       });
 
-      b.mesh(body, 'tabard', new THREE.ConeGeometry(0.46, 1.06, 8), sapphire, [0, 0.54, 0]);
-      b.mesh(body, 'torso', new THREE.CylinderGeometry(0.4, 0.3, 0.88, 8), ivory, [0, 1.36, 0]);
-      b.mesh(body, 'cuirass', new THREE.BoxGeometry(0.7, 0.52, 0.44), gold, [0, 1.48, 0.04]);
+      b.mesh(body, 'tabard', new THREE.ConeGeometry(0.46, 1.06, 12), sapphire, [0, 0.54, 0]);
+      b.mesh(body, 'torso', new THREE.CylinderGeometry(0.4, 0.3, 0.88, 12), ivory, [0, 1.36, 0]);
+      b.mesh(body, 'cuirass', contour(0.7, 0.52, 0.44), gold, [0, 1.48, 0.04]);
       b.mesh(body, 'sun-emblem', new THREE.OctahedronGeometry(0.16, 0), sun, [0, 1.48, 0.28]);
 
       for (const s of [-1, 1] as const) {
-        b.mesh(body, `pauldron-${s}`, new THREE.DodecahedronGeometry(0.24, 0), gold, [s * 0.5, 1.72, 0]);
+        b.mesh(body, `pauldron-${s}`, new THREE.SphereGeometry(0.24, 10, 6), gold, [s * 0.5, 1.72, 0]);
         const wing = new THREE.Group();
         wing.position.set(s * 0.22, 1.62, -0.22);
         body.add(wing);
@@ -527,7 +490,7 @@ export function createProceduralBossCharacter(
         b.mesh(
           wing,
           `wing-top-${s}`,
-          new THREE.BoxGeometry(1.45, 0.38, 0.06),
+          contour(1.45, 0.38, 0.06),
           wingMat,
           [s * 0.78, 0.34, -0.08],
           [0, s * -0.28, s * 0.38],
@@ -536,7 +499,7 @@ export function createProceduralBossCharacter(
         b.mesh(
           wing,
           `wing-mid-${s}`,
-          new THREE.BoxGeometry(1.18, 0.3, 0.055),
+          contour(1.18, 0.3, 0.055),
           wingMat,
           [s * 0.62, -0.02, -0.14],
           [0, s * -0.25, s * 0.16],
@@ -545,7 +508,7 @@ export function createProceduralBossCharacter(
         b.mesh(
           wing,
           `wing-bot-${s}`,
-          new THREE.BoxGeometry(0.84, 0.24, 0.05),
+          contour(0.84, 0.24, 0.05),
           wingMat,
           [s * 0.44, -0.34, -0.18],
           [0, s * -0.22, s * -0.06],
@@ -558,11 +521,11 @@ export function createProceduralBossCharacter(
         body.add(arm);
         if (s < 0) parts.leftArm = arm;
         else parts.rightArm = arm;
-        b.mesh(arm, `arm-${s}`, new THREE.BoxGeometry(0.18, 0.58, 0.18), ivory, [0, -0.22, 0.1], [0.4, 0, 0]);
+        b.mesh(arm, `arm-${s}`, contour(0.18, 0.58, 0.18), ivory, [0, -0.22, 0.1], [0.4, 0, 0]);
         b.mesh(
           arm,
           `lance-shaft-${s}`,
-          new THREE.CylinderGeometry(0.036, 0.044, 1.85, 6),
+          new THREE.CylinderGeometry(0.036, 0.044, 1.85, 12),
           gold,
           [0, 0.18, 0.28],
           [0.22, 0, 0],
@@ -574,8 +537,8 @@ export function createProceduralBossCharacter(
       head.position.set(0, 2.02, 0);
       body.add(head);
       parts.head = head;
-      b.mesh(head, 'helm', new THREE.CylinderGeometry(0.2, 0.22, 0.38, 8), gold);
-      b.mesh(head, 'visor', new THREE.BoxGeometry(0.26, 0.08, 0.08), sun, [0, 0.02, 0.2]);
+      b.mesh(head, 'helm', new THREE.CylinderGeometry(0.2, 0.22, 0.38, 12), gold);
+      b.mesh(head, 'visor', contour(0.26, 0.08, 0.08), sun, [0, 0.02, 0.2]);
       b.mesh(head, 'crest-ring', new THREE.TorusGeometry(0.36, 0.036, 6, 20), sun, [0, 0.12, -0.16]);
       for (let i = 0; i < 8; i++) {
         const a = (i * TAU) / 8;
@@ -609,10 +572,10 @@ export function createProceduralBossCharacter(
       const violet = b.mat({ color: '#df9eff', emissive: '#a83cff', emissiveIntensity: 1.9 });
       const voidCore = b.mat({ color: '#090312', emissive: '#4c1498', emissiveIntensity: 0.85, roughness: 0.15 });
 
-      b.mesh(body, 'robe', new THREE.ConeGeometry(0.5, 1.38, 8), robe, [0, 0.69, 0]);
+      b.mesh(body, 'robe', new THREE.ConeGeometry(0.5, 1.38, 12), robe, [0, 0.69, 0]);
       b.mesh(body, 'hem-ring', new THREE.TorusGeometry(0.46, 0.032, 5, 18).rotateX(Math.PI / 2), gold, [0, 0.12, 0]);
-      b.mesh(body, 'torso', new THREE.CylinderGeometry(0.32, 0.28, 0.74, 7), mantle, [0, 1.4, 0]);
-      b.mesh(body, 'collar', new THREE.ConeGeometry(0.52, 0.4, 7).rotateX(Math.PI), gold, [0, 1.72, -0.04]);
+      b.mesh(body, 'torso', new THREE.CylinderGeometry(0.32, 0.28, 0.74, 12), mantle, [0, 1.4, 0]);
+      b.mesh(body, 'collar', new THREE.ConeGeometry(0.52, 0.4, 12).rotateX(Math.PI), gold, [0, 1.72, -0.04]);
 
       // Floating Black-Sun Eclipse Halo behind shoulders
       const eclipse = new THREE.Group();
@@ -641,7 +604,7 @@ export function createProceduralBossCharacter(
         else parts.rightArm = arm;
         b.mesh(arm, `sleeve-${s}`, new THREE.ConeGeometry(0.16, 0.56, 6), mantle, [0, -0.22, 0.1], [0.55, 0, 0]);
         if (s === 1) {
-          b.mesh(arm, 'staff', new THREE.CylinderGeometry(0.036, 0.045, 2.05, 6), gold, [0, 0.1, 0.24], [0.12, 0, 0]);
+          b.mesh(arm, 'staff', new THREE.CylinderGeometry(0.036, 0.045, 2.05, 12), gold, [0, 0.1, 0.24], [0.12, 0, 0]);
           b.mesh(arm, 'staff-ring', new THREE.TorusGeometry(0.22, 0.032, 5, 16), violet, [0, 1.15, 0.36]);
           b.mesh(arm, 'singularity', new THREE.IcosahedronGeometry(0.14, 1), voidCore, [0, 1.15, 0.36]);
         } else {
@@ -653,7 +616,7 @@ export function createProceduralBossCharacter(
       head.position.set(0, 1.98, 0.04);
       body.add(head);
       parts.head = head;
-      b.mesh(head, 'cowl', new THREE.ConeGeometry(0.28, 0.5, 7), robe, [0, 0.1, -0.02], [-0.14, 0, 0]);
+      b.mesh(head, 'cowl', new THREE.ConeGeometry(0.28, 0.5, 12), robe, [0, 0.1, -0.02], [-0.14, 0, 0]);
       b.mesh(head, 'face', new THREE.SphereGeometry(0.15, 8, 6), voidCore, [0, -0.02, 0.08]);
       for (const s of [-1, 1] as const) {
         b.mesh(head, `eye-${s}`, new THREE.SphereGeometry(0.04, 6, 5), violet, [s * 0.07, 0.0, 0.2]);
@@ -676,21 +639,21 @@ export function createProceduralBossCharacter(
       });
       const furnace = b.mat({ color: '#ffe478', emissive: '#ff6412', emissiveIntensity: 2.1 });
 
-      b.mesh(body, 'torso', new THREE.BoxGeometry(1.36, 1.32, 0.98), iron, [0, 1.96, 0]);
-      b.mesh(body, 'furnace-core', new THREE.BoxGeometry(0.76, 0.62, 0.16), furnace, [0, 1.92, 0.46]);
+      b.mesh(body, 'torso', contour(1.36, 1.32, 0.98), iron, [0, 1.96, 0]);
+      b.mesh(body, 'furnace-core', contour(0.76, 0.62, 0.16), furnace, [0, 1.92, 0.46]);
       for (const gx of [-0.22, 0, 0.22]) {
-        b.mesh(body, `grate-${gx}`, new THREE.BoxGeometry(0.07, 0.68, 0.18), darkIron, [gx, 1.92, 0.5]);
+        b.mesh(body, `grate-${gx}`, contour(0.07, 0.68, 0.18), darkIron, [gx, 1.92, 0.5]);
       }
-      b.mesh(body, 'waist', new THREE.CylinderGeometry(0.46, 0.52, 0.38, 8), brass, [0, 1.18, 0]);
+      b.mesh(body, 'waist', new THREE.CylinderGeometry(0.46, 0.52, 0.38, 12), brass, [0, 1.18, 0]);
 
       for (const s of [-1, 1] as const) {
         // Heavy armored greaves
-        b.mesh(body, `leg-${s}`, new THREE.BoxGeometry(0.44, 1.02, 0.5), iron, [s * 0.4, 0.51, 0]);
-        b.mesh(body, `knee-${s}`, new THREE.BoxGeometry(0.5, 0.22, 0.56), brass, [s * 0.4, 0.66, 0.04]);
+        b.mesh(body, `leg-${s}`, contour(0.44, 1.02, 0.5), iron, [s * 0.4, 0.51, 0]);
+        b.mesh(body, `knee-${s}`, contour(0.5, 0.22, 0.56), brass, [s * 0.4, 0.66, 0.04]);
         // Oversized smokestack pauldrons
-        b.mesh(body, `pauldron-${s}`, new THREE.DodecahedronGeometry(0.42, 0), darkIron, [s * 0.86, 2.48, -0.02]);
-        b.mesh(body, `stack-${s}`, new THREE.CylinderGeometry(0.16, 0.2, 0.66, 7), brass, [s * 0.86, 2.94, -0.18]);
-        b.mesh(body, `vent-${s}`, new THREE.CylinderGeometry(0.12, 0.12, 0.08, 7), furnace, [s * 0.86, 3.26, -0.18]);
+        b.mesh(body, `pauldron-${s}`, new THREE.SphereGeometry(0.42, 10, 6), darkIron, [s * 0.86, 2.48, -0.02]);
+        b.mesh(body, `stack-${s}`, new THREE.CylinderGeometry(0.16, 0.2, 0.66, 12), brass, [s * 0.86, 2.94, -0.18]);
+        b.mesh(body, `vent-${s}`, new THREE.CylinderGeometry(0.12, 0.12, 0.08, 12), furnace, [s * 0.86, 3.26, -0.18]);
 
         // Colossal battering piston arms
         const arm = new THREE.Group();
@@ -698,15 +661,15 @@ export function createProceduralBossCharacter(
         body.add(arm);
         if (s < 0) parts.leftArm = arm;
         else parts.rightArm = arm;
-        b.mesh(arm, `arm-${s}`, new THREE.BoxGeometry(0.42, 1.16, 0.46), iron, [0, -0.52, 0]);
-        b.mesh(arm, `piston-${s}`, new THREE.CylinderGeometry(0.12, 0.12, 0.54, 6), brass, [0, -0.34, 0.22]);
-        b.mesh(arm, `fist-${s}`, new THREE.BoxGeometry(0.52, 0.46, 0.54), darkIron, [0, -1.16, 0.06]);
-        b.mesh(arm, `knuckle-${s}`, new THREE.BoxGeometry(0.44, 0.12, 0.12), furnace, [0, -1.18, 0.34]);
+        b.mesh(arm, `arm-${s}`, contour(0.42, 1.16, 0.46), iron, [0, -0.52, 0]);
+        b.mesh(arm, `piston-${s}`, new THREE.CylinderGeometry(0.12, 0.12, 0.54, 12), brass, [0, -0.34, 0.22]);
+        b.mesh(arm, `fist-${s}`, contour(0.52, 0.46, 0.54), darkIron, [0, -1.16, 0.06]);
+        b.mesh(arm, `knuckle-${s}`, contour(0.44, 0.12, 0.12), furnace, [0, -1.18, 0.34]);
       }
 
       const gears: THREE.Object3D[] = [];
       for (const s of [-1, 1] as const) {
-        const gear = b.mesh(body, `gear-${s}`, new THREE.TorusGeometry(0.38, 0.085, 5, 8), brass, [
+        const gear = b.mesh(body, `gear-${s}`, new THREE.TorusGeometry(0.38, 0.085, 6, 16), brass, [
           s * 0.66,
           2.34,
           -0.6,
@@ -719,9 +682,9 @@ export function createProceduralBossCharacter(
       head.position.set(0, 2.86, 0.06);
       body.add(head);
       parts.head = head;
-      b.mesh(head, 'helm', new THREE.BoxGeometry(0.58, 0.52, 0.58), darkIron);
-      b.mesh(head, 'visor', new THREE.BoxGeometry(0.44, 0.12, 0.08), furnace, [0, 0.04, 0.3]);
-      b.mesh(head, 'crest', new THREE.BoxGeometry(0.14, 0.26, 0.62), brass, [0, 0.28, 0]);
+      b.mesh(head, 'helm', contour(0.58, 0.52, 0.58), darkIron);
+      b.mesh(head, 'visor', contour(0.44, 0.12, 0.08), furnace, [0, 0.04, 0.3]);
+      b.mesh(head, 'crest', contour(0.14, 0.26, 0.62), brass, [0, 0.28, 0]);
       parts.halo = addRuneRing(b, model, 1.12, '#ff7824', '#86c838');
       break;
     }

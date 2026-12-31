@@ -66,6 +66,9 @@ describe('тема UI-кита', () => {
     expect(probe('.a { color: var(--px-lime); background: url("data:image/svg+xml,fill=%23fff"); }')).toHaveLength(0);
   });
 
+  it('base.css keeps raw hex colors out of the palette as well as component rules', () => {
+    expect(read('base.css')).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+  });
   it('base.css задаёт обязательные переменные, все типы урона и все редкости', () => {
     const css = read('base.css');
     const required = [

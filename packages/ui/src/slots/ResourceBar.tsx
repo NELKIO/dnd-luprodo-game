@@ -135,6 +135,74 @@ export function computeOrbRing(left: number, max: number, pathCost: number) {
   return { planMove, keepMove, keepFrac, planFrac };
 }
 
+// Only these two leaves subscribe to hover. One SVG variable drives both
+// arcs; the HP portrait, tips and action crystals never reconcile on a sweep.
+function useMovementPreview(r: ResourcesVM) {
+  const suppressed = useUiState((s) => !!s.hoverSuppressed);
+  const { left, max } = r.movement;
+  const cost = useSessionValue((vm) =>
+    r.inCombat && !suppressed ? Math.min(left, vm.hoverInfo()?.path?.cost ?? 0) : 0,
+  );
+  return computeOrbRing(left, max, cost);
+}
+function MovementRing({ r }: { r: ResourcesVM }) {
+  const { keepFrac } = useMovementPreview(r);
+  const total = computeOrbRing(r.movement.left, r.movement.max, 0).keepFrac;
+  const style = {
+    '--orb-keep': `${keepFrac * ORB_RING_C}px`,
+    '--orb-total': `${total * ORB_RING_C}px`,
+  } as CSSProperties;
+  return (
+    <svg className="lp-tactical-orb__ring" viewBox="0 0 118 118" aria-hidden style={style}>
+      {r.inCombat ? (
+        <>
+          <circle className="lp-tactical-orb__track" cx="59" cy="59" r={ORB_RING_R} />
+          <circle
+            className="lp-tactical-orb__move"
+            cx="59"
+            cy="59"
+            r={ORB_RING_R}
+            strokeDasharray={`var(--orb-keep) ${ORB_RING_C}`}
+          />
+          <circle
+            className="lp-tactical-orb__plan"
+            cx="59"
+            cy="59"
+            r={ORB_RING_R}
+            strokeDasharray={`calc(var(--orb-total) - var(--orb-keep)) ${ORB_RING_C}`}
+            strokeDashoffset="calc(-1 * var(--orb-keep))"
+          />
+        </>
+      ) : (
+        <circle className="lp-tactical-orb__ring-idle" cx="59" cy="59" r={ORB_RING_R} />
+      )}
+    </svg>
+  );
+}
+function MovementPill({ r }: { r: ResourcesVM }) {
+  const t = useT();
+  const tip = useTip({ kind: 'rule', id: 'movement' });
+  const { planMove, keepMove } = useMovementPreview(r);
+  if (!r.inCombat)
+    return (
+      <div
+        className="lp-tactical-orb__movepill is-explore"
+        data-move-pill="explore"
+        title={t('ui.hud.outOfCombat')}
+        {...tip}
+      >
+        ∞
+      </div>
+    );
+  return (
+    <div className={`lp-tactical-orb__movepill lp-num ${planMove > 0 ? 'is-planning' : ''}`} data-move-pill {...tip}>
+      {planMove > 0
+        ? t('ui.hud.movePlan', { from: r.movement.left, to: keepMove })
+        : t('ui.common.meters', { m: r.movement.left })}
+    </div>
+  );
+}
+
 /**
  * Фирменная тактическая сфера: внутренняя рубиновая сфера HP + щит КД на ободке + внешнее SVG-кольцо
  * оставшегося движения (с живым превью планируемого пути) + кристаллы экономии хода рядом.
@@ -143,20 +211,14 @@ export function TacticalOrb(props: { actor: string; r: ResourcesVM; costs: CostV
   const t = useT();
   const { actor, r, costs } = props;
   const p = useHudValue((vm) => vm.portrait(actor));
-  const hoverSuppressed = useUiState((s) => !!s.hoverSuppressed);
-  const rawPathCost = useSessionValue((vm) => vm.hoverInfo()?.path?.cost ?? 0);
-  const inCombat = r.inCombat;
-  const pathCost = inCombat && !hoverSuppressed ? rawPathCost : 0;
   const tipEntity = useTip({ kind: 'entity', id: actor });
   const tipA = useTip({ kind: 'rule', id: 'action' });
   const tipB = useTip({ kind: 'rule', id: 'bonusAction' });
   const tipR = useTip({ kind: 'rule', id: 'reaction' });
-  const tipM = useTip({ kind: 'rule', id: 'movement' });
   if (!p) return null;
 
   const hpPct = `${p.hp.max > 0 ? clamp01(p.hp.shown / p.hp.max) * 100 : 0}%`;
   const tempPct = `${p.hp.max > 0 && p.hp.temp > 0 ? clamp01(p.hp.temp / p.hp.max) * 100 : 0}%`;
-  const { planMove, keepMove, keepFrac, planFrac } = computeOrbRing(r.movement.left, r.movement.max, pathCost);
 
   const actPlan = planned(costs, 'action');
   const bonPlan = planned(costs, 'bonus');
@@ -172,35 +234,7 @@ export function TacticalOrb(props: { actor: string; r: ResourcesVM; costs: CostV
           style={{ '--orb-fill': hpPct, '--orb-temp': tempPct } as CSSProperties}
           {...tipEntity}
         >
-          <svg className="lp-tactical-orb__ring" viewBox="0 0 118 118" aria-hidden>
-            {inCombat ? (
-              <>
-                <circle className="lp-tactical-orb__track" cx="59" cy="59" r={ORB_RING_R} />
-                {keepFrac > 0 ? (
-                  <circle
-                    className="lp-tactical-orb__move"
-                    cx="59"
-                    cy="59"
-                    r={ORB_RING_R}
-                    strokeDasharray={`${keepFrac * ORB_RING_C} ${ORB_RING_C}`}
-                    strokeDashoffset={0}
-                  />
-                ) : null}
-                {planFrac > 0 ? (
-                  <circle
-                    className="lp-tactical-orb__plan"
-                    cx="59"
-                    cy="59"
-                    r={ORB_RING_R}
-                    strokeDasharray={`${planFrac * ORB_RING_C} ${ORB_RING_C}`}
-                    strokeDashoffset={-keepFrac * ORB_RING_C}
-                  />
-                ) : null}
-              </>
-            ) : (
-              <circle className="lp-tactical-orb__ring-idle" cx="59" cy="59" r={ORB_RING_R} />
-            )}
-          </svg>
+          <MovementRing r={r} />
           <div className="lp-tactical-orb__sphere">
             <span className="lp-tactical-orb__liquid" />
             {p.hp.temp > 0 ? <span className="lp-tactical-orb__temp" /> : null}
@@ -217,26 +251,7 @@ export function TacticalOrb(props: { actor: string; r: ResourcesVM; costs: CostV
             <span className="lp-num">{p.ac}</span>
           </span>
         </div>
-        {inCombat ? (
-          <div
-            className={`lp-tactical-orb__movepill lp-num ${planMove > 0 ? 'is-planning' : ''}`}
-            data-move-pill
-            {...tipM}
-          >
-            {planMove > 0
-              ? t('ui.hud.movePlan', { from: r.movement.left, to: keepMove })
-              : t('ui.common.meters', { m: r.movement.left })}
-          </div>
-        ) : (
-          <div
-            className="lp-tactical-orb__movepill is-explore"
-            data-move-pill="explore"
-            title={t('ui.hud.outOfCombat')}
-            {...tipM}
-          >
-            ∞
-          </div>
-        )}
+        <MovementPill r={r} />
       </div>
 
       <div className="lp-eco-crystals">

@@ -35,6 +35,7 @@ export const eclipseForge: MapDef = {
   name: 'content.campaign-stage0.map.eclipseForge.name',
   size: { w: 40, d: 32 },
   cell: 0.5,
+  ceilingY: 9,
   brushes,
   props: [
     {

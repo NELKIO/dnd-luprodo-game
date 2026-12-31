@@ -4,6 +4,7 @@ import type { MaterialFactory, MaterialKind } from '../materials/palette';
 import { SpellGeometry, TAU } from '../vfx/spellGeometry';
 import type { CharacterDef, CharacterView } from './loadCharacter';
 import { addRuneRing, type CreatureRigParts, makeBuilder } from './proceduralCreatures';
+import { batWing, contour, Relief, reliefMount, rock, sweep } from './relief';
 
 function epic(base: string, radius: number, height: number, plate: string, trim: string, light: string) {
   return {
@@ -53,11 +54,24 @@ export function createWave2dBossCharacter(
     fadeMats: [],
     hoverAmp: lich || seraph ? 0.08 : 0.015,
     wingSpeed: seraph ? 1.75 : 2.15,
+    batchRigid: true,
     spectral: lich,
   };
   model.scale.setScalar(def.height / 2.6);
-  const plate = b.mat({ color: def.plate, metalness: 0.45, roughness: 0.43 });
-  const trim = b.mat({ color: def.trim, metalness: 0.64, roughness: 0.35 });
+  const V = THREE.Vector3;
+  const mount = reliefMount(b);
+  const plate = b.mat({
+    kind: lich ? 'cloth' : 'metal',
+    color: def.plate,
+    metalness: lich ? 0 : 0.45,
+    roughness: lich ? 0.79 : 0.43,
+  });
+  const trim = b.mat({ kind: 'metal', color: def.trim, metalness: 0.64, roughness: 0.35 });
+  const membrane = balor
+    ? b.mat({ kind: 'cloth', color: '#9c1f2c', emissive: '#ff3412', emissiveIntensity: 0.32 })
+    : undefined;
+  const regalia = new Relief(),
+    ribs = new Relief();
   const glow = b.mat({ color: def.light, emissive: def.light, emissiveIntensity: 1.55 });
   const dark = b.mat({ color: '#100e20' });
   const group = (parent: THREE.Group, x: number, y: number, z: number) => {
@@ -68,14 +82,15 @@ export function createWave2dBossCharacter(
   };
   const gem = (x: number, y: number, z: number) => new THREE.OctahedronGeometry(1).scale(x, y, z);
   const width = balor ? 0.56 : lich ? 0.29 : 0.38;
-  b.mesh(body, 'breastplate', new THREE.CylinderGeometry(width, width * 0.63, 0.75, 7), plate, [0, 1.35, 0]);
-  b.mesh(body, 'belt', new THREE.CylinderGeometry(width * 0.72, width * 0.74, 0.12, 8), trim, [0, 1, 0]);
+  regalia.piece(new THREE.CylinderGeometry(width, width * 0.63, 0.75, 14).translate(0, 1.35, 0), def.plate);
+  regalia.piece(new THREE.CylinderGeometry(width * 0.72, width * 0.74, 0.12, 14).translate(0, 1, 0), def.trim);
+  regalia.piece(new THREE.TorusGeometry(width * 0.81, 0.051, 5, 16).rotateX(1.57).translate(0, 1.728, 0), def.trim);
   b.mesh(body, 'heart', gem(0.13, 0.25, 0.1), glow, [0, 1.4, width * 0.91]);
-  b.mesh(body, 'mask', new THREE.DodecahedronGeometry(0.27), lich ? trim : plate, [0, 1.95, 0]);
-  b.mesh(body, 'visor', new THREE.BoxGeometry(0.37, 0.13, 0.09), dark, [0, 1.96, 0.205]);
+  b.mesh(body, 'mask', new THREE.SphereGeometry(0.27, 10, 6), lich ? trim : plate, [0, 1.95, 0]);
+  b.mesh(body, 'visor', contour(0.37, 0.13, 0.09), dark, [0, 1.96, 0.205]);
   if (lich) {
     b.mesh(body, 'shroud', new THREE.CylinderGeometry(0.21, 0.52, 0.86, 9), plate, [0, 0.56, 0]);
-    b.mesh(body, 'jaw', new THREE.BoxGeometry(0.25, 0.1, 0.19), trim, [0, 1.77, 0.12]);
+    b.mesh(body, 'jaw', contour(0.25, 0.1, 0.19), trim, [0, 1.77, 0.12]);
     for (let i = -2; i <= 2; i++)
       b.mesh(body, `crown-${i}`, gem(0.054, 0.26 - Math.abs(i) * 0.036, 0.05), glow, [i * 0.12, 2.32, 0]);
     const choir = group(body, 0, 1.55, -0.34);
@@ -94,7 +109,7 @@ export function createWave2dBossCharacter(
       b.mesh(
         mantle,
         'imperial-mantle',
-        new THREE.CylinderGeometry(0.38, 0.82, 1.5, 8).scale(1, 1, 0.24),
+        new THREE.CylinderGeometry(0.38, 0.82, 1.5, 12).scale(1, 1, 0.24),
         b.mat({ color: '#921641' }),
         [0, -0.75, 0],
       );
@@ -127,79 +142,109 @@ export function createWave2dBossCharacter(
       }
       b.mesh(body, 'imperial-crown', crown.build(), enamel, [0, 2.117, 0], undefined, false);
     }
-    for (let i = 0; i < 12; i++) {
-      const a = (i * Math.PI) / 6;
-      b.mesh(
-        sun,
-        `ray-${i}`,
-        gem(0.035, i % 2 ? 0.09 : 0.18, 0.035),
-        trim,
-        [0.63 * Math.cos(a), 0.63 * Math.sin(a), 0],
-        [0, 0, a - Math.PI / 2],
+    const rays = new Relief();
+    for (let i = 0; i < 12; i++)
+      rays.piece(
+        gem(i % 2 ? 0.09 : 0.18, 0.035, 0.035)
+          .translate(0.63, 0, 0)
+          .rotateZ((i * Math.PI) / 6),
+        def.trim,
       );
-    }
+    mount(sun, 'ray-corona', rays, false, 'metal');
     parts.gears = [sun];
   }
   for (const s of [-1, 1] as const) {
     b.mesh(body, `eye-${s}`, gem(0.075, 0.035, 0.035), glow, [s * 0.09, 1.96, 0.256], [0, 0, s * 0.22]);
     if (!lich) {
-      b.mesh(body, `leg-${s}`, new THREE.BoxGeometry(width * 0.65, 0.95, 0.32), plate, [s * width * 0.48, 0.52, 0]);
-      b.mesh(body, `boot-${s}`, new THREE.BoxGeometry(width * 0.72, 0.3, 0.41), trim, [s * width * 0.48, 0.15, 0.06]);
+      regalia.block(s * width * 0.48, 0.52, 0, width * 0.65, 0.95, 0.32, def.plate);
+      regalia.block(s * width * 0.48, 0.15, 0.06, width * 0.72, 0.3, 0.41, def.trim);
+      regalia.piece(
+        rock(width * 0.48, 0.211, 0.128)
+          .rotateZ(s * 0.25)
+          .translate(s * width * 0.37, 1.498, width * 0.654),
+        def.plate,
+      );
     }
     const arm = group(body, s * (width + 0.1), 1.6, 0.02);
     if (s < 0) parts.leftArm = arm;
     else parts.rightArm = arm;
-    b.mesh(arm, 'pauldron', gem(0.27, 0.26, 0.33), trim, [0, 0.05, 0]);
-    b.mesh(arm, 'arm', new THREE.BoxGeometry(0.22, 0.69, 0.22), plate, [0, -0.32, 0.1], [-0.3, 0, 0]);
-    b.mesh(arm, 'gauntlet', new THREE.DodecahedronGeometry(0.165), trim, [0, -0.65, 0.24]);
+    const sleeve = new Relief();
+    sleeve.piece(
+      contour(balor ? 0.32 : 0.22, 0.69, balor ? 0.32 : 0.22)
+        .rotateX(-0.3)
+        .translate(0, -0.32, 0.1),
+      def.plate,
+    );
+    for (let i = 0; i < 3; i++)
+      sleeve.piece(
+        rock(0.271 - i * 0.025, 0.162, 0.291 - i * 0.022)
+          .rotateZ(-s * 0.23)
+          .translate(i * 0.023 * s, 0.097 - i * 0.104, 0.034 * i),
+        i === 1 ? def.plate : def.trim,
+      );
+    sleeve.piece(rock(0.165, 0.165, 0.165).translate(0, -0.65, 0.24), def.trim);
+    if (balor)
+      sleeve.curve([new V(), new V(0.23 * s, 0.156, 0), new V(0.34 * s, 0.421, -0.13)], [0.137, 0.092, 0], def.plate);
+    mount(arm, 'pauldron', sleeve, false, 'metal');
     if (seraph || balor) {
       const wing = group(body, s * 0.28, 1.55, -0.23);
       if (s < 0) parts.leftWing = wing;
       else parts.rightWing = wing;
       if (seraph) {
+        const feathers = new Relief();
         for (let i = 0; i < 10; i++) {
-          const a = 0.91 - i * 0.175;
-          const len = 1.65 - i * 0.068;
-          b.mesh(
-            wing,
-            `quill-${i}`,
-            gem(0.145, len * 0.56, 0.07),
-            i % 3 ? plate : trim,
-            [s * len * 0.5 * Math.cos(a), len * 0.5 * Math.sin(a), -i * 0.025],
-            [0, 0, s * (a - Math.PI / 2)],
+          const a = 0.91 - i * 0.175,
+            len = 1.65 - i * 0.068;
+          feathers.piece(
+            sweep([new V(), new V(0.044 * s, len * 0.57, 0), new V(-0.074 * s, len, 0)], [0.063, 0.144, 0], 5, 5)
+              .scale(1, 1, 0.39)
+              .rotateZ(s * (a - Math.PI / 2))
+              .translate(0, 0, -0.025 * i),
+            i % 3 ? def.plate : def.trim,
           );
         }
-      } else {
-        b.mesh(body, `horn-${s}`, new THREE.ConeGeometry(0.15, 0.74, 6), trim, [s * 0.3, 2.21, 0], [0, 0, -s * 0.44]);
-        b.mesh(wing, 'spar', gem(0.1, 0.86, 0.1), trim, [s * 0.69, 0.28, 0], [0, 0, -s * 1.17]);
-        for (let i = 0; i < 5; i++) {
-          b.mesh(
-            wing,
-            `pinion-${i}`,
-            new THREE.ConeGeometry(0.29, 1.15 - i * 0.12, 4).scale(1, 1, 0.27),
-            plate,
-            [s * (0.45 + i * 0.25), 0.09 + i * 0.07, -0.09],
-            [0, 0, Math.PI + s * 0.56],
-          );
-          b.mesh(
-            body,
-            `rib-${s}-${i}`,
-            gem(0.22, 0.037, 0.04),
-            glow,
-            [s * 0.23, 1.63 - i * 0.125, 0.43 - i * 0.031],
-            [0, 0, s * 0.32],
+        mount(wing, 'quill-9', feathers);
+      } else if (membrane) {
+        batWing(b, wing, s, 1.78, 1.11, trim, membrane);
+        regalia.curve(
+          [
+            new V(s * 0.152, 2.035, 0),
+            new V(s * 0.382, 2.128, -0.108),
+            new V(s * 0.469, 2.352, -0.046),
+            new V(s * 0.364, 2.553, 0.112),
+          ],
+          [0.135, 0.113, 0.079, 0],
+          def.trim,
+          10,
+          8,
+        );
+        for (let i = 0; i < 4; i++) {
+          const y = 1.51 - i * 0.119,
+            z = 0.519 - i * 0.037;
+          ribs.curve(
+            [new V(0.056 * s, y, z), new V(0.242 * s, y + 0.034, z - 0.032), new V(0.49 * s, y + 0.133, z - 0.221)],
+            [0.012, 0.033, 0],
+            def.light,
+            5,
+            5,
           );
         }
       }
     }
     if (s === 1) {
       if (lich) {
-        b.mesh(arm, 'sceptre', new THREE.CylinderGeometry(0.037, 0.037, 1.91, 7), trim, [0, -0.48, 0.33]);
+        b.mesh(arm, 'sceptre', new THREE.CylinderGeometry(0.037, 0.037, 1.91, 12), trim, [0, -0.48, 0.33]);
         b.mesh(arm, 'phylactery', gem(0.15, 0.3, 0.15), glow, [0, 0.58, 0.33]);
       } else {
-        b.mesh(arm, 'crossguard', new THREE.BoxGeometry(0.55, 0.09, 0.12), trim, [0, -0.61, 0.39]);
+        b.mesh(arm, 'crossguard', contour(0.55, 0.09, 0.12), trim, [0, -0.61, 0.39]);
         const blade = balor ? b.mat({ color: '#cafaff', emissive: '#649eff', emissiveIntensity: 2 }) : glow;
-        b.mesh(arm, 'greatsword', gem(0.16, 0.78, 0.06), blade, [0.14, 0.11, 0.52], [0.14, 0, -0.18]);
+        const steel = sweep(
+          [new V(0, -0.78, 0), new V(0, -0.508, 0), new V(0, 0.461, 0), new V(0, 0.78, 0)],
+          [0.079, 0.143, 0.108, 0],
+          6,
+          6,
+        ).scale(1, 1, 0.373);
+        b.mesh(arm, 'greatsword', steel, blade, [0.14, 0.11, 0.52], [0.14, 0, -0.18]);
       }
     } else if (balor) {
       const lash = new THREE.CatmullRomCurve3([
@@ -209,9 +254,23 @@ export function createWave2dBossCharacter(
         new THREE.Vector3(-0.58, 0.22, 0.52),
         new THREE.Vector3(-0.33, 0.6, 0.51),
       ]);
-      b.mesh(arm, 'fire-whip', new THREE.TubeGeometry(lash, 24, 0.04, 5), glow);
+      const whip = new Relief();
+      whip.curve(lash.points, [0.059, 0.048, 0.033, 0.022, 0], def.light, 24, 6);
+      for (let j = 2; j <= 9; j++) {
+        const v = lash.getPoint(j / 10);
+        whip.curve(
+          [v, v.clone().add(new V(-0.088, 0.103, 0.023)), v.clone().add(new V(-0.056, 0.196, 0.046))],
+          [0.042, 0.027, 0],
+          '#ffda45',
+          4,
+          4,
+        );
+      }
+      b.mesh(arm, 'fire-whip', whip.build(), glow);
     } else if (lich) b.mesh(arm, 'soul-flame', gem(0.12, 0.22, 0.12), glow, [0, -0.31, 0.42]);
   }
+  mount(body, 'breastplate', regalia, false, lich ? 'cloth' : 'metal');
+  if (balor) b.mesh(body, 'rib-flames', ribs.build(), glow);
   parts.halo = addRuneRing(b, model, width * 1.85, def.light, def.trim);
   const view = b.finalize(c.id, key, def, def.height, parts);
   // Fine details remain in the colour/ink pass, but don't cast flickering subpixel shadows.

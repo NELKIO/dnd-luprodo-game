@@ -197,6 +197,8 @@ function layout(seed: string, floor: number, attempt: number, roster: SpireRoste
     name: `spire.map.${biome}.name`,
     cell: 0.5,
     size: { w, d },
+    // The storm-swept pinnacle is open to the sky; the floors below have a vault.
+    ...(!summit ? { ceilingY: gallery ? 9 : 6.5 } : {}),
     lighting: { timeOfDay: summit || gallery ? 'night' : 'dusk', mood: `indoor-${biome}`, fog: 0.005 },
     field,
     brushes: [],

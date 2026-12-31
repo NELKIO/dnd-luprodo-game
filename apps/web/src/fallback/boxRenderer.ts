@@ -91,8 +91,6 @@ const HEIGHT: Record<Size, number> = {
 /** Сколько ждать «удара» в пакете без движения, мс: числа урона успевают всплыть синхронно с подачей. */
 const BEAT_MS = 320;
 
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-
 function hintsFrom(session: GameSession, h: HoverInfoVM | null): OverlayHints {
   if (!h) return {};
   const out: OverlayHints = {};
@@ -302,6 +300,15 @@ export function createBoxRenderer(rctx: RendererContext, look: BoxLook): BoxRend
   let detach: (() => void) | null = null;
   let turnActor: EntityId | undefined;
   let disposed = false;
+  const beats = new Map<ReturnType<typeof setTimeout>, () => void>();
+  const sleep = (ms: number) =>
+    new Promise<void>((resolve) => {
+      const timer = setTimeout(() => {
+        beats.delete(timer);
+        resolve();
+      }, ms);
+      beats.set(timer, resolve);
+    });
 
   const frameAll = (instant: boolean) => {
     const p = framePoint(session.getState(), session);
@@ -316,6 +323,7 @@ export function createBoxRenderer(rctx: RendererContext, look: BoxLook): BoxRend
       return loop;
     },
     async init() {
+      if (disposed || rctx.signal?.aborted) return;
       reconcile(session.getState());
       turnActor = session.getState().combat?.turn.actorId;
       detach = ctl.attach(ctx.canvas);
@@ -378,11 +386,28 @@ export function createBoxRenderer(rctx: RendererContext, look: BoxLook): BoxRend
       if (disposed) return;
       disposed = true;
       loop?.stop();
+      for (const [timer, resolve] of beats) {
+        clearTimeout(timer);
+        resolve();
+      }
+      beats.clear();
       unsub?.();
       detach?.();
       ctl.dispose();
       layer.dispose();
-      // Геометрии, материалы и текстуры сцены освобождает `ctx.dispose()` (обход сцены) вместе с WebGL-контекстом.
+      // Shared geometry can outlive its last mesh. Detach first so the scene traversal won't dispose it twice.
+      for (const { mesh } of propMeshes.values()) mesh.removeFromParent();
+      propMeshes.clear();
+      propBox.dispose();
+      propMat.dispose();
+      entityRoot.removeFromParent();
+      entityRoot.clear();
+      colliders.clear();
+      for (const { mat } of bodies.values()) mat.dispose();
+      bodies.clear();
+      nose.dispose();
+      for (const geo of bodyGeo.values()) geo.dispose();
+      bodyGeo.clear();
       ctx.dispose();
     },
   };

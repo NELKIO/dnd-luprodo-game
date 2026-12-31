@@ -1,6 +1,6 @@
 import {
   type CharacterDraft,
-  type computeCharacterPreview,
+  computeCharacterPreview,
   healingFormula,
   levelOptions,
   type MagicItem,
@@ -277,6 +277,32 @@ export function writeSession(id: string, s: SheetSession): boolean {
     return false;
   }
 }
+/** A dirty hero always owns a private session, even before its first sheet edit. */
+export interface DraftSheet {
+  value: SheetSession | null;
+  update(session: SheetSession): void;
+}
+
+export function editSheet(id: string, limits: SheetLimits, value: SheetSession, draft: DraftSheet | null) {
+  const session = sessionFor(limits, value);
+  if (draft) draft.update(session);
+  return { session, stored: !draft && writeSession(id, session) };
+}
+
+/** Never normalize the saved hero's wounds and resources against an uncommitted build. */
+export function commitHeroSheet(
+  content: ContentBundle,
+  hero: CharacterDraft,
+  preview: SheetSession | null,
+  durable: boolean,
+) {
+  if (!durable) return false;
+  const raw = preview ?? readSession(hero.id);
+  if (!raw) return true;
+  const limits = sheetLimits(content, hero, computeCharacterPreview(hero, content));
+  return writeSession(hero.id, sessionFor(limits, raw));
+}
+
 export function forgetSession(id: string) {
   volatile.delete(id);
   try {

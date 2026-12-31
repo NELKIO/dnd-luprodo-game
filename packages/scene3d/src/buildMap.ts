@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import type { AssetLoader } from './assets';
-import type { Box3Like, KitPlacement } from './kitMapping';
+import { type Box3Like, type KitPlacement, stairCount } from './kitMapping';
 import type { DetailMaps, MaterialFactory, MaterialKind } from './materials/palette';
 import { atlasCellUv, type RecolorRule, recolorTexture } from './materials/recolor';
 
@@ -239,7 +239,7 @@ export function stairsGeometry(box: Box3Like, rotY: number, riser = 0.25): THREE
   const W = swap ? box.max.z - box.min.z : box.max.x - box.min.x;
   const L = swap ? box.max.x - box.min.x : box.max.z - box.min.z;
   const H = box.max.y - box.min.y;
-  const n = Math.max(1, Math.round(H / riser));
+  const n = stairCount(H, riser);
   const tread = L / n;
   const profile = new THREE.Shape();
   profile.moveTo(L / 2, 0);

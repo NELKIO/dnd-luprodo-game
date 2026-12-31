@@ -27,6 +27,7 @@ import {
   PRESET_CLASS_ARCHETYPES,
   sanitizeCharacterName,
   type TeamSide,
+  validateBattlePlacement,
 } from '@luprodo/game';
 import { type ContentBundle, DEFAULT_HOUSE_RULES, type HouseRules, type MapDef } from '@luprodo/rules';
 
@@ -977,7 +978,15 @@ export function autoMatchBetaTeam(
   // Use one stable ordering for every variation: the matcher rotates complete squads.
   const affinity = (e: AutoEnemyCandidate) => themeAffinityBonus(e, theme, alpha.avgLevel);
   const sorted = [...pool].sort((a, b) => affinity(b) - affinity(a));
-  const chosen = matchHighLevelEnemies(sorted, alpha, betaCap, profileSet, normVariant);
+  // A half-edited seed must not mask a placement failure; it never affects spawning.
+  const probe = config.seed.trim() ? config : { ...config, seed: 'preflight' };
+  const canPlace = (members: AutoEnemyCandidate[]) => {
+    const candidate = withAutoEnemies(probe, members, normVariant);
+    const result = validateBattlePlacement(candidate, arena?.customMap);
+    // Changing enemies cannot repair an unrelated draft error. Keep it visible in the lobby.
+    return !result.errors.some((e) => e.code === 'noWalkableSpawn');
+  };
+  const chosen = matchHighLevelEnemies(sorted, alpha, betaCap, profileSet, normVariant, undefined, canPlace);
   return withAutoEnemies(config, chosen, normVariant);
 }
 

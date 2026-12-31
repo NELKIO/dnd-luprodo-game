@@ -4,9 +4,10 @@
  * кешируются вместе с мировыми AABB своих мешей. В кадре проверяются отрезки от активной камеры до торса и головы
  * каждого живого видимого существа; загораживающий объект плавно гасит непрозрачность к `fadedOpacity` (~0,28)
  * с `transparent = true, depthWrite = false`, а при освобождении линии взгляда плавно возвращается к исходному
- * общему материалу. Клоны материалов создаются лениво один раз на группу-окклюдер и освобождаются в `dispose()`.
+ * общему материалу. Клоны создаются при прогреве до первого кадра и освобождаются в `dispose()`.
  */
 import * as THREE from 'three';
+import { compileMaterials } from './compileMaterials';
 import { cloneSurface } from './materials/surfaces';
 
 const EPS = 1e-8;
@@ -36,6 +37,8 @@ export interface OcclusionTarget {
 export interface OcclusionCutaway {
   /** Пересканировать `root` на предмет узлов с `userData.occluder === true` и обновить кеш мировых боксов. */
   refresh(): void;
+  /** Compile with the real instance attributes, fog, lighting and render target. */
+  warmup(renderer: THREE.WebGLRenderer, camera: THREE.Camera, scene: THREE.Scene): Promise<void>;
   /** Обновить прозрачность всех окклюдеров. Ноль аллокаций в установившемся кадре. */
   update(dt: number, camera: THREE.Camera, targets: readonly OcclusionTarget[], targetCount: number): void;
   /** Число отслеживаемых групп-окклюдеров. */
@@ -341,6 +344,21 @@ export function createOcclusionCutaway(root: THREE.Object3D, opts: OcclusionOpti
 
   return {
     refresh,
+    async warmup(renderer, camera, scene) {
+      // Both compile paths capture the drawables synchronously.
+      // Restore bindings before yielding; never reparent or clone scene nodes.
+      const batch = new THREE.Group();
+      try {
+        for (const entry of entries)
+          for (const slot of entry.slots) {
+            slot.mesh.material = ensureFadeMaterial(slot);
+            batch.children.push(slot.mesh);
+          }
+        if (batch.children.length) return compileMaterials(renderer, batch, camera, scene);
+      } finally {
+        for (const entry of entries) if (!entry.faded) for (const slot of entry.slots) restoreSlot(slot);
+      }
+    },
     get count() {
       return entries.length;
     },

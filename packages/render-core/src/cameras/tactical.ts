@@ -21,7 +21,7 @@ export interface TacticalRigOptions {
 }
 
 export function createTacticalRig(ctx: ViewHost, opts: TacticalRigOptions = {}): RigInternals {
-  const camera = new THREE.PerspectiveCamera(opts.fov ?? 40, 1, 0.1, 600);
+  const camera = new THREE.PerspectiveCamera(opts.fov ?? 40, 1, 0.35, 380);
   const polar = opts.polar ?? 0.14;
   const minDist = opts.minDist ?? 2.2;
   const maxDist = opts.maxDist ?? 56;
@@ -175,15 +175,14 @@ export function createCameraController(_host: ViewHost, opts: CameraControllerOp
       dom = el;
       detachRig = rig.attach(el);
       const win = el.ownerDocument?.defaultView;
-      // Handle V before the window's profile shortcut, but let document-level
-      // modal guards and editable fields keep priority.
+      // Plain V always belongs to Inspect. Only perspective rigs support flight.
       const keys = typeof el.ownerDocument?.addEventListener === 'function' ? el.ownerDocument : win;
       if (keys) {
         const onKey = (event: Event) => {
           const e = event as KeyboardEvent;
           if (e.repeat || ignoreCameraKey(e)) return;
           if (e.code === toggleKey) ctl.setMode(mode === 'free' ? 'tactical' : 'free');
-          else if (e.code === 'KeyV' && rig.camera instanceof THREE.PerspectiveCamera) {
+          else if (e.code === 'KeyV' && e.shiftKey && rig.camera instanceof THREE.PerspectiveCamera) {
             e.preventDefault();
             ctl.toggleFreeFly();
           } else if (e.code === 'KeyH' || e.code === 'Home') {

@@ -4,6 +4,55 @@ import { describe, expect, it, vi } from 'vitest';
 import { createOcclusionCutaway, generateDecor, mapKit, segmentIntersectsBox3 } from '../src/index';
 
 describe('occlusion cutaway', () => {
+  it('prepares the fade variant, restores bindings synchronously and reuses it on first orbit', async () => {
+    const scene = new THREE.Scene();
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(2, 4, 1), new THREE.MeshBasicMaterial());
+    wall.position.y = 2;
+    wall.userData.occluder = true;
+    scene.add(wall);
+    const cam = new THREE.PerspectiveCamera();
+    cam.position.set(0, 2, 5);
+    const cut = createOcclusionCutaway(scene);
+    cut.refresh();
+    const original = wall.material;
+    let prepared: THREE.Material | undefined;
+    const renderer = {
+      compileAsync: async (batch: THREE.Group, camera: THREE.Camera, target: THREE.Scene) => {
+        expect(target).toBe(scene);
+        expect(camera).toBe(cam);
+        expect(batch.children[0]).toBe(wall);
+        prepared = wall.material;
+        expect(prepared.transparent).toBe(true);
+      },
+    } as unknown as THREE.WebGLRenderer;
+    const ready = cut.warmup(renderer, cam, scene);
+    expect(wall.material).toBe(original);
+    expect(wall.parent).toBe(scene);
+    await ready;
+    cut.update(0, cam, [{ x: 0, y: 0, z: -5 }], 1);
+    expect(wall.material).toBe(prepared);
+    cut.dispose();
+    expect(wall.material).toBe(original);
+    wall.geometry.dispose();
+    original.dispose();
+  });
+  it('still prewarms cutaways synchronously without parallel shader compilation', async () => {
+    const scene = new THREE.Scene();
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+    wall.userData.occluder = true;
+    scene.add(wall);
+    const cut = createOcclusionCutaway(scene);
+    cut.refresh();
+    const original = wall.material;
+    const compile = vi.fn(() => expect(wall.material.transparent).toBe(true));
+    const renderer = { extensions: { has: () => false }, compile } as unknown as THREE.WebGLRenderer;
+    await cut.warmup(renderer, new THREE.PerspectiveCamera(), scene);
+    expect(compile).toHaveBeenCalledOnce();
+    expect(wall.material).toBe(original);
+    cut.dispose();
+    wall.geometry.dispose();
+    original.dispose();
+  });
   it('uses parallel rays and actual head height, and refreshes moving walls', () => {
     const root = new THREE.Group();
     const wall = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.4, 0.3), new THREE.MeshBasicMaterial());

@@ -157,8 +157,15 @@ function applyDetail(mat: THREE.MeshStandardMaterial, d: DetailMaps): void {
         uniform float uDetailStrength;
         uniform float uDetailNormalStrength;
         vec3 detailWeights( vec3 n ) {
-          vec3 w = pow( abs( n ), vec3( 4.0 ) );
+          vec3 w = n*n;
+          w *= w;
           return w / ( w.x + w.y + w.z + 1e-5 );
+        }
+        vec3 detailSample(sampler2D tex, vec3 p, vec3 w) {
+          vec3 dx = dFdx(p), dy = dFdy(p);
+          vec3 top = textureGrad(tex,p.xz,dx.xz,dy.xz).rgb;
+          if (w.y > 0.9999) return top;
+          return textureGrad(tex,p.zy,dx.zy,dy.zy).rgb*w.x + top*w.y + textureGrad(tex,p.xy,dx.xy,dy.xy).rgb*w.z;
         }`,
       )
       .replace(
@@ -167,10 +174,7 @@ function applyDetail(mat: THREE.MeshStandardMaterial, d: DetailMaps): void {
         {
           vec3 w = detailWeights( vDetailNormal );
           vec3 p = vDetailPos * uDetailScale;
-          float lx = dot( texture2D( uDetailAlbedo, p.zy ).rgb, vec3( 0.299, 0.587, 0.114 ) );
-          float ly = dot( texture2D( uDetailAlbedo, p.xz ).rgb, vec3( 0.299, 0.587, 0.114 ) );
-          float lz = dot( texture2D( uDetailAlbedo, p.xy ).rgb, vec3( 0.299, 0.587, 0.114 ) );
-          float l = lx * w.x + ly * w.y + lz * w.z;
+          float l = dot(detailSample(uDetailAlbedo,p,w),vec3(0.299,0.587,0.114));
           diffuseColor.rgb *= mix( 1.0, clamp(l * 6.0, 0.3, 1.8), uDetailStrength );
         }`,
       );
@@ -181,7 +185,7 @@ function applyDetail(mat: THREE.MeshStandardMaterial, d: DetailMaps): void {
       {
         vec3 w = detailWeights(vDetailNormal);
         vec3 p = vDetailPos * uDetailScale;
-        vec2 ar = texture2D(uDetailArm, p.zy).rg*w.x + texture2D(uDetailArm, p.xz).rg*w.y + texture2D(uDetailArm, p.xy).rg*w.z;
+        vec2 ar = detailSample(uDetailArm,p,w).rg;
         diffuseColor.rgb *= mix(0.55, 1.0, ar.r);
         roughnessFactor = mix(roughnessFactor, ar.g, 0.34);
       }`,

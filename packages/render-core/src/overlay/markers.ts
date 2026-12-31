@@ -163,6 +163,7 @@ export interface MarkersOverlay {
   /** Значки на земле: маркеры оверлея и дополнительные (без аллокаций при повторном вызове с тем же числом). */
   set(markers: OverlayState['markers'], extra: readonly MarkerInput[]): void;
   /** Значки над целью (укрытие, высота). */
+  moveReticle(at: Vec3): void;
   setIcons(icons: readonly MarkerInput[]): void;
   setStyle(s: OverlayStyle): void;
   /** `yaw` — рыскание камеры (значки на земле поворачиваются к ней). */
@@ -305,6 +306,8 @@ export function createMarkersOverlay(style: OverlayStyle): MarkersOverlay {
     }
   };
 
+  let reticle: THREE.InstancedMesh | undefined;
+  let reticleIndex = 0;
   let lastMarkers: OverlayState['markers'] = [];
   let lastExtra: readonly MarkerInput[] = [];
   let lastIcons: readonly MarkerInput[] = [];
@@ -319,13 +322,28 @@ export function createMarkersOverlay(style: OverlayStyle): MarkersOverlay {
       const half = cur.markers.size / 2;
       nGround = 0;
       resetGlyphs(false);
-      for (const m of markers) put(m.at, m.kind, half, 0, false);
+      reticle = undefined;
+      // OA, vision and reachEnd markers remain fixed on the planned route.
+      for (const m of markers) {
+        if (!put(m.at, m.kind, half, 0, false)) continue;
+        if (!reticle && (m.kind === 'moveDest' || m.kind === 'invalid')) {
+          const slot = glyphSlots.get(m.kind);
+          reticle = slot?.mesh ?? ground;
+          reticleIndex = (slot?.n ?? nGround) - 1;
+        }
+      }
       for (const m of extra) {
         const s = m.kind === 'reachEnd' || m.kind === 'oaWarn' ? half * 0.75 : half;
         put(m.at, m.kind, s, 0, false);
       }
       flush(ground, nGround);
       flushGlyphs(false);
+    },
+    moveReticle(at) {
+      if (!reticle) return;
+      reticle.getMatrixAt(reticleIndex, m4);
+      reticle.setMatrixAt(reticleIndex, m4.setPosition(at.x, at.y, at.z));
+      reticle.instanceMatrix.needsUpdate = true;
     },
     setIcons(list) {
       lastIcons = list;

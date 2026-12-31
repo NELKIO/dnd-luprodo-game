@@ -17,6 +17,7 @@ import './styles/visualStyles.css';
 import type { SaveRecord } from './saves';
 import type { HubGame } from './session';
 import {
+  ATMOSPHERE_KEY,
   type AtmospherePreset,
   DEFAULT_SKIN,
   type GameRoute,
@@ -25,6 +26,8 @@ import {
   type RoomInvite,
   type Route,
   routeSearch,
+  savedAtmosphere,
+  selectAtmosphere,
   systemHubPreset,
 } from './url';
 
@@ -228,14 +231,20 @@ function App() {
 
 function Routes({ guard }: { guard: React.RefObject<LeaveGuard | null> }) {
   const [{ route, battle }, setPage] = useState(currentRoute);
-  const [hubPreset, setHubPreset] = useState<AtmospherePreset>(() => systemHubPreset());
-  const hubPresetManual = useRef(false);
+  const [chosenPreset, setChosenPreset] = useState(savedAtmosphere);
+  const [systemPreset, setSystemPreset] = useState(systemHubPreset);
+  const hubPreset = chosenPreset ?? systemPreset;
+  useEffect(() => {
+    const choose = (event: Event) => setChosenPreset((event as CustomEvent<AtmospherePreset>).detail);
+    window.addEventListener(ATMOSPHERE_KEY, choose);
+    return () => window.removeEventListener(ATMOSPHERE_KEY, choose);
+  }, []);
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
     if (typeof mq.addEventListener !== 'function') return;
     const onChange = (e: MediaQueryListEvent) => {
-      if (!hubPresetManual.current) setHubPreset(e.matches ? 'twilight' : 'sakura');
+      setSystemPreset(e.matches ? 'twilight' : 'sakura');
     };
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
@@ -485,6 +494,7 @@ function Routes({ guard }: { guard: React.RefObject<LeaveGuard | null> }) {
             </ArtProvider>
           )}
           {...(lastBattleConfig ? { initialConfig: lastBattleConfig } : {})}
+          preferredPreset={chosenPreset}
           betaManual={betaManual}
           {...(returnHero ? { returnHero } : {})}
           onBack={toHub}
@@ -501,10 +511,7 @@ function Routes({ guard }: { guard: React.RefObject<LeaveGuard | null> }) {
         lang={route.lang}
         credits={route.credits}
         preset={hubPreset}
-        onPresetChange={(next) => {
-          hubPresetManual.current = true;
-          setHubPreset(next);
-        }}
+        onPresetChange={selectAtmosphere}
         onLang={(lang) => go({ ...route, lang }, true)}
         onCredits={(credits) => go({ ...route, credits })}
         onPlay={(preset, cp, scenario) => {

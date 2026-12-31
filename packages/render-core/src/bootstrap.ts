@@ -11,6 +11,8 @@ export interface ThreeCtxOptions {
   pixelRatio?: number;
   /** Верхний предел DPR по умолчанию (2). */
   maxPixelRatio?: number;
+  /** Physical backbuffer area, independent of CSS dimensions and DPR. */
+  maxRenderPixels?: number;
   /** Прозрачный фон холста (скин рисует фон CSS). */
   alpha?: boolean;
   /** Release stale renderer caches on loss and rebuild on the same canvas. Consumers must rebind postprocessing. */
@@ -44,6 +46,10 @@ export function disposeObject3D(
   };
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
+    if (o instanceof THREE.Light && !seen.has(o)) {
+      seen.add(o);
+      o.dispose(); // Shadow-casting lights own render targets outside the scene graph.
+    }
     if (o instanceof THREE.InstancedMesh && !seen.has(o)) {
       seen.add(o);
       o.dispose(); // instanceMatrix, instanceColor and morphTexture are not geometry attributes.
@@ -154,7 +160,7 @@ export function createThreeContext(container: HTMLElement, opts: ThreeCtxOptions
       if (disposed) return;
       const width = dimension(w ?? container.clientWidth);
       const height = dimension(h ?? container.clientHeight);
-      const r = pickRatio(width, height);
+      const r = Math.min(pickRatio(width, height), Math.sqrt((opts.maxRenderPixels ?? Infinity) / (width * height)));
       const ratio = Number.isFinite(r) && r > 0 ? Math.max(r, 1 / Math.min(width, height)) : 1;
       if (width === size.width && height === size.height && ratio === size.pixelRatio) return;
       size.width = width;

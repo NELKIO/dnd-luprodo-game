@@ -21,6 +21,7 @@ import {
   availableSpellLevels,
   averageDice,
   collectModifiers,
+  diceDistribution,
   type EvalEvent,
   evaluateCondition,
   evaluateValue,
@@ -205,6 +206,56 @@ export function variantsForAction(
     });
 }
 
+type DicePart = string | DiceSummary;
+
+/** Only nonlinear terms need a distribution: E[max(1, X)] is not max(1, E[X]). */
+function nonlinearDice(expr: ValueExpr, leaf: (e: ValueExpr) => number | string): DiceSummary | number {
+  type Rolls = { text: string; dist: Map<number, number> };
+  const constant = (n: number): Rolls => ({ text: String(n), dist: new Map([[n, 1]]) });
+  function combine(a: Rolls, b: Rolls, op: (x: number, y: number) => number, text: string): Rolls {
+    const dist = new Map<number, number>();
+    for (const [x, px] of a.dist) {
+      for (const [y, py] of b.dist) {
+        const value = op(x, y);
+        dist.set(value, (dist.get(value) ?? 0) + px * py);
+      }
+    }
+    return { text, dist };
+  }
+  function rolls(e: ValueExpr): Rolls {
+    if (typeof e === 'number') return constant(e);
+    if ('mul' in e || 'half' in e) {
+      const a = rolls('mul' in e ? e.mul[0] : e.half);
+      return 'mul' in e
+        ? combine(a, constant(e.mul[1]), (x, y) => x * y, `(${a.text})×${e.mul[1]}`)
+        : combine(a, constant(2), (x, y) => Math.floor(x / y), `⌊(${a.text})/2⌋`);
+    }
+    if ('sum' in e) {
+      const terms = e.sum.map(rolls);
+      return terms.length
+        ? terms.reduce((a, b) => combine(a, b, (x, y) => x + y, `${a.text}+${b.text}`.replace(/\+-/g, '-')))
+        : constant(0);
+    }
+    if ('min' in e || 'max' in e) {
+      const terms = ('min' in e ? e.min : e.max).map(rolls);
+      const op = 'min' in e ? Math.min : Math.max;
+      return terms.reduce((a, b) => combine(a, b, op, `${'min' in e ? 'min' : 'max'}(${a.text}, ${b.text})`));
+    }
+    const value = leaf(e);
+    return typeof value === 'number' ? constant(value) : { text: value, dist: diceDistribution(value) };
+  }
+  const { text, dist } = rolls(expr);
+  let min = Infinity;
+  let max = -Infinity;
+  let avg = 0;
+  for (const [value, p] of dist) {
+    min = Math.min(min, value);
+    max = Math.max(max, value);
+    avg += value * p;
+  }
+  return min === max ? min : { dice: text, min, max, avg };
+}
+
 function splitDice(
   state: GameState,
   content: ContentBundle,
@@ -225,20 +276,26 @@ function splitDice(
     attackAbility: v.attackAbility,
     slotLevel: v.slotLevel,
   };
-  const result = { dice: [] as string[], flat: 0 };
-  const add = (value: number | string) => {
-    if (typeof value === 'number') result.flat += value;
-    else result.dice.push(value.startsWith('d') ? `1${value}` : value);
-  };
+  const result = { dice: [] as DicePart[], flat: 0 };
+  function leaf(e: ValueExpr) {
+    if (typeof e === 'number') return e;
+    let value: number | string;
+    if ('weaponDamage' in e) value = v.weaponDice ?? 1;
+    else if ('dice' in e) value = e.dice;
+    else if ('resourceDie' in e) value = resourceDieEntry(e.resourceDie, ctx);
+    else if ('table' in e) value = tableEntry(e, ctx);
+    else if ('abilityMod' in e && v.noPositiveAbilityMod) value = Math.min(0, evaluateValue(e, ctx));
+    else value = evaluateValue(e, ctx);
+    return typeof value === 'string' && value.startsWith('d') ? `1${value}` : value;
+  }
   function walk(e: ValueExpr) {
-    if (typeof e === 'number') add(e);
-    else if ('sum' in e) e.sum.forEach(walk);
-    else if ('weaponDamage' in e) add(v.weaponDice ?? 1);
-    else if ('dice' in e) add(e.dice);
-    else if ('resourceDie' in e) add(resourceDieEntry(e.resourceDie, ctx));
-    else if ('table' in e) add(tableEntry(e, ctx));
-    else if ('abilityMod' in e && v.noPositiveAbilityMod) add(Math.min(0, evaluateValue(e, ctx)));
-    else add(evaluateValue(e, ctx));
+    if (typeof e !== 'number' && 'sum' in e) return e.sum.forEach(walk);
+    const value =
+      typeof e !== 'number' && ('min' in e || 'max' in e || 'mul' in e || 'half' in e)
+        ? nonlinearDice(e, leaf)
+        : leaf(e);
+    if (typeof value === 'number') result.flat += value;
+    else result.dice.push(value);
   }
   walk(expr);
   return result;
@@ -292,20 +349,38 @@ export interface DiceSummary {
 }
 
 /** Сводка выражения костей: «1d8+3», минимум, максимум, среднее. */
-export function summarizeDice(dice: string[], flat: number): DiceSummary {
-  const parts = dice.filter((d) => d !== '');
-  const text = [...parts, ...(flat !== 0 || parts.length === 0 ? [String(flat)] : [])].join('+').replace(/\+-/g, '-');
-  let min = 0;
-  let max = 0;
-  let avg = 0;
-  for (const term of parseDice(text)) {
-    const lo = term.count >= 0 ? term.count : term.count * term.sides;
-    const hi = term.count >= 0 ? term.count * term.sides : term.count;
-    min += lo + term.bonus;
-    max += hi + term.bonus;
-    avg += (term.count * (term.sides + 1)) / 2 + term.bonus;
+export function summarizeDice(dice: DicePart[], flat: number): DiceSummary {
+  return sumParts(dice, flat).summary;
+}
+
+function sumParts(dice: DicePart[], flat: number) {
+  const parts: string[] = [];
+  let min = flat;
+  let max = flat;
+  let avg = flat;
+  let critDiceAvg = 0;
+  for (const part of dice) {
+    if (typeof part !== 'string') {
+      parts.push(part.dice);
+      min += part.min;
+      max += part.max;
+      avg += part.avg;
+      continue;
+    }
+    if (!part) continue;
+    parts.push(part);
+    // As in rollDamage, only unwrapped dice are doubled on a critical hit.
+    for (const term of parseDice(part)) {
+      min += (term.count >= 0 ? term.count : term.count * term.sides) + term.bonus;
+      max += (term.count >= 0 ? term.count * term.sides : term.count) + term.bonus;
+      const mean = (term.count * (term.sides + 1)) / 2;
+      critDiceAvg += mean;
+      avg += mean + term.bonus;
+    }
   }
-  return { dice: text, min: Math.max(0, min), max: Math.max(0, max), avg };
+  if (flat !== 0 || !parts.length) parts.push(String(flat));
+  const text = parts.join('+').replace(/\+-/g, '-');
+  return { summary: { dice: text, min: Math.max(0, min), max: Math.max(0, max), avg }, critDiceAvg };
 }
 
 /** Первый эффект урона действия (атака — `onHit`, спасбросок — `onSaveFail`, иначе `always`). */
@@ -377,7 +452,7 @@ export function damageComponentsOf(
   targetId?: EntityId,
   slotLevel?: number,
   itemId?: string,
-): (DiceSummary & { type: DamageType })[] | undefined {
+): (DiceSummary & { type: DamageType; critDiceAvg: number })[] | undefined {
   const a = s.entities[actorId];
   if (!a) return;
   const attack = attackOf(s, a, def, content, targetId, itemId);
@@ -425,7 +500,7 @@ export function damageComponentsOf(
     ...(attack?.noAbilityModToDamage ? { noPositiveAbilityMod: true } : {}),
   };
 
-  const buckets = new Map<DamageType, { dice: string[]; flat: number }>();
+  const buckets = new Map<DamageType, { dice: DicePart[]; flat: number }>();
   const addExpr = (expr: ValueExpr, type: DamageType = primaryType) => {
     const part = splitDice(s, content, expr, splitOpts);
     const bucket = buckets.get(type) ?? { dice: [], flat: 0 };
@@ -501,7 +576,10 @@ export function damageComponentsOf(
     }
   }
 
-  return [...buckets.entries()].map(([type, bucket]) => ({ ...summarizeDice(bucket.dice, bucket.flat), type }));
+  return [...buckets.entries()].map(([type, bucket]) => {
+    const { summary, critDiceAvg } = sumParts(bucket.dice, bucket.flat);
+    return { ...summary, type, critDiceAvg };
+  });
 }
 
 /** Урон действия этого существа: кости, тип (оружие — по надетому оружию), плюс активные бонусы урона. */
@@ -517,9 +595,11 @@ export function damageOf(
   const parts = damageComponentsOf(s, content, actorId, def, targetId, slotLevel, itemId);
   const first = parts?.[0];
   if (!parts || !first) return;
-  if (parts.length === 1) return first;
-  const dice = parts.map((p) => p.dice);
-  return { ...summarizeDice(dice, 0), type: first.type };
+  if (parts.length === 1) {
+    const { critDiceAvg: _, ...damage } = first;
+    return damage;
+  }
+  return { ...summarizeDice(parts, 0), type: first.type };
 }
 
 /** Лечение действия (Disciple of Life: +2 + круг ячейки к заклинаниям лечения). */

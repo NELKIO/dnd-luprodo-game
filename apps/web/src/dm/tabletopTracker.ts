@@ -27,14 +27,17 @@ export function changeHp(p: Participant, delta: number): Participant {
   };
 }
 
+function enforceConcentration(p: Participant): Participant {
+  return canConcentrate(p) ? p : { ...p, concentrating: false, saves: [] };
+}
+
 export function toggleCondition(p: Participant, id: Badge, duration: number): Participant {
   const remove = p.visibleBadges.includes(id);
   const expires = { ...p.expires };
   delete expires[id];
   if (!remove && duration > 0) expires[id] = (p.turns ?? 0) + duration;
   const visibleBadges = remove ? p.visibleBadges.filter((badge) => badge !== id) : [...p.visibleBadges, id];
-  const next = { ...p, expires, visibleBadges };
-  return canConcentrate(next) ? next : { ...next, concentrating: false, saves: [] };
+  return enforceConcentration({ ...p, expires, visibleBadges });
 }
 
 // Count only this combatant's completed turns. Keeping the expiry also makes Previous reversible.
@@ -47,5 +50,5 @@ export function tickConditions(p: Participant, dir: 1 | -1): Participant {
       if (p.expires[id] === turns + 1 && !visibleBadges.includes(id)) visibleBadges.push(id);
     }
   }
-  return { ...p, turns, visibleBadges };
+  return enforceConcentration({ ...p, turns, visibleBadges });
 }

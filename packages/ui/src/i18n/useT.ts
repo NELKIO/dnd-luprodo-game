@@ -72,6 +72,8 @@ export function createT(lang: Lang, contentLoc: Partial<Record<Lang, Record<stri
     const values = all;
     return raw.replace(/\{(\w+)\}/g, (m, name: string) => {
       const v = values[name];
+      // The VM and carry-limit rules use pounds. Convert only at the two presentation boundaries.
+      if (typeof v === 'number' && (key === 'ui.fact.lb' || key === 'ui.inv.weight')) return num(v * 0.45359237, 2);
       return v === undefined ? m : param(v);
     });
   }) as Translate;

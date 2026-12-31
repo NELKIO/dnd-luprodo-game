@@ -400,6 +400,7 @@ const mapShape = {
   name: LocKeySchema,
   size: z.strictObject({ w: z.number().positive(), d: z.number().positive() }),
   cell: z.literal(0.5),
+  ceilingY: z.number().positive().optional(),
   brushes: z.array(BrushSchema),
   props: z.array(MapPropSchema),
   spawns: z.array(

@@ -127,11 +127,10 @@ export function autoLevelUpDraft(
   const d = structuredClone(draft);
   const before = levelOptions(content, cls, fromLevel, draft);
   const fill = opts.autoFillChoices !== false;
-  if (toLevel !== fromLevel || opts.upgradeEquipment) {
-    retainImplicitChoices(d, before);
-    d.level = toLevel;
-    reconcileProgression(content, d, fromLevel, fill, Boolean(opts.upgradeEquipment));
-  }
+  retainImplicitChoices(d, before);
+  d.level = toLevel;
+  // Subclass edits can change the eligible choices even when the level stays the same.
+  reconcileProgression(content, d, fromLevel, fill, Boolean(opts.upgradeEquipment));
   const prev = computeCharacterPreview(draft, content);
   const next = computeCharacterPreview(d, content);
   const upgradedEquipment: LevelUpSummary['upgradedEquipment'] = [];

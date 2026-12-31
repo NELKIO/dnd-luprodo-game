@@ -174,7 +174,9 @@ const PAN_KEYS: Record<string, [number, number]> = {
 };
 
 export function ignoreCameraKey(e: KeyboardEvent): boolean {
-  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return true;
+  // GameUI marks captured events rather than cancelling the dialog's native shortcuts.
+  if (('lpCameraBlocked' in e && e.lpCameraBlocked) || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey)
+    return true;
   const el = e.target as HTMLElement | null;
   if (!el || typeof el.tagName !== 'string') return false;
   return el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || !!el.closest?.('[aria-modal="true"]');
@@ -979,11 +981,11 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
         if (e.button === 1) e.preventDefault();
       };
       const onKeyDown = (e: KeyboardEvent) => {
-        if (ignoreCameraKey(e)) return;
+        if (e.repeat || ignoreCameraKey(e)) return;
         if (e.code === 'KeyQ' || e.code === 'KeyE') {
           const sign = e.code === 'KeyE' ? 1 : -1;
           if (cfg.rotateStepDeg !== undefined) {
-            if (!e.repeat) rig.rotate(sign * cfg.rotateStepDeg);
+            rig.rotate(sign * cfg.rotateStepDeg);
           } else rotHeld = sign;
           return;
         }
@@ -1022,7 +1024,7 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
         const tag = (e.target as HTMLElement | null)?.tagName;
         if (tag && tag !== 'BODY' && tag !== 'CANVAS') return;
         e.preventDefault();
-        panHeld.add(e.code);
+        if (!e.repeat) panHeld.add(e.code);
       };
       const win = dom.ownerDocument?.defaultView;
       const keys = typeof dom.ownerDocument?.addEventListener === 'function' ? dom.ownerDocument : win;

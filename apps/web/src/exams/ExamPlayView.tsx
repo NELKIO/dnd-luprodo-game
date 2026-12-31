@@ -182,6 +182,7 @@ function ExamStage({ lesson, prepared, lang, audio, onLang, onBack, onNext }: Pl
     void host.show(DEFAULT_SKIN);
     return () => {
       sound();
+      audio.stopEffects();
       focus();
       pointer();
       ro.disconnect();
@@ -214,6 +215,7 @@ function ExamStage({ lesson, prepared, lang, audio, onLang, onBack, onNext }: Pl
   }, [result.done, result.passed, lesson, usedHelp, session]);
 
   function reset() {
+    audio.stopEffects();
     session.debug.load(prepared.saveState);
     host.resync();
     setAttempt((n) => n + 1);
@@ -238,6 +240,7 @@ function ExamStage({ lesson, prepared, lang, audio, onLang, onBack, onNext }: Pl
     </button>
   );
   const locked = result.done || help !== null;
+  const { muted, ...volume } = audio.getVolumes();
   return (
     <main className="ex-play" data-exam={lesson.id}>
       {theme?.cssUrl && (
@@ -284,7 +287,7 @@ function ExamStage({ lesson, prepared, lang, audio, onLang, onBack, onNext }: Pl
             overrides={{ ...skin?.ui, EndScreen: EmptyEndScreen }}
             assetsBase={ASSETS_BASE}
             captureKeyboard={!locked}
-            settings={{ lang, volume: audio.getVolumes() }}
+            settings={{ lang, volume, muted }}
             worldToScreen={(p) => renderer.worldToScreen(p)}
             onRenderedFrame={renderer.onRenderedFrame}
             {...(theme?.portraitStyle ? { portraitStyle: theme.portraitStyle } : {})}

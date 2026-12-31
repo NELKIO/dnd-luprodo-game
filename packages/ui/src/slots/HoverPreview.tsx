@@ -53,6 +53,10 @@ export function placeHover(
   };
 }
 
+function hoverTransform({ x, y }: { x: number; y: number }) {
+  return `translate3d(${Math.round(x * 2) / 2}px,${Math.round(y * 2) / 2}px,0)`;
+}
+
 function anchorOf(
   info: HoverInfoVM,
   session: GameSession,
@@ -212,12 +216,9 @@ export function HoverPreview(props: SlotProps) {
       const anchor = anchorOf(info, session, worldToScreen, scale);
       if (!anchor) return;
       const next = position(anchor);
-      if (Math.abs(next.x - last.x) >= 0.5) {
-        card.style.setProperty('--hover-x', `${next.x}px`);
+      if (Math.abs(next.x - last.x) >= 0.5 || Math.abs(next.y - last.y) >= 0.5) {
+        card.style.transform = hoverTransform(next);
         last.x = next.x;
-      }
-      if (Math.abs(next.y - last.y) >= 0.5) {
-        card.style.setProperty('--hover-y', `${next.y}px`);
         last.y = next.y;
       }
       if (next.flipLeft !== last.flipLeft) {
@@ -260,7 +261,7 @@ export function HoverPreview(props: SlotProps) {
     return targeting ? <TargetingChip info={live ?? undefined} /> : null;
   }
 
-  const style = placed ? ({ '--hover-x': `${placed.x}px`, '--hover-y': `${placed.y}px` } as CSSProperties) : undefined;
+  const style: CSSProperties | undefined = placed ? { transform: hoverTransform(placed) } : undefined;
   const anchorCls = `${placed ? 'is-anchored' : ''} ${pinnedHover ? 'is-pinned' : ''} ${compare ? 'has-angles' : ''} ${placed?.flipLeft ? 'is-flipped' : ''}`;
   const angles = compare && <ShotAngles info={info} />;
   const isSelfConfirm = targeting && (targetingKind === 'self' || Boolean(info.selfSummary));

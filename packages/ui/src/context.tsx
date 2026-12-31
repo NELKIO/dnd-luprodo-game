@@ -19,6 +19,8 @@ export type { Toast, UiLocal } from './store';
 /** Стабильная часть UI: не меняется от тика к тику. */
 export interface UiApi {
   mobile: boolean;
+  /** False while a host dialog owns input, including capture-phase shortcuts. */
+  captureKeyboard?: boolean;
   session: GameSession;
   layout: UiLayoutId;
   worldToScreen: WorldToScreen | undefined;

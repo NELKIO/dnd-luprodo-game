@@ -1,4 +1,5 @@
 import { MapDefSchema } from '@luprodo/content';
+import { type CombatantSlot, spawnHints, type TeamSide, validateBattlePlacement } from '@luprodo/game';
 import {
   type CompiledMap,
   type ContentBundle,
@@ -424,6 +425,21 @@ export function compileCustomMap(map: EditorMap): MapDef {
   return MapDefSchema.parse(definition(map));
 }
 
+// Check the editor's actual default fighters, not hypothetical boss-sized replacements.
+function usableStarts(def: MapDef) {
+  const team = (side: TeamSide): CombatantSlot[] =>
+    spawnHints(def, side).map(({ id, entityTemplate }) => ({
+      slotId: id,
+      team: side,
+      controller: 'ai',
+      source: { kind: 'template', templateId: entityTemplate },
+    }));
+  return validateBattlePlacement(
+    { arenaId: def.id, mode: 'spectate', preset: 'sakura', seed: 'editor', alpha: team('alpha'), beta: team('beta') },
+    def,
+  ).ok;
+}
+
 export interface Analysis {
   ok: boolean;
   errors: MapEditorKey[];
@@ -483,6 +499,7 @@ export function validateCustomMap(map: EditorMap, content?: ContentBundle): Anal
     const visited = new Set(reachableTiles(map, first, pass));
     a.unreachable = [...players, ...enemies].filter((i) => !visited.has(i));
     if (a.unreachable.length) a.errors.push('disconnected');
+    else if (!a.errors.length && !usableStarts(def)) a.errors.push('unusableStarts');
     const mean = (list: number[], fn: (i: number) => number) => list.reduce((sum, i) => sum + fn(i), 0) / list.length;
     const height = (i: number) => tilePoint(map, i).y;
     if (Math.abs(mean(players, height) - mean(enemies, height)) >= 0.75) a.warnings.push('uneven');

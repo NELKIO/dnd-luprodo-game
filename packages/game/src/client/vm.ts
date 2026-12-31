@@ -1092,6 +1092,9 @@ export function createViewModels(deps: VmDeps): ViewModels {
     const presented = deps.presentation.presentedSeq;
     const out: CombatLogLineVM[] = [];
     const declaredProps = new Map<EntityId, string[]>();
+    // Cancellations reference the warning, not its action. Older logs can start mid-encounter.
+    const warningActions = new Map<string, UiText>();
+    const hazardName = (action?: ActionDef): UiText => ({ key: action?.name ?? 'ui.field.hazard' });
     const seenRolls = new Map<string, RollBreakdown>();
     const finalLines = new Map<string, CombatLogLineVM>();
     let fight = 0;
@@ -1116,18 +1119,22 @@ export function createViewModels(deps: VmDeps): ViewModels {
           line(e, 'combat', { key: `ui.field.weather.${e.weather}` });
           break;
         case 'fieldWarning':
+          warningActions.set(e.warning.id, hazardName(content.actions[e.warning.action]));
           line(e, 'hazard', warningFormula(e.warning, content.actions[e.warning.action]));
           break;
         case 'fieldResolved':
-          line(e, 'hazard', {
-            key: 'ui.field.resolved',
-            params: { id: e.id, action: { key: content.actions[e.action]?.name ?? e.action } },
-          });
+          line(e, 'hazard', { key: 'ui.field.resolved', params: { action: hazardName(content.actions[e.action]) } });
+          warningActions.delete(e.id);
           break;
         case 'fieldCancelled':
-          line(e, 'hazard', { key: 'ui.field.cancelled', params: { id: e.id } });
+          line(e, 'hazard', {
+            key: 'ui.field.cancelled',
+            params: { action: warningActions.get(e.id) ?? hazardName() },
+          });
+          warningActions.delete(e.id);
           break;
         case 'combatStarted':
+          warningActions.clear();
           fight++;
           seenRolls.clear();
           round = 1;

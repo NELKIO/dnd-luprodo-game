@@ -101,6 +101,42 @@ export function isHoverRenderable(info: HoverInfoVM | null | undefined): info is
   return !!info.title.key;
 }
 
+// Capture marks only the renderer's input channel. Cancelling propagation here would
+// also steal Space from dialogue/rolls and arrow keys from native form controls.
+const CAMERA_KEYS = new Set([
+  'KeyW',
+  'KeyA',
+  'KeyS',
+  'KeyD',
+  'KeyQ',
+  'KeyE',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'KeyR',
+  'KeyF',
+  'PageUp',
+  'PageDown',
+  'KeyO',
+  'KeyV',
+  'KeyH',
+  'Home',
+  'Space',
+  'KeyC',
+  'ShiftLeft',
+  'ShiftRight',
+]);
+
+export function lockCamera(win: Window): () => void {
+  const blockCamera = (event: KeyboardEvent) => {
+    if (CAMERA_KEYS.has(event.code)) Object.assign(event, { lpCameraBlocked: true });
+  };
+  win.addEventListener('keydown', blockCamera, { capture: true });
+  for (const code of CAMERA_KEYS) win.dispatchEvent(new KeyboardEvent('keyup', { code }));
+  return () => win.removeEventListener('keydown', blockCamera, { capture: true });
+}
+
 const FOCUS_KEYS = new Set(['Space', 'Tab', 'Enter', 'NumpadEnter']);
 
 export function handleGameKey(e: KeyLike, d: KeyDeps): void {
@@ -112,7 +148,17 @@ export function handleGameKey(e: KeyLike, d: KeyDeps): void {
   const set = (patch: Partial<typeof st>) => ui.update((s) => ({ ...s, ...patch }));
 
   if (isShiftKey(e)) {
-    if (!e.repeat && !hasModal(st.windows)) setVisionOverlay(session, true);
+    if (
+      !e.repeat &&
+      !hasModal(st.windows) &&
+      !st.confirmation &&
+      !st.focusRoll &&
+      !session.vm.pendingRoll() &&
+      !session.vm.dialogue() &&
+      !session.getState?.()?.pendingReaction &&
+      session.getState?.()?.mode !== 'ended'
+    )
+      setVisionOverlay(session, true);
     return;
   }
   if (code === 'KeyT') {
@@ -236,7 +282,7 @@ export function handleGameKey(e: KeyLike, d: KeyDeps): void {
     session.input.pointerDown(st.confirmation.pick, 'left');
     return;
   }
-  if (code === 'KeyV' && !e.repeat) {
+  if (code === 'KeyV' && !e.shiftKey && !e.repeat) {
     const liveTip = d.tips.get?.().live;
     if (liveTip?.length) {
       for (let i = liveTip.length - 1; i >= 0; i--) {

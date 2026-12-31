@@ -93,14 +93,51 @@ export function spendStar(draft: GameState, c: Creature, content: ContentBundle,
   else crown.params.stars = left;
 }
 
-export function lift(draft: GameState, c: Creature, inst: StatusInstance, out: GameEvent[]) {
+const BODY_HEIGHT = 1.8;
+
+function fallDamage(travel: number): Effect[] {
+  const dice = Math.min(20, Math.floor((travel + 1e-6) / toMeters({ ft: 10 })));
+  return dice > 0 ? [{ e: 'damage', type: 'bludgeoning', amount: { dice: `${dice}d6` } }] : [];
+}
+
+export function lift(
+  draft: GameState,
+  c: Creature,
+  inst: StatusInstance,
+  content: ContentBundle,
+  out: GameEvent[],
+  hooks?: EffectHooks,
+) {
   if (c.life.state === 'dead' || typeof inst.params?.groundY === 'number') return;
   const start = { ...c.pos };
-  const end = { ...start, y: start.y + toMeters({ ft: inst.statusId === 'gravitySuspended' ? 100 : 10 }) };
-  if (solidWallBlocks(draft, start, end)) return;
+  const gravity = inst.statusId === 'gravitySuspended';
+  const end = { ...start, y: start.y + toMeters({ ft: 10 }) };
+  let impact = false;
+  if (gravity) {
+    const zone = draft.hazards.find((h) => h.hazard === 'reverseGravity' && h.ownerId === inst.sourceId);
+    const top = (zone?.center.y ?? start.y) + toMeters({ ft: 100 });
+    const map = hooks?.session?.map?.def ?? content.maps?.[draft.mapId];
+    let roof = map?.ceilingY ?? Infinity;
+    for (const { min, max } of map?.brushes ?? []) {
+      if (min.y > start.y && min.x <= start.x && start.x <= max.x && min.z <= start.z && start.z <= max.z)
+        roof = Math.min(roof, min.y);
+    }
+    // Positions are at the feet. Stop when the head reaches the first solid underside.
+    impact = roof - BODY_HEIGHT <= top;
+    end.y = Math.min(top, roof - BODY_HEIGHT);
+  }
+  if (end.y <= start.y || solidWallBlocks(draft, start, end)) return;
   inst.params = { ...inst.params, groundY: start.y };
   c.pos = end;
   emit(draft, out, { t: 'moved', actor: c.id, path: [start, { ...end }], kind: 'forced', cost: 0 });
+  if (impact)
+    executeEffects(
+      draft,
+      fallDamage(end.y - start.y),
+      { hooks, roles: { self: inst.sourceId, target: c.id }, event: { action: 'reverseGravity' } },
+      content,
+      out,
+    );
 }
 export function release(
   draft: GameState,
@@ -117,12 +154,11 @@ export function release(
   emit(draft, out, { t: 'moved', actor: c.id, path: [start, { ...c.pos }], kind: 'forced', cost: 0 });
   if (c.life.state === 'dead') return;
   const gravity = inst.statusId === 'gravitySuspended';
+  const damage = fallDamage(start.y - y);
+  if (!damage.length) return;
   executeEffects(
     draft,
-    [
-      { e: 'damage', type: 'bludgeoning', amount: { dice: gravity ? '10d6' : '1d6' } },
-      { e: 'applyStatus', status: 'prone' },
-    ],
+    [...damage, { e: 'applyStatus', status: 'prone' }],
     {
       hooks: session?.hooks(),
       roles: { self: inst.sourceId, target: c.id },
@@ -207,7 +243,7 @@ export function insideCage(h: HazardInstance, p: Vec3, r = 0) {
   return (
     Math.abs(p.x - h.center.x) + r < h.radius &&
     Math.abs(p.z - h.center.z) + r < h.radius &&
-    p.y > h.center.y - 1.8 + 1e-6 &&
+    p.y > h.center.y - BODY_HEIGHT + 1e-6 &&
     p.y < h.center.y + 2 * h.radius
   );
 }
@@ -220,7 +256,7 @@ export function crossesCage(h: HazardInstance, a: Vec3, b: Vec3, r: number) {
   for (const axis of ['x', 'y', 'z'] as const) {
     const start = a[axis] - h.center[axis];
     const delta = b[axis] - a[axis];
-    const lo = axis === 'y' ? -1.8 : -h.radius - r;
+    const lo = axis === 'y' ? -BODY_HEIGHT : -h.radius - r;
     const hi = axis === 'y' ? 2 * h.radius : h.radius + r;
     if (Math.abs(delta) < 1e-9) {
       if (start < lo || start > hi) return false;

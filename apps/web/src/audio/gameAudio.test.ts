@@ -3,7 +3,14 @@ import type { UiSettings } from '@luprodo/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGameSession } from '../session';
 import { acousticSpace, startAmbient } from './ambience';
-import { AUDIO_SETTINGS_KEY, controlSound, createAppAudio, gameTheme, saveAudioSettings } from './appAudio';
+import {
+  AUDIO_SETTINGS_KEY,
+  attachUiSounds,
+  controlSound,
+  createAppAudio,
+  gameTheme,
+  saveAudioSettings,
+} from './appAudio';
 import { playSynthSfx } from './effects';
 import {
   type AudioTimers,
@@ -339,7 +346,50 @@ describe('soundsForEvents', () => {
     expect(soundForAction('cureWounds', 1)).toBeNull(); // озвучит `healed`
     expect(soundForAction('shield')).toBe('spellCounter');
     expect(soundForAction('multiattack')).toBe('swordSlash');
-    expect(soundForAction('dash')).toBeNull();
+    expect(soundForAction('dash')).toBe('step');
+  });
+
+  it('uses the element of each burst, including innate cantrips without slot levels', () => {
+    for (const [variant, kind] of Object.entries({
+      fire: 'spellFire',
+      cold: 'spellIce',
+      acid: 'spellAcid',
+      poison: 'spellAcid',
+      psychic: 'spellMind',
+      lightning: 'spellLightning',
+      thunder: 'spellLightning',
+    })) {
+      expect(soundsForEvents([ev({ t: 'actionDeclared', action: 'sorcerousBurst', variant })])).toEqual([kind]);
+    }
+  });
+
+  it('chimes only for local decisions and keeps the prompt audible in a crowded packet', () => {
+    const state = {
+      entities: { hero: { controller: 'me' }, rival: { controller: 'them' }, npc: { controller: 'ai' } },
+    } as unknown as GameState;
+    const prompt = (who: string) => ev({ t: 'reactionPrompt', prompt: { who } });
+    const opts = { state, localPlayerId: 'me' };
+    expect(soundsForEvents([prompt('rival'), prompt('npc')], opts)).toEqual([]);
+    expect(soundsForEvents([prompt('hero'), prompt('hero')], opts)).toEqual(['reaction']);
+    expect(soundsForEvents([damage(3), prompt('hero')], { ...opts, maxTotal: 1 })).toEqual(['reaction']);
+  });
+
+  it('groups area feedback and distinguishes focus loss from a failed save or recast', () => {
+    const area = ['tempHp', 'spawned', 'despawned', 'fieldWarning', 'fieldCancelled'];
+    expect(soundsForEvents(area.flatMap((t) => [ev({ t, amount: 3 }), ev({ t, amount: 3 })]))).toEqual([
+      'shield',
+      'teleport',
+      'conceal',
+      'status',
+      'spellCounter',
+    ]);
+    expect(soundsForEvents([ev({ t: 'tempHp', amount: 0 })])).toEqual([]);
+    const start = ev({ t: 'concentration', op: 'start', who: 'kairen' });
+    const end = ev({ t: 'concentration', op: 'end', who: 'kairen' });
+    expect(soundsForEvents([start])).toEqual(['focusHeld']);
+    expect(soundsForEvents([end])).toEqual(['focusBroken']);
+    expect(soundsForEvents([end, start])).toEqual(['focusHeld']);
+    expect(soundsForEvents([roll('concentration', 'failure'), end])).toEqual(['focusBroken']);
   });
 
   it('rejects non-contract legacy event names', () => {
@@ -476,6 +526,20 @@ describe('soundsForEvents', () => {
 
 describe('orchestration and foley', () => {
   it.each([
+    ['spellRadiant', 'lesserRestoration greaterRestoration wrathfulSmite staggeringSmite'],
+    ['spellNecrotic', 'powerWordKill vampireCombo undeadTouch vampiricDrain'],
+    ['spellMind', 'minorIllusion frightfulPresence'],
+    ['spellNature', 'elementalism'],
+    ['spellFire', 'tinkerSpark sorcerousBurst'],
+    ['bluntImpact', 'constructSlam boneFist dwarfHammer minotaurGore titanHurl titanImpact'],
+    ['swordSlash', 'feyBlade manticoreSpike whip tail'],
+    ['miss', 'dodge'],
+    ['step', 'dash cunningDash beastBonusDash disengage cunningDisengage beastBonusDisengage standUp'],
+    ['buff', 'help helpRevive fastHandsHelp rageOfTheGods rally inspiringSong vowOfEnmity'],
+    ['potionDrink', 'eatBerry'],
+    ['parry', 'escapeRestraint'],
+    ['reveal', 'search study'],
+    ['equip', 'utilize'],
     ['swordSlash', 'meleeAttack offhandAttack rapier'],
     ['heavyCleave', 'greatsword greataxe warhammer'],
     ['bluntImpact', 'club quarterstaff mace unarmedStrike'],
@@ -527,6 +591,51 @@ describe('orchestration and foley', () => {
       '.lp-tab': 'uiTab',
     })) {
       expect(controlSound({ matches: (s: string) => s.split(',').includes(selector) } as Element)).toBe(kind);
+    }
+  });
+  it('debounces the SFX preview, cancels it on detach and sounds disabled controls once per activation', () => {
+    vi.useFakeTimers();
+    class Control extends EventTarget {
+      selector = '[data-sfx-preview]';
+      isConnected = true;
+      matches(selector: string) {
+        return selector.split(',').includes(this.selector);
+      }
+      closest(selector: string) {
+        return this.matches(selector) ? this : null;
+      }
+      getAttribute() {
+        return null;
+      }
+    }
+    vi.stubGlobal('Element', Control);
+    const control = new Control();
+    const { audio } = makeAudio();
+    const play = vi.spyOn(audio, 'playSfx');
+    const detach = attachUiSounds(control as unknown as Document, audio);
+    try {
+      control.dispatchEvent(new Event('input'));
+      vi.advanceTimersByTime(75);
+      control.dispatchEvent(new Event('input'));
+      vi.advanceTimersByTime(75);
+      expect(play).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(75);
+      expect(play).toHaveBeenCalledWith('uiClick');
+      for (const selector of ['[aria-disabled="true"]', '.is-disabled']) {
+        control.selector = selector;
+        control.dispatchEvent(new Event('pointerdown'));
+        control.dispatchEvent(Object.assign(new Event('click'), { detail: 1 }));
+        control.dispatchEvent(Object.assign(new Event('click'), { detail: 0 }));
+      }
+      control.selector = '[data-hub-volume="sfx"]';
+      control.dispatchEvent(new Event('input'));
+      detach();
+      vi.runAllTimers();
+      expect(play.mock.calls.flat()).toEqual(['uiClick', 'uiError', 'uiError', 'uiError', 'uiError']);
+    } finally {
+      detach();
+      audio.dispose();
+      vi.useRealTimers();
     }
   });
   it('uses the combat roster, actual CR, remaining party HP and local outcome', () => {
@@ -664,7 +773,13 @@ describe('orchestration and foley', () => {
     });
     const audio = createAppAudio();
     expect(audio.getVolumes()).toEqual({ master: 0.31, sfx: 0.48, music: 0.2, muted: true });
-    saveAudioSettings(audio, { volume: { master: 0.9, sfx: 0.5, music: 0.2 } });
+    const volume = { master: 0.9, sfx: 0.5, music: 0.2 };
+    saveAudioSettings(audio, { volume, muted: true });
+    expect(audio.getVolumes()).toEqual({ ...volume, muted: true });
+    saveAudioSettings(audio, { volume, muted: false });
+    expect(audio.getVolumes()).toEqual({ ...volume, muted: false });
+    saveAudioSettings(audio, { volume: { ...volume, sfx: 0.4 }, muted: true });
+    saveAudioSettings(audio, { volume });
     expect(createAppAudio().getVolumes()).toEqual({ master: 0.9, sfx: 0.5, music: 0.2, muted: false });
   });
 });
@@ -1078,6 +1193,29 @@ describe('finite effect voices', () => {
     }
   });
 
+  it('deduplicates failed concentration and area feedback even across separate renderer contacts', async () => {
+    const { session } = createGameSession({ cp: 'start', autoAi: false });
+    const { audio } = makeAudio();
+    bindSessionAudio(audio, session, 'sakura');
+    try {
+      session.presentation.attach({ present: async () => {} });
+      const events = [
+        roll('concentration', 'failure'),
+        ev({ t: 'concentration', who: 'kairen', op: 'end' }),
+        ev({ t: 'fieldWarning' }),
+        ev({ t: 'fieldWarning' }),
+      ];
+      const play = vi.spyOn(audio, 'playSfx');
+      session.presentation.enqueue(events);
+      for (const event of events) session.presentation.notifyImpact([event]);
+      await session.presentation.idle();
+      expect(play.mock.calls.map(([kind]) => kind)).toEqual(['focusBroken', 'status']);
+    } finally {
+      audio.dispose();
+      session.dispose?.();
+    }
+  });
+
   it('does not strand budget when a source fails to start', async () => {
     const { audio, ctx } = makeAudio({ maxSfxVoices: 2 });
     await audio.unlock();
@@ -1364,6 +1502,18 @@ describe('GameAudio with a mocked AudioContext', () => {
     await expect(audio.unlock()).resolves.toBe(false);
     expect(() => audio.dispose()).not.toThrow();
     expect(c.closeCalls).toBe(1);
+  });
+
+  it('does not open the audio device on a camera drag', async () => {
+    const { audio, ctx } = makeAudio();
+    const target = new EventTarget();
+    const detach = attachUnlock(audio, target);
+    for (const button of [1, 2]) target.dispatchEvent(Object.assign(new Event('pointerdown'), { button }));
+    expect(ctx()).toBeFalsy();
+    target.dispatchEvent(Object.assign(new Event('pointerdown'), { button: 0 }));
+    await vi.waitFor(() => expect(audio.state).toBe('running'));
+    detach();
+    audio.dispose();
   });
 
   it('resumes after system suspension on the next gesture but respects mute and detach', async () => {

@@ -101,6 +101,27 @@ function createRunner(state: GameState, log: GameEvent[], content: ContentBundle
   return runner;
 }
 
+/** Take the direct route through every choice, including the receipt before the usual introduction. */
+function finishDialogue(r: Runner): void {
+  for (let guard = 0; guard < 16 && r.state.mode === 'dialogue' && r.state.dialogue; guard++) {
+    const { dialogueId, nodeId, lastCheck } = r.state.dialogue;
+    const dlg = r.content.dialogues[dialogueId];
+    const node = dlg?.nodes[nodeId];
+    if (node?.kind === 'line' || (node?.kind === 'check' && lastCheck)) {
+      r.run({ t: 'dialogueContinue' });
+    } else if (node?.kind === 'choice') {
+      const direct = node.options.find((o) => dlg?.nodes[o.next]?.kind === 'end') ?? node.options.at(-1);
+      if (!direct) break;
+      r.run({ t: 'dialogueChoose', optionId: direct.id });
+    } else break;
+  }
+}
+
+function approachTrial(r: Runner): void {
+  finishDialogue(r);
+  r.tryRun({ t: 'moveTo', actor: r.state.party.leader, dest: { x: 16.25, y: 0, z: 6.25 }, group: true });
+}
+
 /** Продвигает бой на один ход активного существа с помощью тактического ИИ. */
 function playOneTurn(r: Runner): void {
   r.resolveReactions();
@@ -441,22 +462,7 @@ export function buildCheckpoint(cp: CheckpointId, opts: BuildCheckpointOptions):
       });
       return r;
     }
-    // Закрываем стартовый диалог (proctor_intro) до режима исследования.
-    let guard = 0;
-    while (r.state.mode === 'dialogue' && r.state.dialogue && guard++ < 16) {
-      const dlg = r.content.dialogues[r.state.dialogue.dialogueId];
-      const node = dlg?.nodes[r.state.dialogue.nodeId];
-      if (!node) break;
-      if (node.kind === 'line' || (node.kind === 'check' && r.state.dialogue.lastCheck)) {
-        r.run({ t: 'dialogueContinue' });
-      } else if (node.kind === 'choice') {
-        const direct =
-          node.options.find((o) => dlg?.nodes[o.next]?.kind === 'end') ?? node.options[node.options.length - 1];
-        if (!direct) break;
-        r.run({ t: 'dialogueChoose', optionId: direct.id });
-      } else break;
-    }
-    r.tryRun({ t: 'moveTo', actor: leader, dest: { x: 16.25, y: 0, z: 6.25 }, group: true });
+    approachTrial(r);
     save({
       cp: 'start',
       seed: opts.seed,
@@ -470,6 +476,8 @@ export function buildCheckpoint(cp: CheckpointId, opts: BuildCheckpointOptions):
 
   const r = buildStart();
   if (cp === 'start') return cloneBuilt(bucket.start as BuiltCheckpoint);
+  // Keep the receipt playable at start, but reach the same confrontation on deep links.
+  if (scenarioId.startsWith('stage0-trial-')) approachTrial(r);
 
   // ─── 2. dialogue ────────────────────────────────────────────────────────────
   const leader = r.state.party.leader;
@@ -519,15 +527,7 @@ export function buildCheckpoint(cp: CheckpointId, opts: BuildCheckpointOptions):
 
   // ─── 4. combat ──────────────────────────────────────────────────────────────
   // Выбираем прямой вариант начала боя (`fight`), чтобы состав врагов был полным при любом сиде.
-  const fightOption =
-    choiceNode?.kind === 'choice'
-      ? (choiceNode.options.find((o) => dlgDef?.nodes[o.next]?.kind === 'end') ??
-        choiceNode.options[choiceNode.options.length - 1])
-      : undefined;
-  if (fightOption) r.run({ t: 'dialogueChoose', optionId: fightOption.id });
-  while (r.state.mode === 'dialogue' && r.state.dialogue) {
-    r.run({ t: 'dialogueContinue' });
-  }
+  finishDialogue(r);
 
   // Если первыми по инициативе ходят враги — проигрываем их стартовые ходы до хода игрока.
   let initGuard = 0;

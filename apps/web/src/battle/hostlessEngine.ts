@@ -11,6 +11,7 @@ import {
   stateHash,
   type TeamSide,
   validateBattleConfig,
+  validateBattlePlacement,
   validCommand,
 } from '@luprodo/game';
 import type { Command, CompiledMap, GameEvent, GameState } from '@luprodo/rules';
@@ -80,17 +81,26 @@ export function assignControllers(config: BattleConfig, members: RoomMember[]): 
   return { ...config, alpha: side('alpha'), beta: side('beta') };
 }
 
-export function canStart(lobby: RoomLobbyState) {
-  const { config, members } = lobby;
+export function controlsSlot(config: BattleConfig, playerId: string) {
+  return config.alpha.some((s) => s.controller === playerId) || config.beta.some((s) => s.controller === playerId);
+}
+
+/** Starts and rematches require a present, ready participant for every seat, not just an owner for every slot. */
+export function canLaunch({ config, members }: RoomLobbyState, offline: readonly string[]) {
   return (
-    lobby.status === 'lobby' &&
+    offline.length === 0 &&
+    members.length > 0 &&
     config.alpha.length > 0 &&
     config.beta.length > 0 &&
-    members.every((m) => m.ready) &&
+    members.every((m) => m.ready && controlsSlot(config, m.playerId)) &&
     [...config.alpha, ...config.beta].every(
       (s) => s.controller === 'ai' || members.some((m) => m.playerId === s.controller),
     )
   );
+}
+
+export function canStart(lobby: RoomLobbyState, offline: readonly string[] = []) {
+  return lobby.status === 'lobby' && canLaunch(lobby, offline);
 }
 
 const unready = (m: RoomMember) => ({ ...m, ready: false });
@@ -213,7 +223,8 @@ export function roomEngine(roomId: string): AuthorityEngine<OnlineRoomDoc, Onlin
         };
       }
       if (action.t === 'startMatch' || action.t === 'rematch') {
-        if (!host || (action.t === 'startMatch' ? !canStart(lobby) || doc.offline.length : !match)) return null;
+        if (!host || !canLaunch(lobby, doc.offline)) return null;
+        if (action.t === 'startMatch' ? lobby.status !== 'lobby' : !match) return null;
         if (
           action.t === 'rematch' &&
           (typeof action.seed !== 'string' || action.seed.trim().length === 0 || action.seed.length > 256)
@@ -221,7 +232,7 @@ export function roomEngine(roomId: string): AuthorityEngine<OnlineRoomDoc, Onlin
           return null;
         const next = action.t === 'rematch' ? { ...config, seed: action.seed } : config;
         // Recheck the journalled snapshot, including field overrides, after reconnect/rematch.
-        if (!validateBattleConfig(next, appContent()).ok) return null;
+        if (!validateBattlePlacement(next).ok) return null;
         const { state, events } = scenarioFor(next);
         const initialEvents = structuredClone(events);
         return {
@@ -275,6 +286,7 @@ export function roomEngine(roomId: string): AuthorityEngine<OnlineRoomDoc, Onlin
       switch (action.t) {
         case 'setReady':
           if (typeof action.ready !== 'boolean') return null;
+          if (action.ready && (!controlsSlot(config, playerId) || doc.offline.includes(playerId))) return null;
           return {
             ...doc,
             lobby: { ...lobby, members: members.map((m) => (m === player ? { ...m, ready: action.ready } : m)) },

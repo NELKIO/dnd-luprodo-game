@@ -18,8 +18,10 @@ import { type SheetAttack, sheetAttacks } from './sheetAttacks';
 import {
   adjustHp,
   CONDITIONS,
+  type DraftSheet,
   dailyPreparation,
   damage,
+  editSheet,
   exhaustionPenalty,
   heal,
   longRest,
@@ -41,22 +43,20 @@ import {
   spendHitDie,
   spendRelicCharge,
   toggleCharge,
-  writeSession,
 } from './sheetSession';
 
 interface Props {
   t: Translate;
   draft: CharacterDraft;
   preview: SheetPreview;
-  previewSheet?: SheetSession | null;
-  onPreview?(sheet: SheetSession): void;
+  draftSheet: DraftSheet | null;
   onClose(): void;
   onLevel(): void;
   onExport(): void;
   onImport(): void;
   share?: ReactNode;
   onPrepare?(hero: CharacterDraft): boolean;
-  children: ReactNode;
+  children?: ReactNode;
 }
 interface Tracker {
   t: Translate;
@@ -713,8 +713,7 @@ export function TabletopSheet({
   t,
   draft,
   preview,
-  previewSheet,
-  onPreview,
+  draftSheet,
   onClose,
   onLevel,
   onExport,
@@ -726,7 +725,7 @@ export function TabletopSheet({
   const content = appContent();
   const limits = useMemo(() => sheetLimits(content, draft, preview), [content, draft, preview]);
   const prep = useMemo(() => dailyPreparation(content, draft), [content, draft]);
-  const [raw, setRaw] = useState(() => sessionFor(limits, previewSheet ?? readSession(draft.id)));
+  const [raw, setRaw] = useState(() => readSession(draft.id));
   const [stored, setStored] = useState(true);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const seq = useRef(0);
@@ -734,18 +733,19 @@ export function TabletopSheet({
     const item = { ...entry, id: ++seq.current };
     setHistory((h) => [item, ...h].slice(0, 8));
   };
-  const s = useMemo(() => sessionFor(limits, raw), [limits, raw]);
-  useEffect(() => {
-    if (!previewSheet) setStored(writeSession(draft.id, s));
-  }, [draft.id, s, previewSheet]);
+  const source = draftSheet?.value ?? raw;
+  const s = useMemo(() => sessionFor(limits, source), [limits, source]);
+  // Opening or re-normalizing a sheet is read-only. Only actual play edits have a destination.
   const tracker = {
     s,
     limits,
     t,
     set: (v: SheetSession) => {
-      const next = sessionFor(limits, v);
-      setRaw(next);
-      if (previewSheet) onPreview?.(next);
+      const next = editSheet(draft.id, limits, v, draftSheet);
+      if (!draftSheet) {
+        setRaw(next.session);
+        setStored(next.stored);
+      }
     },
   };
   return (
@@ -874,7 +874,7 @@ export function TabletopSheet({
               </div>
             )}
             <small role="status">
-              {t(previewSheet ? 'ui.sheet.preview' : stored ? 'ui.sheet.autosave' : 'ui.sheet.volatile')}
+              {t(draftSheet ? 'ui.sheet.preview' : stored ? 'ui.sheet.autosave' : 'ui.sheet.volatile')}
             </small>
             {share}
             <div className="cc-row">

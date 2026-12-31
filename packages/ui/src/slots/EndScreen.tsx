@@ -236,8 +236,9 @@ export function EndScreen({ resume, rematchLabel, replay, children }: EndScreenP
               <ForkButton />
               {replay}
               {hub.battle.rematch ? (
-                <Btn variant="primary" onClick={hub.battle.rematch}>
+                <Btn variant="primary" onClick={hub.battle.rematch} disabled={!!hub.battle.rematchBlocked}>
                   {rematchLabel ?? t('ui.endScreen.rematch')}
+                  {hub.battle.rematchBlocked && ` · ${hub.battle.rematchBlocked}`}
                 </Btn>
               ) : null}
               <Btn {...(!hub.battle.rematch ? { variant: 'primary' as const } : {})} onClick={hub.battle.lobby}>

@@ -8,7 +8,7 @@ import { type UiApi, UiContext } from '../src/context';
 import type { RollBreakdown } from '../src/gameTypes';
 import { createT, TContext } from '../src/i18n/useT';
 import { handleGameKey } from '../src/keyboard';
-import { atLogEnd, LogCatchUp, RollDetail, unreadLines } from '../src/slots/CombatLog';
+import { atLogEnd, clippedLogStart, LogCatchUp, RollDetail, unreadLines } from '../src/slots/CombatLog';
 import { EndTurnBanner, Hotbar } from '../src/slots/Hotbar';
 import { changeTargetingOption } from '../src/slots/TargetingOptions';
 import { SessionTicker, UiStore } from '../src/store';
@@ -193,7 +193,8 @@ describe('combat decision overlays', () => {
     const html = render(session);
     expect(html).toContain('Было');
     expect(html).toContain('Стало');
-    expect(html).toContain('HP отряда: 86 · потеряно 12');
+    expect(html).toContain('ОЗ отряда: 86 · потеряно 12');
+    expect(html).toMatch(/<div tabindex="-1" role="dialog" aria-modal="true"[^>]+lp-fork/i);
     expect(html).toContain('Начальные кости те же; другие действия меняют порядок бросков');
     expect(html).toContain('Продолжить эту линию');
     expect(html).toContain('Закрыть сравнение');
@@ -215,6 +216,17 @@ describe('combat decision overlays', () => {
     );
     expect(result).toContain('переиграть ход иначе');
     expect(render(end)).not.toContain('переиграть ход иначе');
+  });
+  it('disables the host rematch action with a visible reason while a player is offline', () => {
+    const result = renderToString(
+      createElement(GameUI, {
+        session: createMockSession('end'),
+        layout: 'diablo',
+        hub: { battle: { lobby: vi.fn(), rematch: vi.fn(), rematchBlocked: 'Игрок отключился' } },
+      }),
+    );
+    expect(result).toMatch(/<button[^>]*disabled=""[^>]*>Реванш/);
+    expect(result).toContain('Игрок отключился');
   });
   it('offers chalk only when the host supplies a co-op channel', () => {
     const session = createMockSession('combat');
@@ -318,7 +330,27 @@ describe('decisive support', () => {
   });
 });
 
+describe('metric inventory', () => {
+  it.each([
+    ['en', '4.54 / 45.36 kg', '0.45 kg'],
+    ['ru', '4,54 / 45,36 кг', '0,45 кг'],
+  ] as const)('converts VM pounds once in %s, including nested item facts', (lang, weight, fact) => {
+    const t = createT(lang, { [lang]: { 'ui.fact.lb': '{n} lb' } });
+    expect(t('ui.inv.weight', { carried: 10, capacity: 100 })).toBe(weight);
+    expect(t({ key: 'ui.fact.lb', params: { n: 1 } })).toBe(fact);
+  });
+});
+
 describe('combat log reading position', () => {
+  it('hides a row crossing the top edge, not a fully visible, bottom-clipped or oversized row', () => {
+    const rootBounds = { top: 17.5, height: 100 } as DOMRectReadOnly;
+    const clipped = (top: number, height: number, intersectionRatio: number) =>
+      clippedLogStart({ rootBounds, boundingClientRect: { top, height } as DOMRectReadOnly, intersectionRatio });
+    expect(clipped(4.5, 26, 0.5)).toBe(true);
+    expect(clipped(17.5, 26, 1)).toBe(false);
+    expect(clipped(104.5, 26, 0.5)).toBe(false);
+    expect(clipped(-10, 170, 0.58)).toBe(false);
+  });
   it('follows only inside the last 28px and counts actual additions by id, not seq gaps', () => {
     const list = { scrollHeight: 500, clientHeight: 200, scrollTop: 273 };
     expect(atLogEnd(list)).toBe(true);

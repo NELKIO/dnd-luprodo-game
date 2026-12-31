@@ -1,6 +1,6 @@
 import { applyStatus, type ContentBundle, type GameState, type MapDef, type Vec3 } from '@luprodo/rules';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createSession, type GameSession } from '../src';
+import { buildBattleScenario, createSession, type GameSession } from '../src';
 
 const base = createSession({ checkpoint: 'combat', autoAi: false });
 base.dispose();
@@ -58,6 +58,133 @@ function setup(actor = 'pim') {
   };
   return { state, content, hero, bandit1, bandit2, map, open };
 }
+
+describe('partial combat movement', () => {
+  function stage(arenaId: string, start: Vec3, drag?: Vec3) {
+    const { state, content } = buildBattleScenario({
+      arenaId,
+      seed: 'pm-grapple',
+      preset: 'sakura',
+      mode: 'pve',
+      alpha: [{ slotId: 'hero', team: 'alpha', controller: 'p1', source: { kind: 'template', templateId: 'kairen' } }],
+      beta: [{ slotId: 'foe', team: 'beta', controller: 'ai', source: { kind: 'template', templateId: 'bandit' } }],
+    });
+    const { hero, foe } = state.entities;
+    if (!state.combat || !hero || !foe) throw Error('missing battle');
+    state.combat.index = state.combat.order.findIndex((o) => o.entityId === hero.id);
+    Object.assign(state.combat.turn, { actorId: hero.id, movementLeft: 6 });
+    hero.pos = start;
+    if (drag) {
+      foe.pos = drag;
+      applyStatus(state, foe.id, 'grappled', { sourceId: hero.id }, content, []);
+    }
+    const session = createSession({ saveState: state, content, autoAi: false });
+    sessions.push(session);
+    return session;
+  }
+  it('advances toward the gate even when a detour initially increases straight-line distance', () => {
+    const s = stage('trialCourtyard', pos(10.25, 2.25));
+    const pick = { point: pos(10.25, 5.25) };
+    s.input.pointerMove(pick);
+    expect(s.vm.hoverInfo()?.valid).toBe(true);
+    s.input.pointerDown(pick, 'left');
+    expect(s.getState().entities.hero?.pos.x).toBeGreaterThan(15);
+    expect(s.getState().combat?.turn.movementLeft).toBeCloseTo(0, 2);
+  });
+  it('rejects a drag with an impossible height offset even for the first step', () => {
+    const s = stage('academyHall', pos(18.25, 14.25), pos(18.25, 15.75));
+    const pick = { point: pos(18.25, 26.25) };
+    s.input.pointerMove(pick);
+    expect(s.vm.hoverInfo()?.valid).toBe(false);
+    s.input.pointerDown(pick, 'left');
+    expect(s.getState().entities.hero?.pos).toEqual(pos(18.25, 14.25));
+  });
+  it('stops before the dragged creature hits the academy step and commits the exact preview', () => {
+    const s = stage('academyHall', pos(18.25, 9.25), pos(18.25, 10.75));
+    const pick = { point: pos(18.25, 26.25) };
+    s.input.pointerMove(pick);
+    const path = s.input.overlay.path;
+    expect.assert(path);
+    const landing = path.points[path.reachableUpTo];
+    expect.assert(landing);
+    expect(landing.z).toBeGreaterThan(10.49);
+    expect(landing.z).toBeLessThan(10.51);
+    s.input.pointerDown(pick, 'left');
+    expect(s.getState().entities.hero?.pos).toEqual(landing);
+    expect(s.getState().entities.foe?.pos.z).toBeCloseTo(landing.z + 1.5);
+  });
+  it('never draws the invalid ground glyph on a six-metre pillar', () => {
+    const s = stage('throneHall', pos(20, 6));
+    s.input.pointerMove({ point: { x: 14, y: 6, z: 5 } });
+    expect(s.vm.hoverInfo()?.valid).toBe(false);
+    expect(s.input.overlay.markers).toHaveLength(0);
+  });
+  it('previews the exact sub-cell stop, executes only that prefix and leaves direct over-budget commands illegal', () => {
+    const { open, state, hero } = setup();
+    if (!state.combat) throw Error('missing turn');
+    state.combat.turn.movementLeft = 3.375;
+    const s = open(),
+      point = pos(33.25, 8.25);
+    expect(s.send({ t: 'moveTo', actor: hero.id, dest: point }).ok).toBe(false);
+    s.input.pointerMove({ point });
+    const path = s.input.overlay.path;
+    expect.assert(path);
+    expect(path.points.at(-1)).toEqual(point);
+    const stop = path.points[path.reachableUpTo];
+    expect(stop).toEqual(pos(7.625, 8.25));
+    expect(s.vm.hoverInfo()).toMatchObject({ valid: true, movementAfter: 0 });
+    s.input.pointerDown({ point }, 'left');
+    expect(s.getState().entities[hero.id]?.pos).toEqual(stop);
+    expect(s.getState().combat?.turn.movementLeft).toBeCloseTo(0);
+    s.input.pointerDown({ point }, 'left');
+    expect(s.debug.events().filter((e) => e.t === 'moved')).toHaveLength(1);
+  });
+  it('prices difficult ground rather than scaling the full path by a distance ratio', () => {
+    const { open, map, hero } = setup();
+    map.brushes.push({
+      id: 'mud',
+      kind: 'floor',
+      min: { ...pos(0, 0), y: -0.1 },
+      max: pos(10, 22),
+      material: 'mud',
+      tags: ['difficult'],
+    });
+    const s = open();
+    s.input.pointerDown({ point: pos(30, 8.25) }, 'left');
+    expect(s.getState().entities[hero.id]?.pos.x).toBeCloseTo(8.75, 2);
+    expect(s.getState().combat?.turn.movementLeft).toBeCloseTo(0, 2);
+  });
+  it('approaches disconnected floor without crossing a sealed wall', () => {
+    const { open, map, hero } = setup();
+    map.brushes.push({ id: 'wall', kind: 'wall', min: pos(9, 0), max: { ...pos(10, 22), y: 4 }, material: 'stone' });
+    const s = open(),
+      point = pos(18, 8.25);
+    s.input.pointerMove({ point });
+    const path = s.input.overlay.path;
+    expect.assert(path);
+    s.input.pointerDown({ point }, 'left');
+    const stop = s.getState().entities[hero.id]?.pos;
+    expect(stop).toEqual(path.points[path.reachableUpTo]);
+    expect(stop?.x).toBeGreaterThan(8);
+    expect(stop?.x).toBeLessThan(9);
+  });
+  it('retains the real OA prompt and ignores threats beyond the stop', () => {
+    const { open, bandit1, bandit2 } = setup('kairen');
+    bandit1.pos = pos(18, 10);
+    bandit2.pos = pos(2.25, 8.25);
+    for (const foe of [bandit1, bandit2]) {
+      foe.controller = 'p2';
+      foe.reactions = ['opportunityAttack'];
+      foe.reactionPolicy.opportunityAttack = 'ask';
+    }
+    const s = open(),
+      point = pos(26, 8.25);
+    s.input.pointerMove({ point });
+    expect(s.vm.hoverInfo()?.oaCount).toBe(1);
+    s.input.pointerDown({ point }, 'left');
+    expect(s.getState().pendingReaction).toBeDefined();
+  });
+});
 
 describe('planning an action', () => {
   it('plans one cast point, spends nothing on the first pick or Escape and only walks on confirmation', () => {

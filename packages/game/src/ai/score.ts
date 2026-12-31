@@ -37,8 +37,11 @@ import {
   heightDelta,
   isAttackActionPart,
   isBanished,
+  isMagicMissileAction,
+  isPermanentBanish,
   leavingReachProvokes,
   mapView,
+  movementBlockers,
   movementCost,
   queries,
   relationOf,
@@ -50,6 +53,7 @@ import {
   usageOf,
   validateAction,
   wallBlocks,
+  withModifierCache,
 } from '@luprodo/rules';
 import { insideCage, isCage } from '@luprodo/rules/src/combat/seventh';
 import { coverBonus } from '@luprodo/rules/src/pipeline/targets';
@@ -775,6 +779,7 @@ function evaluateOffenseFrom(
   const suppressed = inAntimagic(simS, simActor, content);
   const attacks = simS.combat?.turn.attacksLeft || attacksPerAction(simS, actor.id, content);
   const out: ScoredCandidate[] = [];
+  const blockedByLevel = new Map<number, Map<EntityId, boolean>>();
 
   for (const u of actions) {
     if (!isOffensiveRole(u.role)) continue;
@@ -782,9 +787,13 @@ function evaluateOffenseFrom(
     if (def.id === 'fogCloud') continue;
     const level = spellLevelOf(simActor, def, content);
     if (level !== undefined && suppressed) continue;
-    const blockedCache = new Map<EntityId, boolean>();
     const blocked = (target: Creature) => {
       if (level === undefined) return false;
+      let blockedCache = blockedByLevel.get(level);
+      if (!blockedCache) {
+        blockedCache = new Map();
+        blockedByLevel.set(level, blockedCache);
+      }
       let value = blockedCache.get(target.id);
       if (value === undefined) {
         value = spellBlocked(simS, pos, target, level, content);
@@ -925,7 +934,12 @@ function evaluateOffenseFrom(
             }
           }
         }
-        if (forbiddenHit || alliesHit || hTargets.length === 0) continue;
+        if (forbiddenHit || alliesHit || hTargets.length === 0) {
+          // Invalid composition cannot improve at another center with the same victims.
+          // In contrast, a failed range/LOS check must never discard alternate centers.
+          seenAreas.add(key);
+          continue;
+        }
         const freshTargets =
           controlStatuses.length > 0 && def.id !== 'divineWord'
             ? hTargets.filter((target) => {
@@ -1816,7 +1830,7 @@ function evaluateOffenseFrom(
       if (blocked(target)) return false;
       const ids = statusOf(target);
       if (ids.has('resilientSphere') || ids.has('banished')) return false;
-      if (def.id === 'magicMissile' && ids.has('shieldSpell')) return false;
+      if (isMagicMissileAction(def) && ids.has('shieldSpell')) return false;
       if (
         def.id === 'powerWordStun' &&
         (target.hp.current > 150 ||
@@ -2250,6 +2264,16 @@ export function scoreCandidates(
   map: CompiledMap,
   difficulty: AiDifficulty = 'tactician',
 ): ScoredCandidate[] {
+  return withModifierCache(content, () => rankCandidates(state, actorId, content, map, difficulty));
+}
+
+function rankCandidates(
+  state: GameState,
+  actorId: EntityId,
+  content: ContentBundle,
+  map: CompiledMap,
+  difficulty: AiDifficulty,
+): ScoredCandidate[] {
   const actor = state.entities[actorId];
   const turn = state.combat?.turn;
   if (!actor || !turn || turn.actorId !== actorId || actor.life.state !== 'alive') return [];
@@ -2295,7 +2319,12 @@ export function scoreCandidates(
   const field = fieldPlanner(state, actor, ctx, risk, difficulty === 'master' ? 32 : 20);
   let dashDest: Vec3 | undefined;
   const isRangedOrCaster = profile === 'ranged' || profile === 'caster' || profile === 'support';
-  const actions = enumerateActions(state, actor, content, view);
+  // With no opposition on the map this planner ends the turn (no recovery or
+  // setup plan). Never spend ten rounds waiting for the only enemy to return.
+  const solo = allHostiles.length === 1 ? allHostiles[0] : undefined;
+  const actions = enumerateActions(state, actor, content, view).filter(
+    ({ def }) => def.id !== 'banishment' || !solo || isPermanentBanish({ statusId: 'banished' }, solo, content),
+  );
   const cages = state.hazards.filter((h) => isCage(h) && insideCage(h, actor.pos));
   const movementLeft = turn.movementLeft;
   const speed = queries.speed(state, actorId, content);
@@ -3580,11 +3609,11 @@ export function scoreCandidates(
     const dashAction =
       actions.find((u) => u.role === 'dash' && u.def.economy === 'bonus') ?? actions.find((u) => u.role === 'dash');
 
-    let bestPathToEnemy: { points: Vec3[]; cost: number; targetId: EntityId } | undefined;
-    for (const target of nearest.slice(0, 2)) {
-      const others = allCreatures.filter((o) => o.id !== actorId && o.id !== target.id);
-      const rad = footprintRadius(actor.size);
-      const probePoints = ring(target.pos, rad + footprintRadius(target.size) + 0.35)
+    const rad = footprintRadius(actor.size);
+    const pathOptions = { radius: rad, ...movementBlockers(state, actor) };
+    const approach = (target: Creature, clearance: number, start: number, end: number) => {
+      let best: { points: Vec3[]; cost: number; targetId: EntityId } | undefined;
+      const probePoints = ring(target.pos, rad + footprintRadius(target.size) + clearance)
         .map((pt, idx) => ({ pt, idx, dist: flatDistance(pt, actor.pos) }))
         .sort((a, b) => {
           if (Math.abs(a.dist - b.dist) > 1e-9) return a.dist - b.dist;
@@ -3593,23 +3622,26 @@ export function scoreCandidates(
           return a.idx - b.idx;
         })
         .map((entry) => entry.pt);
-      for (const pt of probePoints.slice(0, 4)) {
-        const path = findPath(
-          view,
-          actor.pos,
-          { x: pt.x, y: target.pos.y, z: pt.z },
-          {
-            radius: rad,
-            blockedBy: others.map((o) => o.pos),
-          },
-        );
+      for (const pt of probePoints.slice(start, end)) {
+        const path = findPath(view, actor.pos, pt, pathOptions);
         if (!path || path.points.length < 2) continue;
         const cost = movementCost(state, content, view, actorId, path.points);
-        if (!bestPathToEnemy || cost < bestPathToEnemy.cost) {
-          bestPathToEnemy = { points: path.points, cost, targetId: target.id };
-        }
+        if (!best || cost < best.cost) best = { points: path.points, cost, targetId: target.id };
       }
+      return best;
+    };
+    // Try the usual near-side cells first, then the far side, other targets and
+    // a wider melee ring for crowded bridges. Never repeat a failed probe.
+    let bestPathToEnemy: ReturnType<typeof approach>;
+    for (const target of nearest.slice(0, 2)) {
+      bestPathToEnemy = approach(target, 0.35, 0, 4);
       if (bestPathToEnemy) break;
+    }
+    if (!bestPathToEnemy) {
+      for (const [i, target] of nearest.entries()) {
+        bestPathToEnemy = approach(target, 0.35, i < 2 ? 4 : 0, 8) ?? approach(target, 1.5, 0, 8);
+        if (bestPathToEnemy) break;
+      }
     }
 
     if (bestPathToEnemy) {

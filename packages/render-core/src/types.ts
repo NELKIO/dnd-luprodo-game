@@ -37,6 +37,8 @@ export type SkinId = 's4-pixel-3d';
 export type UiLayoutId = 'bg3' | 'diablo' | 'webtoon' | 'pixel' | 'tabletop';
 
 export interface RendererContext {
+  /** Host lifetime: abort in-flight initialization before the session is disposed. */
+  signal?: AbortSignal;
   container: HTMLElement;
   session: GameSession;
   assetsBase: string;
@@ -62,6 +64,9 @@ export interface Renderer extends PresentationSink {
   setOverlay(o: OverlayState): void;
   /** `x, y` — CSS-пиксели относительно контейнера. */
   pick(x: number, y: number): PickResult;
+  /** Coalesce the latest CSS pointer into the renderer's own frame, after camera motion. */
+  queueHover?(x: number, y: number): void;
+  cancelHover?(): void;
   worldToScreen(p: Vec3): ScreenPoint;
   /** Synchronize world-space HUD anchors after rendering with this frame's camera and live poses. */
   onRenderedFrame?(listener: () => void): () => void;
@@ -352,6 +357,7 @@ export interface OverlayLayer {
    */
   set(o: OverlayState & { readonly visionCones?: readonly VisionConeOverlaySpec[] }, hints?: OverlayHints): void;
   setHints(h: OverlayHints): void;
+  moveReticle(point: Vec3): void;
   setStyle(style: OverlayStyle): void;
   /** Анимация и позиции подсветок по живым позициям. Без аллокаций. */
   update(dt: number): void;

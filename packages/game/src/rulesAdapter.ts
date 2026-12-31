@@ -55,6 +55,7 @@ import {
   pointInArea,
   resolveArea,
 } from '@luprodo/rules/src/pipeline/targets';
+import { canDragAlong } from '@luprodo/rules/src/world/exploration';
 
 export const EPS = 1e-6;
 export interface Context {
@@ -313,7 +314,13 @@ function planTargets(
   return area ? { ...area, reasons } : { origin: spec.point ?? actor.pos, targets: spec.entities ?? [], reasons };
 }
 
-export function planPath(s: GameState, id: string, dest: Vec3, ctx: Context): PathPlan | null {
+export function planPath(
+  s: GameState,
+  id: string,
+  dest: Vec3,
+  ctx: Context,
+  allowBlockedTail = false,
+): PathPlan | null {
   const actor = s.entities[id];
   if (!actor || queries.speed(s, id, ctx.content) <= 0) return null;
   const map = mapView(ctx.map, s);
@@ -333,8 +340,22 @@ export function planPath(s: GameState, id: string, dest: Vec3, ctx: Context): Pa
     )
   )
     return null;
-  const drag = entities.filter((x) => heldBy(x, id)).map((x) => x.id);
-  return { ...path, cost: movementCost(s, ctx.content, map, id, path.points, drag) };
+  const drag = entities.filter((x) => heldBy(x, id));
+  // Retain the mover's polyline for partial movement even if the offset
+  // path fails farther along it. Every candidate landing is revalidated.
+  if (drag.length && !canDragAlong(s, map, id, path.points, drag))
+    return allowBlockedTail ? { ...path, cost: Infinity } : null;
+  return {
+    ...path,
+    cost: movementCost(
+      s,
+      ctx.content,
+      map,
+      id,
+      path.points,
+      drag.map((x) => x.id),
+    ),
+  };
 }
 export const directions = [
   [0, 1],

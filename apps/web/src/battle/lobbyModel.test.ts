@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { BATTLE_ENEMIES } from '@luprodo/content';
 import {
@@ -51,6 +51,14 @@ const PORTRAITS_DIR = resolve(import.meta.dirname, '../../public/assets/art/port
 
 describe('battle lobby model', () => {
   const content = appContent();
+
+  it.each(['painted', 'manhwa'])('indexes the Obsidian Dragon portrait for %s', (style) => {
+    const root = resolve(PORTRAITS_DIR, '../..');
+    const index = JSON.parse(readFileSync(resolve(root, 'index.json'), 'utf8'));
+    const file = `portraits/${style}/obsidian-dragon.webp`;
+    expect(index[`portraits/${style}`]).toContainEqual({ key: 'obsidian-dragon', file });
+    expect(existsSync(resolve(root, file))).toBe(true);
+  });
 
   it('flags wide spreads even in budget and below-Low auto matches for smaller spreads', () => {
     const budget = { low: 500, xp: 600 };

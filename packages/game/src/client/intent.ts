@@ -24,7 +24,6 @@ import {
   isPointInVisionCone,
   levelFactor,
   mapView,
-  parseDice,
   previewDevice,
   previewWarning,
   queries,
@@ -75,6 +74,7 @@ import {
 } from './common';
 import { canCompareShots, knownProvocations } from './compareShots';
 import { warningFormula } from './fieldView';
+import { partialMove } from './partialMove';
 
 export interface Analysis {
   hover: HoverInfoVM | null;
@@ -366,6 +366,7 @@ function computeVisionCones(
   if (actor && actor.life.state === 'alive') checkPoints.push(actor.pos);
   if (path && path.points.length >= 2) {
     for (const [i, p] of path.points.entries()) {
+      if (i > path.reachableUpTo) break;
       const prev = path.points[i - 1];
       if (prev) {
         const n = Math.ceil(Math.hypot(p.x - prev.x, p.y - prev.y, p.z - prev.z) / 0.5);
@@ -880,8 +881,7 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }:
           if (r.resist && r.vulnerable) hover.modifiers.push({ label: { key: 'ui.field.both' } });
         }
         const mult = r?.immune ? 0 : (r?.resist ? 0.5 : 1) * (r?.vulnerable ? 2 : 1);
-        const diceAvg = parseDice(part.dice).reduce((sum, d) => sum + (d.count * (d.sides + 1)) / 2, 0);
-        const critBonus = hit ? hit.crit * hit.count * diceAvg : 0;
+        const critBonus = hit ? hit.crit * hit.count * part.critDiceAvg : 0;
         expected += Math.max(0, part.avg * factor + critBonus) * mult * count;
       }
       return { chance, expected };
@@ -1067,16 +1067,38 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }:
   }
   if (!dest) return done('default');
   dest = ground(dest);
-  let path = adapter.planPath(s, actor.id, dest, ctx);
-  if (!path && !climb) {
+  const walkable = isWalkableCell(map, dest);
+  const groundMove = !!turn && !activePick.entity && !activePick.prop && !climb && walkable;
+  const goal = dest;
+  let path = adapter.planPath(s, actor.id, dest, ctx, groundMove);
+  if (!path && !climb && (!groundMove || flatDistance(actor.pos, dest) <= budget + EPS)) {
     const snapped = snapWalkableDest(s, actor, dest, ctx);
     if (snapped) {
       dest = snapped.dest;
       path = snapped.path;
     }
   }
-  const reasons = path ? showPath(path) : [{ code: 'noPath' }];
-  out.markers.push({ at: dest, kind: reasons.length ? 'invalid' : 'moveDest' });
+  if (groundMove && (!path || path.cost > budget + EPS)) {
+    const partial = partialMove(s, actor, map, ctx, goal, path, budget);
+    if (partial) {
+      // Warnings, fields and movement costs are for the executed prefix only.
+      // The dashed tail is presentation data, never passed to moveTo.
+      showPath(partial.plan);
+      if (out.path) {
+        out.path.points = [...partial.plan.points, ...partial.tail];
+        out.path.total = path?.length ?? partial.plan.length + flatDistance(partial.dest, goal);
+      }
+      out.markers.push({ at: goal, kind: 'invalid' });
+      remaining();
+      out.click.push(move(partial.dest));
+      return done('move');
+    }
+  }
+  const reasons = path && Number.isFinite(path.cost) ? showPath(path) : [{ code: 'noPath' }];
+  // Heightfield top hits include solid pillars. A ground glyph there can
+  // fill the viewport at near range; retain the invalid cursor and reason.
+  if (!reasons.length || walkable || climb)
+    out.markers.push({ at: dest, kind: reasons.length ? 'invalid' : 'moveDest' });
   if (climb) hover.preview.push({ key: 'ui.preview.climb' });
   remaining();
   out.click.push(move(dest, !turn));

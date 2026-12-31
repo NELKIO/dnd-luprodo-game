@@ -146,6 +146,10 @@ function triggerDeathWard(draft: GameState, c: Creature, content: ContentBundle,
 }
 
 function die(draft: GameState, c: Creature, content: ContentBundle, out: GameEvent[]): void {
+  if (c.hp.temp > 0) {
+    c.hp.temp = 0;
+    emit(draft, out, { t: 'tempHp', target: c.id, amount: 0 });
+  }
   setLife(draft, c, 'dead', out);
   removeStatuses(draft, c.id, 'wildShape', content, out);
   removeStatuses(draft, c.id, 'polymorph', content, out);

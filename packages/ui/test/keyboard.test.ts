@@ -13,6 +13,7 @@ import {
   isTypingTarget,
   isWorldTarget,
   type KeyLike,
+  lockCamera,
   nextTrapIndex,
   setVisionOverlay,
 } from '../src/keyboard';
@@ -108,6 +109,66 @@ function setup(
   };
   return { session, keys, visionCalls, sent, tips, ui, closeTop, press, release };
 }
+
+it('releases all held camera keys, marks captured downs without stealing Space and removes the guard', () => {
+  const addEventListener = vi.fn();
+  const removeEventListener = vi.fn();
+  const released: string[] = [];
+  const win = { addEventListener, removeEventListener, dispatchEvent: (e: KeyboardEvent) => released.push(e.code) };
+  vi.stubGlobal(
+    'KeyboardEvent',
+    class {
+      constructor(
+        readonly type: string,
+        public init: KeyboardEventInit,
+      ) {}
+      get code() {
+        return this.init.code;
+      }
+    },
+  );
+  try {
+    const unlock = lockCamera(win as unknown as Window);
+    const blockCamera = addEventListener.mock.calls[0]?.[1];
+    expect(addEventListener).toHaveBeenCalledWith('keydown', blockCamera, { capture: true });
+    for (const code of [
+      'KeyW',
+      'KeyA',
+      'KeyS',
+      'KeyD',
+      'KeyQ',
+      'KeyE',
+      'KeyR',
+      'KeyF',
+      'PageUp',
+      'PageDown',
+      'KeyO',
+      'KeyV',
+      'KeyH',
+      'Home',
+      'KeyC',
+      'Space',
+      'ArrowUp',
+      'ArrowDown',
+      'ArrowLeft',
+      'ArrowRight',
+    ]) {
+      expect(released).toContain(code);
+      const event = key(code);
+      blockCamera(event);
+      expect(event).toMatchObject({ lpCameraBlocked: true, defaultPrevented: false });
+    }
+    const k = setup({ dialogue: { canContinue: true } });
+    const space = key('Space');
+    blockCamera(space);
+    k.press(space);
+    expect(k.sent).toEqual([{ t: 'dialogueContinue' }]);
+    unlock();
+    expect(removeEventListener).toHaveBeenCalledWith('keydown', blockCamera, { capture: true });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 describe('roll reveal and continue', () => {
   it.each(['Space', 'Enter', 'NumpadEnter'])(
@@ -310,6 +371,13 @@ describe('клавиатура: защита ввода и правило фок
     k.press(key('KeyV', BUTTON));
     expect(k.press(key('F9', BUTTON)).defaultPrevented).toBe(true);
     expect(k.keys).toEqual(['Digit1', 'KeyC', 'KeyV', 'F9']);
+  });
+
+  it('reserves Shift+V for the renderer even with a live tooltip', () => {
+    const k = setup();
+    k.press(key('KeyV', BODY, { shiftKey: true }));
+    expect(k.keys).toEqual([]);
+    expect(k.ui.get().windows.sheet).toBeUndefined();
   });
 
   it('KeyV открывает профиль сущности из живого тултипа и закрывает тултип', () => {

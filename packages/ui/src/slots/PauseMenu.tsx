@@ -11,7 +11,7 @@ import { useSessionValue, useSettings, useUi, useWindows } from '../context';
 import { HOUSE_RULE_KEYS, type HouseRules } from '../gameTypes';
 import { LANGS, useT } from '../i18n/useT';
 import type { SlotProps } from '../types';
-import { VisualStylePicker } from '../visualStyle';
+import { useVisualStyle, VisualStylePicker } from '../visualStyle';
 import { ForkButton } from './TurnForkPanel';
 
 function Row(props: { label: string; children: ReactNode }) {
@@ -46,20 +46,23 @@ function Slider(props: {
   step?: number;
   onChange(v: number): void;
   label: string;
-  format?: (v: number) => string;
+  previewSfx?: boolean;
 }) {
+  const percent = `${Math.round(props.value * 100)}%`;
   return (
     <span className="lp-slider">
       <input
         type="range"
         aria-label={props.label}
+        aria-valuetext={percent}
+        data-sfx-preview={props.previewSfx || undefined}
         min={props.min ?? 0}
         max={props.max ?? 1}
         step={props.step ?? 0.05}
         value={props.value}
         onChange={(e) => props.onChange(Number(e.currentTarget.value))}
       />
-      <output className="lp-num">{props.format ? props.format(props.value) : Math.round(props.value * 100)}</output>
+      <output className="lp-num">{percent}</output>
     </span>
   );
 }
@@ -68,6 +71,7 @@ function Slider(props: {
 export function SettingsPanel(props: { rules: HouseRules; editRules?: (r: HouseRules) => void }) {
   const { setSettings, mobile } = useUi();
   const settings = useSettings();
+  const style = useVisualStyle();
   const t = useT();
   const vol = (k: keyof typeof settings.volume) => (v: number) =>
     setSettings((s) => ({ ...s, volume: { ...s.volume, [k]: v } }));
@@ -88,9 +92,21 @@ export function SettingsPanel(props: { rules: HouseRules; editRules?: (r: HouseR
           ))}
         </div>
         <SectionTitle>{t('ui.settings.volume')}</SectionTitle>
+        <Row label={t('ui.settings.mute')}>
+          <Toggle
+            on={settings.muted ?? false}
+            label={t('ui.settings.mute')}
+            onChange={(muted) => setSettings((s) => ({ ...s, muted }))}
+          />
+        </Row>
         {(['master', 'music', 'sfx'] as const).map((k) => (
           <Row key={k} label={t(`ui.settings.volume.${k}`)}>
-            <Slider value={settings.volume[k]} onChange={vol(k)} label={t(`ui.settings.volume.${k}`)} />
+            <Slider
+              value={settings.volume[k]}
+              onChange={vol(k)}
+              label={t(`ui.settings.volume.${k}`)}
+              previewSfx={k === 'sfx'}
+            />
           </Row>
         ))}
         <SectionTitle>{t('ui.settings.interface')}</SectionTitle>
@@ -103,7 +119,6 @@ export function SettingsPanel(props: { rules: HouseRules; editRules?: (r: HouseR
                 max={1.4}
                 step={0.05}
                 label={t('ui.settings.uiScale')}
-                format={(v) => `${Math.round(v * 100)}%`}
                 onChange={(v) => setSettings((s) => ({ ...s, uiScale: v }))}
               />
             </Row>
@@ -147,11 +162,20 @@ export function SettingsPanel(props: { rules: HouseRules; editRules?: (r: HouseR
           <>
             <SectionTitle>{t('ui.settings.camera')}</SectionTitle>
             <div className="lp-camera-hint">
-              {(['fly', 'height', 'center', 'look'] as const).map((action, i) => (
-                <span key={action}>
-                  <kbd>{['V', 'R/F', 'H', t('ui.settings.rmb')][i]}</kbd> {t(`ui.camera.${action}`)}
+              {style !== 'classic' && (
+                <span>
+                  <kbd>{t('ui.camera.flyKey')}</kbd> {t('ui.camera.fly')}
                 </span>
-              ))}
+              )}
+              <span>
+                <kbd>R/F</kbd> {t('ui.camera.height')}
+              </span>
+              <span>
+                <kbd>H</kbd> {t('ui.camera.center')}
+              </span>
+              <span>
+                <kbd>{t('ui.settings.rmb')}</kbd> {t('ui.camera.look')}
+              </span>
             </div>
           </>
         )}

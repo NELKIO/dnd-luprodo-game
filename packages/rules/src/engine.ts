@@ -222,6 +222,7 @@ export function applyCommand(
     map: mapView(map, s),
     out: [],
     ...(opts?.decideAiReaction ? { decideAiReaction: opts.decideAiReaction } : {}),
+    ...(opts?.onRoundEnd ? { onRoundEnd: opts.onRoundEnd } : {}),
   };
   try {
     dispatch(d, cmd);

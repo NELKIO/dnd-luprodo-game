@@ -464,8 +464,12 @@ describe('S4 settings, anti-flicker & scene3d option mapping', () => {
     expect(freeCam.position.distanceTo(rigs.free.target)).toBeCloseTo(56, 2);
     expect(rigs.free.pitch).toBeGreaterThan(initialPitch + 0.4);
     expect(projection).not.toHaveBeenCalled();
-    expect(freeCam.near).toBeLessThan(1);
-    expect(freeCam.far).toBeGreaterThanOrEqual(400);
+    expect(freeCam.near).toBe(0.35);
+    expect(freeCam.far).toBe(380);
+    expect(buildScene3DOptions(resolveS4Settings('high'))).toMatchObject({
+      maxPixelRatio: 1.5,
+      maxRenderPixels: 2160 * 1215,
+    });
 
     if (rigs.tactical && tacCam) {
       rigs.tactical.focus({ x: 7.123, y: 0, z: 5.456 }, { instant: true });
@@ -947,6 +951,13 @@ describe('S4 renderer preset lifecycle', () => {
         expect(metal.roughness).toBeCloseTo(0.255);
         expect(post?.outline?.uniforms.get('uOutlineStyle')?.value.y).toBe(Number(pixel));
         expect(post?.teamInk?.enabled).toBe(pixel);
+        expect(post?.ditherPass?.enabled).toBe(pixel);
+        expect(post?.ditherPass?.renderToScreen).toBe(pixel);
+        if (!pixel) {
+          post?.teamInk?.setSize(2160, 1215);
+          expect(mask?.width).toBe(1);
+          expect(mask?.height).toBe(1);
+        }
         expect(post?.macro?.active.value).toBe(Number(style === 'diorama'));
         expect(post?.contact?.uniforms.get('uOptics')?.value.x > 0).toBe(!pixel);
         expect(buildScene3DOptions(s).overlayStyle?.pixelSnap).toBe(pixel ? 0.125 : 0);

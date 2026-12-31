@@ -336,6 +336,9 @@ export interface EquipmentMaterials {
   onMesh?: (kind: MaterialKind, mesh: THREE.Mesh) => void;
 }
 
+// Only the no-factory tint path creates slot-owned materials. Source maps remain shared.
+const tintedMaterials = new WeakMap<THREE.Object3D, THREE.Material[]>();
+
 export function makeVisual(assets: AssetLoader, key: VisualKey, em: EquipmentMaterials = {}): THREE.Object3D | null {
   const def = VISUALS[key];
   let obj: THREE.Object3D | null = null;
@@ -355,6 +358,7 @@ export function makeVisual(assets: AssetLoader, key: VisualKey, em: EquipmentMat
   if (!obj) return null;
   if (def.scale) obj.scale.multiplyScalar(def.scale);
   obj.name = `equip:${key}`;
+  const owned = def.tint && !em.mats ? ([] as THREE.Material[]) : null;
   obj.traverse((o) => {
     const m = o as THREE.Mesh;
     if (m.isMesh) {
@@ -374,10 +378,12 @@ export function makeVisual(assets: AssetLoader, key: VisualKey, em: EquipmentMat
       } else if (def.tint) {
         const mat = (m.material as THREE.MeshStandardMaterial).clone();
         mat.color.multiply(new THREE.Color(def.tint));
+        owned?.push(mat);
         m.material = mat;
       }
     }
   });
+  if (owned) tintedMaterials.set(obj, owned);
   return obj;
 }
 
@@ -446,6 +452,8 @@ export function createEquipmentRig(
     if (!o) return;
     o.removeFromParent();
     disposeSkeletons(o);
+    for (const mat of tintedMaterials.get(o) ?? []) mat.dispose();
+    tintedMaterials.delete(o);
   };
 
   const collectVisible = (root: THREE.Object3D | null) => {

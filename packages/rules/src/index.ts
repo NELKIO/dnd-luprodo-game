@@ -97,6 +97,7 @@ export {
   isEnclosedSphere,
   levelFactor,
   type ModifierSource,
+  withModifierCache,
 } from './modifiers/collect';
 export { type RollInfo, selectorMatches } from './modifiers/select';
 export { type AttackRequest, type AttackResult, withoutPositiveMod } from './pipeline/attack';
@@ -107,6 +108,7 @@ export {
   isAttackActionPart,
   isCantripAttackAction,
   isLightExtraAttack,
+  isMagicMissileAction,
   targetCount,
   type ValidateOptions,
   validateAction,
@@ -243,7 +245,7 @@ export {
   startConcentration,
 } from './statuses/concentration';
 export { durationExpires, type ResolvedDuration, resolveDuration } from './statuses/duration';
-export { endStatusesOnEvent, type TickAt, tickStatuses } from './statuses/tick';
+export { endStatusesOnEvent, isPermanentBanish, type TickAt, tickStatuses } from './statuses/tick';
 export { dialogueCommand, startDialogue, triggerZone } from './story/dialogue';
 export { applyStoryEffects, spawnEntity } from './story/storyEffects';
 export type * from './types/commands';

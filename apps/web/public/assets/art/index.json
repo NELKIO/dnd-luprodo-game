@@ -151,6 +151,10 @@
    "file": "portraits/painted/iron-king.webp"
   },
   {
+   "key": "obsidian-dragon",
+   "file": "portraits/painted/obsidian-dragon.webp"
+  },
+  {
    "key": "spellbreaker-knight",
    "file": "portraits/painted/spellbreaker-knight.webp"
   },
@@ -335,6 +339,10 @@
   {
    "key": "iron-king",
    "file": "portraits/manhwa/iron-king.webp"
+  },
+  {
+   "key": "obsidian-dragon",
+   "file": "portraits/manhwa/obsidian-dragon.webp"
   },
   {
    "key": "spellbreaker-knight",

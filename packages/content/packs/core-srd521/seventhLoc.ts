@@ -59,14 +59,14 @@ const entries: Record<string, [string, string, string, string]> = {
   reverseGravity: [
     'Обратная гравитация',
     'Reverse Gravity',
-    'Враги в радиусе 9 м, не умеющие летать, совершают спасбросок Ловкости. При провале они опутаны на высоте 15 м. В конце эффекта падают ничком и получают 5к6 дробящего урона.',
-    'Nonflying enemies within 9 m must make a Dexterity save or be restrained 15 m above ground. When released they fall prone and take 5d6 bludgeoning damage.',
+    'Нелетающие существа в радиусе 15 м совершают спасбросок Ловкости. При провале они взлетают на высоту до 30 м. Удар о потолок и падение наносят по 1к6 дробящего урона за каждые 3 м пути.',
+    'Nonflying creatures within 15 m must make a Dexterity save or rise up to 30 m. Hitting a ceiling and falling each deal 1d6 bludgeoning damage per 3 m travelled.',
   ],
   gravitySuspended: [
     'Во власти гравитации',
     'Gravity Suspended',
-    'Опутан на высоте 15 м. При падении — 5к6 дробящего урона и падение ничком.',
-    'Restrained 15 m above ground. On release, fall prone and take 5d6 bludgeoning damage.',
+    'Скорость равна 0. При падении с высоты от 3 м — падение ничком и 1к6 дробящего урона за каждые 3 м.',
+    'Speed is 0. On falling at least 3 m, land prone and take 1d6 bludgeoning damage per 3 m fallen.',
   ],
   mordenkainenSword: [
     'Магический меч',

@@ -36,7 +36,7 @@ import {
   validateChalk,
 } from './hostlessEngine';
 
-export { assignControllers, canStart } from './hostlessEngine';
+export { assignControllers, canLaunch, canStart, controlsSlot } from './hostlessEngine';
 
 const APP = { id: 'luprodo-dnd', protocol: 2 };
 // Drop relays verified dead (HTTP 503 on every attempt) so clients don't spam failed sockets.

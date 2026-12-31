@@ -402,14 +402,50 @@ function fromAuras(
   }
 }
 
-export function collectModifiers(
+// Queries during one synchronous planning pass read immutable snapshots. Never
+// reuse a cache for command execution: effects mutate their draft in place.
+interface ModifierCache {
+  content: ContentBundle;
+  states: WeakMap<GameState, Map<EntityId, ActiveModifier[][]>>;
+}
+let planning: ModifierCache | undefined;
+
+/** Scope repeated read-only queries to this call (including simulated positions). */
+export function withModifierCache<T>(content: ContentBundle, query: () => T): T {
+  const previous = planning;
+  planning = { content, states: new WeakMap() };
+  try {
+    return query();
+  } finally {
+    planning = previous;
+  }
+}
+
+function modifierSources(
   state: GameState,
-  who: EntityId,
+  c: Creature,
   content: ContentBundle,
-  opts: CollectOptions = {},
+  opts: CollectOptions,
 ): ActiveModifier[] {
-  const c = state.entities[who];
-  if (!c) return [];
+  const project = !opts.skipAuras && auraDepth === 0;
+  // Conditional auras and conditional modifiers are separate: only the
+  // former are part of the projection. Roles and events vary per roll.
+  const index = (project ? 2 : 0) + (opts.unconditionalOnly ? 1 : 0);
+  let cache: ActiveModifier[][] | undefined;
+  if (planning?.content === content) {
+    let byOwner = planning.states.get(state);
+    if (!byOwner) {
+      byOwner = new Map();
+      planning.states.set(state, byOwner);
+    }
+    cache = byOwner.get(c.id);
+    if (!cache) {
+      cache = [];
+      byOwner.set(c.id, cache);
+    }
+    const cached = cache[index];
+    if (cached) return cached;
+  }
   const all: ActiveModifier[] = [];
   const isPolymorphed = c.statuses.some((s) => s.statusId === 'polymorph' && !suppressed(state, c, s, content));
   fromStatuses(state, c, content, all);
@@ -419,7 +455,7 @@ export function collectModifiers(
     fromEquipment(state, c, content, all);
   }
   fromHazards(state, c, content, all);
-  if (!opts.skipAuras && auraDepth === 0) fromAuras(state, c, content, all, opts);
+  if (project) fromAuras(state, c, content, all, opts);
   // Aura of Courage suppresses existing fear without removing the underlying duration.
   if (all.some((a) => a.source.auraId === 'auraOfCourage')) {
     for (let i = all.length - 1; i >= 0; i--) {
@@ -427,6 +463,19 @@ export function collectModifiers(
       if (source?.kind === 'status' && (source.id === 'frightened' || source.id === 'abjured')) all.splice(i, 1);
     }
   }
+  if (cache) cache[index] = all;
+  return all;
+}
+
+export function collectModifiers(
+  state: GameState,
+  who: EntityId,
+  content: ContentBundle,
+  opts: CollectOptions = {},
+): ActiveModifier[] {
+  const c = state.entities[who];
+  if (!c) return [];
+  const all = modifierSources(state, c, content, opts);
   if (opts.unconditionalOnly) return all.filter((a) => a.mod.when === undefined);
   const roles = { ...opts.roles, self: who };
   const event = opts.event ? { event: opts.event } : {};

@@ -6,7 +6,7 @@ import { appContent, creatureName } from '../content';
 import { inviteUrl, type Lang, parseInvite, type RoomInvite } from '../url';
 import { fieldLoc } from './fieldLoc';
 import { lairOwnerSlot } from './lobbyModel';
-import { canStart, type OnlineRoom } from './onlineRoom';
+import { canStart, controlsSlot, type OnlineRoom } from './onlineRoom';
 
 const NAME_KEY = 'luprodo.room.name';
 export function playerName(t: Translate) {
@@ -107,7 +107,6 @@ export function RoomBanner({ room, t, lobby, lang }: RoomProps & { lobby: RoomLo
   const [copy, setCopy] = useState('copy');
   const manualLink = useRef<HTMLInputElement>(null);
   const { connection, error, route, offline } = room.get();
-  const slots = [...lobby.config.alpha, ...lobby.config.beta];
   const labels = fieldLoc[lang ?? 'ru'];
   const content = appContent();
   const weather = lobby.config.field?.weather ?? content.maps[lobby.config.arenaId]?.field?.weather;
@@ -196,7 +195,7 @@ export function RoomBanner({ room, t, lobby, lang }: RoomProps & { lobby: RoomLo
             <small className="bl-member__side" data-side={m.team}>
               {t(`ui.online.${m.team}`)}
             </small>
-            {!slots.some((s) => s.controller === m.playerId) && (
+            {!controlsSlot(lobby.config, m.playerId) && (
               <small className="bl-member__unassigned">{t('ui.online.unassigned')}</small>
             )}
             {offline.includes(m.playerId) ? (
@@ -243,12 +242,15 @@ export function RoomBanner({ room, t, lobby, lang }: RoomProps & { lobby: RoomLo
 
 export function RoomActions({ room, lobby, t, disabled }: RoomProps & { lobby: RoomLobbyState; disabled: boolean }) {
   const me = lobby.members.find((m) => m.playerId === room.playerId);
+  const { offline } = room.get();
+  const unassigned = !controlsSlot(lobby.config, room.playerId);
   return (
     <>
       <button
         type="button"
         aria-pressed={!!me?.ready}
-        disabled={disabled || !me}
+        disabled={disabled || !me || unassigned || offline.includes(room.playerId)}
+        title={unassigned ? t('ui.online.unassigned') : undefined}
         onClick={() => room.setReady(!me?.ready)}
       >
         {me?.ready ? '✓ ' : ''}
@@ -258,7 +260,7 @@ export function RoomActions({ room, lobby, t, disabled }: RoomProps & { lobby: R
         <button
           className="bl-start"
           type="button"
-          disabled={disabled || !canStart(lobby) || room.get().offline.length > 0}
+          disabled={disabled || !canStart(lobby, offline)}
           onClick={() => room.startMatch()}
         >
           <Glyph name="sword" />

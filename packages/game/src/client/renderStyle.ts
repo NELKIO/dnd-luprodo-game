@@ -1,7 +1,8 @@
 /** Shared by the UI and standalone scene hosts. Previews never write storage. */
 export const RENDER_STYLES = ['realism', 'diorama', 'classic'] as const;
 export type RenderStyle = (typeof RENDER_STYLES)[number];
-export const RENDER_STYLE_KEY = 'luprodo.visualStyle.v1';
+// v1 recorded experimental looks, not a choice among the released styles.
+export const RENDER_STYLE_KEY = 'luprodo.renderStyle.v2';
 
 export function normalizeRenderStyle(value: string | null | undefined): RenderStyle | undefined {
   switch (value) {

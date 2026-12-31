@@ -17,7 +17,11 @@ describe('GameUI: все контрольные точки во всех рас�
         const html = render({ session: createMockSession(cp), layout });
         expect(html).toContain(`lp-ui--${layout}`);
         expect(html).not.toMatch(/\bui\.[a-zA-Z]+\.[a-zA-Z.]+/); // нет непереведённых ключей кита
-        if (cp === 'combat') expect(html).toContain('lp-hotbar');
+        if (cp === 'combat') {
+          expect(html).toContain('lp-hotbar');
+          expect(html).not.toContain('lp-hud__controls" inert');
+        }
+        if (cp === 'dialogue' || cp === 'roll' || cp === 'end') expect(html).toContain('lp-hud__controls" inert');
         if (cp === 'dialogue') expect(html).toContain('lp-dlg');
         if (cp === 'roll') expect(html).toContain('lp-d20');
         if (cp === 'end') expect(html).toContain('lp-end');
@@ -71,7 +75,7 @@ describe('GameUI: окна и сцены', () => {
     } as ReactionPrompt;
     const session = { ...base, getState: () => ({ ...base.getState(), pendingReaction: prompt }) };
     const html = render({ session, layout: 'diablo' });
-    expect(html).toContain('lp-reaction');
+    expect(html).toMatch(/<section role="dialog" aria-modal="true" tabindex="-1" class="lp-reaction lp-frame"/i);
     expect(html).toMatch(/КД \d+ → \d+/);
   });
 
@@ -247,12 +251,10 @@ describe('GameUI: окна и сцены', () => {
       layout: 'bg3',
       worldToScreen: () => ({ x: 1595, y: 895, visible: true }),
     });
-    const mx = /--hover-x:([\d.]+)px/.exec(html);
-    const my = /--hover-y:([\d.]+)px/.exec(html);
-    expect(mx).not.toBeNull();
-    expect(my).not.toBeNull();
-    expect(Number(mx?.[1])).toBeLessThan(1595);
-    expect(Number(my?.[1])).toBeLessThan(895);
+    const offset = /translate3d\(([\d.]+)px,([\d.]+)px,0\)/.exec(html);
+    expect(offset).not.toBeNull();
+    expect(Number(offset?.[1])).toBeLessThan(1595);
+    expect(Number(offset?.[2])).toBeLessThan(895);
   });
 
   it('классический DialogueView получает inert при активном броске и a11y-атрибуты истории и реплики', () => {

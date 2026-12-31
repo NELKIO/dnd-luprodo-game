@@ -10,7 +10,7 @@ export function readUiSettings(): UiSettings {
     const saved = JSON.parse(window.localStorage.getItem(KEY) ?? '{}');
     if (inRange(saved?.uiScale, 0.7, 1.4)) settings.uiScale = saved.uiScale;
     if (saved?.speed === 1 || saved?.speed === 1.5 || saved?.speed === 2) settings.speed = saved.speed;
-    for (const key of ['confirmEndTurn', 'confirmRisk', 'reducedMotion'] as const) {
+    for (const key of ['confirmEndTurn', 'confirmRisk', 'reducedMotion', 'muted'] as const) {
       if (typeof saved?.[key] === 'boolean') settings[key] = saved[key];
     }
     for (const key of ['master', 'music', 'sfx'] as const) {

@@ -74,6 +74,11 @@ import { highAction } from './tier16';
 
 // ─── Итоговое описание действия ──────────────────────────────────────────────
 
+/** Shield negates the same darts whether paid for with a spell slot or an item charge. */
+export function isMagicMissileAction(def: ActionDef | undefined): boolean {
+  return def?.id === 'magicMissile' || def?.extends === 'magicMissile';
+}
+
 /** `'2d6'` × 2 → `'4d6'` (каждая группа костей и константа). */
 export function scaleDice(expr: string, n: number): string {
   const parts: string[] = [];

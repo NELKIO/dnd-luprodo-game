@@ -9,12 +9,15 @@ import {
 import { type Command, type GameEvent, sharedTurnGroup } from '@luprodo/rules';
 import { listSeats } from 'hostless';
 import { ManualClock, MemoryLocks, MemoryNetwork, MemoryStorage } from 'hostless/testing';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
-import { appContent } from '../content';
+import { appContent, appT } from '../content';
 import { inviteUrl, parseInvite } from '../url';
 import { type OnlineRoomDoc, roomEngine } from './hostlessEngine';
 import { applyBattleMode, makeCustomSlot, makeTemplateSlot } from './lobbyModel';
-import { assignControllers, OnlineRoom } from './onlineRoom';
+import { RoomActions } from './OnlineLobby';
+import { assignControllers, canLaunch, OnlineRoom } from './onlineRoom';
 
 const rooms = new Map<OnlineRoom, ManualClock>();
 async function close(r: OnlineRoom) {
@@ -118,6 +121,7 @@ async function pair(byCode = false) {
     guest,
     hostBrowser,
     guestBrowser,
+    thirdBrowser: browser().open,
     hostStorage: hostEnv.storage,
     guestStorage: guestEnv.storage,
     invite,
@@ -172,6 +176,66 @@ describe('hostless battle room', () => {
     expect(lobby(guest).members.every((m) => !m.ready)).toBe(true);
     await start();
     expect(guest.get().match?.matchId).toBe(3);
+  });
+
+  it('blocks unassigned Ready and stale launch until a third player receives a fighter', async () => {
+    const { host, guest, thirdBrowser, invite, flush } = await pair();
+    const third = thirdBrowser();
+    await third.connect('Third', invite);
+    await flush(1500);
+    const actions = () =>
+      renderToStaticMarkup(
+        createElement(RoomActions, {
+          room: third,
+          lobby: lobby(third),
+          t: appT('en'),
+          disabled: false,
+        }),
+      );
+    expect(actions()).toContain('disabled=""');
+    third.setReady(true);
+    await flush();
+    expect(lobby(host).members[2]?.ready).toBe(false);
+    const stale = { ...lobby(host), members: lobby(host).members.map((m) => ({ ...m, ready: true })) };
+    const engine = roomEngine(stale.roomId);
+    expect(engine.apply({ ...engine.init(), lobby: stale }, 0, { t: 'startMatch' })).toBeNull();
+
+    const config = lobby(host).config;
+    host.updateConfig({
+      ...config,
+      beta: config.beta.map((s, i) => (i === 1 ? { ...s, controller: third.playerId } : s)),
+    });
+    await flush();
+    expect(actions()).not.toContain('disabled=""');
+    for (const room of [host, guest, third]) room.setReady(true);
+    await flush();
+    host.startMatch();
+    await flush();
+    expect(lobby(third).status).toBe('playing');
+    expect(Object.values(state(third).entities).some((c) => c.controller === third.playerId)).toBe(true);
+  });
+
+  it('blocks host rematch while a seat is offline, then advances once after reconnect', async () => {
+    const { host, guest, guestBrowser, invite, start, flush } = await pair();
+    await start(duel(host, guest));
+    const id = guest.playerId;
+    const first = host.get().match;
+    await close(guest);
+    await flush();
+    expect(host.get().offline).toEqual([id]);
+    expect(canLaunch(lobby(host), host.get().offline)).toBe(false);
+    host.rematch();
+    await flush();
+    expect(host.get().match).toBe(first);
+    const recovered = guestBrowser();
+    await recovered.connect('Beta', invite);
+    await flush(3000);
+    expect(canLaunch(lobby(host), host.get().offline)).toBe(true);
+    host.rematch();
+    await flush();
+    expect(host.get().match?.matchId).toBe(2);
+    expect(recovered.get().match?.matchId).toBe(2);
+    expect(stateHash(state(recovered))).toBe(stateHash(state(host)));
   });
 
   it('rejects forged ownership, host-only actions and stale steps at authority, not just in the UI', () => {

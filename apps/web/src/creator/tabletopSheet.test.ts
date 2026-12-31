@@ -5,7 +5,10 @@ import {
   importCharacterJson,
   MAGIC_ITEM_OPTIONS,
   relicKey,
+  validateCharacterDraft,
 } from '@luprodo/game';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { appContent, appT } from '../content';
 import { importedBuild } from './BuildShare';
@@ -15,8 +18,11 @@ import { sheetAttacks } from './sheetAttacks';
 import {
   adjustHp,
   CONDITIONS,
+  commitHeroSheet,
+  type DraftSheet,
   dailyPreparation,
   damage,
+  editSheet,
   exhaustionPenalty,
   forgetSession,
   heal,
@@ -36,6 +42,7 @@ import {
   toggleCharge,
   writeSession,
 } from './sheetSession';
+import { TabletopSheet } from './TabletopSheet';
 
 const content = appContent();
 function fixture(classId: string, level = 5, sub?: string) {
@@ -226,6 +233,61 @@ describe('tabletop session', () => {
     expect(exhaustionPenalty(6)).toBe(-12);
     for (const id of CONDITIONS)
       for (const lang of ['en', 'ru'] as const) expect(appT(lang).has(content.statuses[id]?.name ?? '')).toBe(true);
+  });
+  it('previews a dirty level-one build without overwriting a saved wizard on discard or a failed save', () => {
+    const hero = { ...fixture('wizard', 12).draft, magicItems: ['wandOfMagicMissiles'] };
+    const draft = { ...setLevel(content, hero, 1), magicItems: [] };
+    for (const build of [hero, draft]) expect(validateCharacterDraft(build, content).ok).toBe(true);
+    const limits = sheetLimits(content, hero, computeCharacterPreview(hero, content));
+    const edited = sheetLimits(content, draft, computeCharacterPreview(draft, content));
+    const spent = { slot5: [0], [relicKey('wandOfMagicMissiles')]: [1, 3] };
+    const saved = sessionFor(limits, { currentHp: 5, spent });
+    const original = JSON.stringify(saved, null, 2);
+    const store = new Map([[`luprodo.sheet.v1.${hero.id}`, original]]);
+    const setItem = vi.fn((k: string, value: string) => store.set(k, value));
+    vi.stubGlobal('window', { localStorage: { getItem: (k: string) => store.get(k), setItem } });
+    try {
+      const privateSheet: DraftSheet = {
+        value: null,
+        update: (next) => {
+          privateSheet.value = next;
+        },
+      };
+      const t = appT('en');
+      const renderPreview = () =>
+        renderToStaticMarkup(
+          createElement(TabletopSheet, {
+            t,
+            draft,
+            preview: computeCharacterPreview(draft, content),
+            draftSheet: privateSheet,
+            onClose: vi.fn(),
+            onLevel: vi.fn(),
+            onExport: vi.fn(),
+            onImport: vi.fn(),
+          }),
+        );
+      expect(renderPreview()).toContain(t('ui.sheet.preview'));
+      const preview = sessionFor(edited, readSession(hero.id));
+      expect(preview.currentHp).toBe(1);
+      expect(preview.spent).not.toHaveProperty('slot5');
+      expect(preview.spent).not.toHaveProperty(relicKey('wandOfMagicMissiles'));
+      editSheet(hero.id, edited, { ...preview, notes: 'Preview only' }, privateSheet);
+      expect(privateSheet.value).toMatchObject({ currentHp: 1, notes: 'Preview only' });
+      expect(renderPreview()).toContain('Preview only');
+      expect(commitHeroSheet(content, draft, privateSheet.value, false)).toBe(false);
+      expect(setItem).not.toHaveBeenCalled();
+      expect(store.get(`luprodo.sheet.v1.${hero.id}`)).toBe(original);
+      expect(sessionFor(limits, readSession(hero.id))).toMatchObject({ currentHp: 5, spent, notes: '' });
+
+      expect(commitHeroSheet(content, draft, privateSheet.value, true)).toBe(true);
+      expect(setItem).toHaveBeenCalledTimes(1);
+      expect(readSession(hero.id)).toEqual(privateSheet.value);
+      expect(editSheet(hero.id, edited, heal(preview, 1), null).stored).toBe(true);
+      expect(readSession(hero.id)).toMatchObject({ currentHp: 2 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
   it('isolates hero saves and preserves a v1 draft alongside its JSON session', () => {
     const store = new Map<string, string>();

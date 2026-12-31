@@ -2,6 +2,7 @@
 import type { MapDef } from '@luprodo/rules';
 import type { MaterialHook } from '@luprodo/scene3d';
 import * as THREE from 'three';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createPixelToonRamp } from './palette';
 
 type CourtSize = { w: number; d: number };
@@ -32,16 +33,67 @@ const GROVE = [
   [0.84, 0.92, 1.05, 5.2],
 ] as const;
 
-/** Два инстанс-меша на дерево: конические сегменты древесины и ярусы соцветий. */
+/** Weld the ico seams before sculpting. Each lobe has the same local light-to-rose
+ * gradient; the per-instance palette still controls the depth of the entire crown. */
+function blossomCluster() {
+  const base = new THREE.IcosahedronGeometry(1, 2);
+  base.deleteAttribute('normal');
+  base.deleteAttribute('uv');
+  const cluster = mergeVertices(base);
+  base.dispose();
+  const pos = cluster.getAttribute('position');
+  const colors = new THREE.BufferAttribute(new Float32Array(pos.count * 3), 3);
+  const soft = new THREE.Color('#fff7e9'),
+    rose = new THREE.Color('#ff9ebc'),
+    tint = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i),
+      y = pos.getY(i),
+      z = pos.getZ(i);
+    const petal = Math.sin(6 * x + 2 * y) * Math.cos(5 * z - 3 * y) + 0.48 * Math.sin(7 * y - 3 * x + z);
+    const r = 0.981 + 0.091 * petal;
+    pos.setXYZ(i, x * r, y * r + 0.052 * Math.sin(4 * z), z * r);
+    tint.copy(soft).lerp(rose, THREE.MathUtils.clamp(0.33 - 0.31 * y + 0.22 * petal, 0, 1));
+    colors.setXYZ(i, tint.r, tint.g, tint.b);
+  }
+  cluster.setAttribute('color', colors);
+  cluster.computeVertexNormals();
+  return cluster;
+}
+
+function bentBranch() {
+  const wood = new THREE.CylinderGeometry(0.58, 1, 1, 12, 5);
+  const pos = wood.getAttribute('position'),
+    normal = wood.getAttribute('normal');
+  const colors = new THREE.BufferAttribute(new Float32Array(pos.count * 3), 3);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i),
+      y = pos.getY(i),
+      z = pos.getZ(i);
+    const a = Math.PI * (y + 0.5);
+    pos.setXYZ(i, x + 0.52 * Math.sin(a), y, z + 0.18 * Math.sin(2 * a));
+    // Inverse transpose of the local bend, including smooth UV seam normals.
+    const n = new THREE.Vector3().fromBufferAttribute(normal, i);
+    n.y -= Math.PI * (0.52 * Math.cos(a) * n.x + 0.36 * Math.cos(2 * a) * n.z);
+    n.normalize();
+    normal.setXYZ(i, n.x, n.y, n.z);
+    const tone = 0.83 + 0.14 * Math.sin(5 * Math.atan2(x, z) + 0.5 * y);
+    colors.setXYZ(i, tone, tone, tone);
+  }
+  wood.setAttribute('color', colors);
+  return wood;
+}
+
+/** Два инстанс-меша на дерево: изогнутые ветви и ярусы соцветий. */
 export function buildSakuraTrees({ w, d }: CourtSize = DEFAULT_COURT, ramp?: THREE.DataTexture, hook?: MaterialHook) {
   const grove = new THREE.Group();
   grove.name = 's4:sakura-trees';
-  const wood = new THREE.CylinderGeometry(0.65, 1, 1, 7);
-  const bloom = new THREE.DodecahedronGeometry(1);
+  const wood = bentBranch();
+  const bloom = blossomCluster();
   const material = hook
-    ? new THREE.MeshStandardMaterial()
-    : new THREE.MeshToonMaterial({ gradientMap: ramp ?? createPixelToonRamp(4) });
-  const bark = hook ? new THREE.MeshStandardMaterial() : material;
+    ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.76 })
+    : new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: ramp ?? createPixelToonRamp(4) });
+  const bark = hook ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93 }) : material;
   hook?.('wood', bark);
   hook?.('foliage', material);
   const transform = new THREE.Object3D();
@@ -71,7 +123,7 @@ export function buildSakuraTrees({ w, d }: CourtSize = DEFAULT_COURT, ramp?: THR
     tree.rotation.y = turn;
     tree.userData.occluder = true;
     const limbs = batch(wood, 24, 's4:sakura-branches');
-    const flowers = batch(bloom, 32, 's4:sakura-blossoms');
+    const flowers = batch(bloom, 44, 's4:sakura-blossoms');
     tree.add(limbs, flowers);
     grove.add(tree);
 
@@ -80,6 +132,7 @@ export function buildSakuraTrees({ w, d }: CourtSize = DEFAULT_COURT, ramp?: THR
       transform.position.lerpVectors(a, b, 0.5);
       transform.scale.set(radius, delta.length() + radius * 0.55, radius);
       transform.quaternion.setFromUnitVectors(UP, delta.normalize());
+      transform.rotateY(limbs.count * 2.4 + turn);
       place(limbs, radius > 0.13 ? '#543929' : '#452d38');
     }
     function cloud(center: THREE.Vector3, r: number, angle: number, hex: string) {
@@ -119,6 +172,8 @@ export function buildSakuraTrees({ w, d }: CourtSize = DEFAULT_COURT, ramp?: THR
       cloud(tip.clone().addScaledVector(side, -0.57).addScaledVector(UP, 0.35), 0.88, a, '#e088ab');
       cloud(tip.clone().addScaledVector(UP, 0.58), 1.12, a + 1, '#f7bfd4');
       cloud(spur.clone().addScaledVector(UP, 0.69), 0.73, a, i % 2 ? '#fff2f6' : '#f7bfd4');
+      cloud(tip.clone().addScaledVector(outward, 0.694).addScaledVector(UP, -0.36), 0.46, a + 0.84, '#e088ab');
+      cloud(tip.clone().addScaledVector(side, 0.65).addScaledVector(UP, 0.989), 0.5, a - 0.52, '#fff2f6');
     }
     branch(fork, new THREE.Vector3(-0.32, 3.88, 0.15), 0.18);
     cloud(new THREE.Vector3(-0.25, 4.05, 0), 1.56, turn, '#f7bfd4');
@@ -133,8 +188,11 @@ export function buildSakuraTrees({ w, d }: CourtSize = DEFAULT_COURT, ramp?: THR
     flowers.computeBoundingSphere();
   }
 
+  let disposed = false;
   return Object.assign(grove, {
     dispose() {
+      if (disposed) return;
+      disposed = true;
       grove.removeFromParent();
       for (const mesh of batches) mesh.dispose();
       wood.dispose();

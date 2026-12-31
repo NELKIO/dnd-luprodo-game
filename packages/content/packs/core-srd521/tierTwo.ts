@@ -260,7 +260,7 @@ export const spirits = [true, false].map((dragon) =>
       'escapeGrapple',
     ],
     modelKey: dragon ? 'iron-king' : 'spellbreaker-knight',
-    portrait: dragon ? 'iron-king' : 'spellbreaker-knight',
+    portrait: dragon ? 'obsidian-dragon' : 'spellbreaker-knight',
   }),
 );
 export const tierCreatures = summons.map(([, id, creatureType, max, value]) =>

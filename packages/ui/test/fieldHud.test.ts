@@ -102,7 +102,7 @@ describe('Field HUD without WebGL', () => {
   it('uses the action DC, a live warning and a non-interactive marker after ties', () => {
     const html = render('storm');
     expect(html).toContain('aria-live="polite"');
-    expect(html).toContain('Р2 · 20 · Ловк. Сл 14 · Выйти за кольцо · 2d6 · ½');
+    expect(html).toContain('Р2 · 20 · Ловк. СЛ 14 · Выйти за кольцо · 2d6 · ½');
     expect(html).toContain('Ловкость Сл 14 · 2d6 · Электричество · ½');
     expect(render('storm', 'en')).toContain('R2 · 20 · DEX DC 14 · Leave the ring');
     expect(order(html)).toEqual(['p0', 'p1', 'p2', 'lp-field20', 'p3']);

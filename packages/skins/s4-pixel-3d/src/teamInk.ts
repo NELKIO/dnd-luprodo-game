@@ -68,7 +68,18 @@ export class TeamInk extends Effect {
   private readonly active = new THREE.Uniform(0);
   private readonly targetedEntities = new Set<string>();
   private readonly highlightedProps = new Set<string>();
-  enabled = true;
+  private enabledMask = true;
+  get enabled() {
+    return this.enabledMask;
+  }
+  set enabled(value: boolean) {
+    this.enabledMask = value;
+    if (!value) {
+      this.active.value = 0;
+      this.maskDirty = false;
+      this.mask.setSize(1, 1);
+    }
+  }
   private maskDirty = false;
   private elapsed = 0;
   private ping: string | undefined;
@@ -97,7 +108,7 @@ export class TeamInk extends Effect {
     this.cam = camera;
   }
   override setSize(w: number, h: number) {
-    if (!Number.isFinite(w) || !Number.isFinite(h)) return;
+    if (!this.enabled || !Number.isFinite(w) || !Number.isFinite(h)) return;
     const rw = Math.max(1, Math.floor(w));
     const rh = Math.max(1, Math.floor(h));
     if (this.mask.width !== rw || this.mask.height !== rh) {

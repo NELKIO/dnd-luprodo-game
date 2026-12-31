@@ -31,6 +31,7 @@ export const mapEditorLoc = {
   duplicate: ['Дублировать', 'Duplicate'],
   copy: ['копия', 'copy'],
   delete: ['Удалить', 'Delete'],
+  cancel: ['Отмена', 'Cancel'],
   remove: ['Удалить «{name}» из библиотеки?', 'Delete “{name}” from the library?'],
   discard: ['Отказаться от несохранённых изменений?', 'Discard unsaved changes?'],
   dirty: ['Есть изменения', 'Unsaved changes'],
@@ -150,6 +151,10 @@ export const mapEditorLoc = {
   ],
   needPlayer: ['Поставьте хотя бы одну синюю точку героев.', 'Add at least one blue hero start.'],
   needEnemy: ['Поставьте хотя бы одну красную точку врагов.', 'Add at least one red enemy start.'],
+  unusableStarts: [
+    'Стартовые бойцы не помещаются или не могут сблизиться. Перенесите точки старта или расширьте проход.',
+    'Default fighters cannot fit or reach each other. Move the starts or widen the passage.',
+  ],
   disconnected: [
     'Нет пути к отмеченным точкам. Освободите проход или добавьте мост либо промежуточную высоту.',
     'Marked starts are cut off. Clear a passage, add a bridge or an intermediate level.',

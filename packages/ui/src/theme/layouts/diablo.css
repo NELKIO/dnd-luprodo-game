@@ -289,9 +289,6 @@
 .lp-ui--diablo .lp-topbtn {
   border-radius: 0;
 }
-.lp-ui--diablo .lp-d20__num {
-  font-family: var(--ui-font-title);
-}
 .lp-ui--diablo.has-modal .lp-area--dock {
   opacity: 1;
 }

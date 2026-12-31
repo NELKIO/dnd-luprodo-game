@@ -44,11 +44,15 @@ function setup(preset?: AtmospherePreset) {
   const real = { ...renderer(), setPreset: vi.fn(), setMood: vi.fn(), setNpcSpeed: vi.fn(), setVisualStyle: vi.fn() };
   const box = renderer();
   const entry = skinEntry(DEFAULT_SKIN);
+  let signal: AbortSignal | undefined;
   const module = (r: ReturnType<typeof renderer>): AnySkin => ({
     id: entry.id,
     title: entry.titleKey,
     theme: { cssUrl: '', layout: entry.layout },
-    createRenderer: () => r as unknown as Renderer,
+    createRenderer: (context) => {
+      signal = context.signal;
+      return r as unknown as Renderer;
+    },
   });
   const load = vi.fn(async () => ({ entry, module: module(real), fallback: null }));
   const mount = vi.fn(() => ({}) as HTMLElement);
@@ -77,6 +81,7 @@ function setup(preset?: AtmospherePreset) {
     overlay,
     attach,
     pointerDown,
+    signal: () => signal,
     emit: (o: unknown) => input({ overlay: o }),
   };
 }
@@ -205,19 +210,40 @@ describe('SkinHost (S4)', () => {
     expect(host.get()).toMatchObject({ ready: true, error: undefined });
   });
 
-  it('dispose during init releases the renderer right after init', async () => {
-    const { host, real, unmount } = setup();
+  it('aborts immediately, then releases the renderer without touching the disposed session', async () => {
+    const { host, real, unmount, attach, signal } = setup();
     const pending = pendingInit();
     real.init.mockReturnValue(pending.promise);
     const done = host.show(DEFAULT_SKIN);
     await vi.waitFor(() => expect(real.init).toHaveBeenCalledOnce());
+    expect(signal()?.aborted).toBe(false);
     host.dispose();
+    expect(signal()?.aborted).toBe(true);
     expect(real.dispose).not.toHaveBeenCalled();
     pending.resolve();
     await done;
     expect(real.dispose).toHaveBeenCalledOnce();
     expect(unmount).toHaveBeenCalledOnce();
     expect(real.sync).not.toHaveBeenCalled();
+    expect(attach).not.toHaveBeenCalled();
+  });
+
+  it('does not start a fallback after an aborted renderer rejects', async () => {
+    const { host, real, box, unmount, signal } = setup();
+    real.init.mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          signal()?.addEventListener('abort', () => reject(new Error('cancelled')));
+        }),
+    );
+    const done = host.show(DEFAULT_SKIN);
+    await vi.waitFor(() => expect(real.init).toHaveBeenCalledOnce());
+    host.dispose();
+    await done;
+    expect(real.dispose).toHaveBeenCalledOnce();
+    expect(unmount).toHaveBeenCalledOnce();
+    expect(box.init).not.toHaveBeenCalled();
+    expect(host.get().error).toBeUndefined();
   });
 
   it('distinguishes right-click from right-drag and ignores Alt+Left pan clicks', async () => {

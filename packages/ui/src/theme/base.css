@@ -10,37 +10,37 @@
   --ui-bg: rgba(22, 16, 11, 0.92);
   --ui-bg-2: rgba(38, 28, 19, 0.93);
   --ui-bg-3: rgba(12, 8, 5, 0.52);
-  --ui-text: #f5ebd7;
-  --ui-text-dim: #c3b39c;
-  --ui-text-strong: #fff6e0;
-  --ui-accent: #ecc578;
-  --ui-accent-2: #df9f53;
-  --ui-accent-text: #1b1209;
-  --ui-danger: #de564c;
-  --ui-ok: #78c47a;
-  --ui-warn: #f0b254;
+  --ui-text: rgb(245, 235, 215);
+  --ui-text-dim: rgb(195, 179, 156);
+  --ui-text-strong: rgb(255, 246, 224);
+  --ui-accent: rgb(236, 197, 120);
+  --ui-accent-2: rgb(223, 159, 83);
+  --ui-accent-text: rgb(27, 18, 9);
+  --ui-danger: rgb(222, 86, 76);
+  --ui-ok: rgb(120, 196, 122);
+  --ui-warn: rgb(240, 178, 84);
   --ui-line: rgba(236, 197, 120, 0.3);
   --ui-glow: rgba(242, 196, 108, 0.52);
   --ui-backdrop: rgba(8, 5, 3, 0.62);
-  --ui-focus: #ffdf94;
-  --ui-angle-a: #6de8d4;
+  --ui-focus: rgb(255, 223, 148);
+  --ui-angle-a: rgb(109, 232, 212);
   --ui-text-shadow-color: rgba(0, 0, 0, 0.9);
   --ui-text-shadow: 0 1px 2px var(--ui-text-shadow-color);
-  --ui-light: #ffffff;
-  --ui-dark: #000000;
+  --ui-light: rgb(255, 255, 255);
+  --ui-dark: rgb(0, 0, 0);
   --ui-amber-wash: rgba(206, 148, 64, 0.13);
 
   /* Семантические акценты иконок действий */
-  --icon-martial: #f0e0c4;
-  --icon-fire: #ff9a48;
-  --icon-radiant: #ffe07a;
-  --icon-arcane: #d6b2ff;
-  --icon-frost: #a6dcf2;
-  --icon-heal: #7ce09c;
-  --icon-defense: #f2cc78;
-  --icon-mobility: #f2bc64;
-  --icon-stealth: #c6b4de;
-  --icon-potion: #f56c74;
+  --icon-martial: rgb(240, 224, 196);
+  --icon-fire: rgb(255, 154, 72);
+  --icon-radiant: rgb(255, 224, 122);
+  --icon-arcane: rgb(214, 178, 255);
+  --icon-frost: rgb(166, 220, 242);
+  --icon-heal: rgb(124, 224, 156);
+  --icon-defense: rgb(242, 204, 120);
+  --icon-mobility: rgb(242, 188, 100);
+  --icon-stealth: rgb(198, 180, 222);
+  --icon-potion: rgb(245, 108, 116);
   --icon-shadow-c: rgba(0, 0, 0, 0.65);
 
   /* Рамки панелей */
@@ -107,8 +107,8 @@
   --ui-btn-bg-hover: linear-gradient(180deg, var(--ui-btn-bg-hover-c1), var(--ui-btn-bg-hover-c2));
   --ui-btn-text: var(--ui-text);
   --ui-btn-frame: var(--ui-frame-color);
-  --ui-btn-primary-bg-c1: #e2c27c;
-  --ui-btn-primary-bg-c2: #a98243;
+  --ui-btn-primary-bg-c1: rgb(226, 194, 124);
+  --ui-btn-primary-bg-c2: rgb(169, 130, 67);
   --ui-btn-primary-bg: linear-gradient(180deg, var(--ui-btn-primary-bg-c1), var(--ui-btn-primary-bg-c2));
   --ui-btn-primary-text: var(--ui-accent-text);
   --ui-btn-radius: var(--ui-radius-sm);
@@ -135,11 +135,11 @@
   --ui-float-pill-border: rgba(236, 197, 120, 0.72);
   --ui-float-pill-shadow-color: rgba(0, 0, 0, 0.72);
   --ui-float-pill-shadow: 0 3px 12px var(--ui-float-pill-shadow-color);
-  --ui-float-pill-ink: #fff6e6;
+  --ui-float-pill-ink: rgb(255, 246, 230);
   --ui-float-miss-border: rgba(244, 178, 86, 0.92);
-  --ui-float-miss-ink: #fff3d6;
+  --ui-float-miss-ink: rgb(255, 243, 214);
   --ui-float-fumble-border: rgba(255, 112, 112, 0.95);
-  --ui-float-fumble-ink: #ffe0e0;
+  --ui-float-fumble-ink: rgb(255, 224, 224);
 
   /* Портреты */
   --ui-portrait-w: 76px;
@@ -147,66 +147,66 @@
   --ui-portrait-frame: rgba(200, 160, 90, 0.85);
   --ui-portrait-frame-width: 2px;
   --ui-portrait-radius: 6px;
-  --ui-portrait-bg: #1a1510;
+  --ui-portrait-bg: rgb(26, 21, 16);
   --ui-portrait-shadow-color: rgba(0, 0, 0, 0.6);
   --ui-portrait-shadow: 0 4px 14px var(--ui-portrait-shadow-color);
-  --ui-portrait-selected: #f3d28a;
+  --ui-portrait-selected: rgb(243, 210, 138);
 
   /* Хиты */
-  --ui-hp-c1: #d0463d;
-  --ui-hp-c2: #8e1f1c;
+  --ui-hp-c1: rgb(208, 70, 61);
+  --ui-hp-c2: rgb(142, 31, 28);
   --ui-hp: linear-gradient(180deg, var(--ui-hp-c1), var(--ui-hp-c2));
-  --ui-hp-bloodied-c1: #e0643a;
-  --ui-hp-bloodied-c2: #9b2b12;
+  --ui-hp-bloodied-c1: rgb(224, 100, 58);
+  --ui-hp-bloodied-c2: rgb(155, 43, 18);
   --ui-hp-bloodied: linear-gradient(180deg, var(--ui-hp-bloodied-c1), var(--ui-hp-bloodied-c2));
   --ui-hp-bg: rgba(0, 0, 0, 0.62);
-  --ui-hp-trail: #f2dca8;
-  --ui-hp-temp: #6fa8dc;
+  --ui-hp-trail: rgb(242, 220, 168);
+  --ui-hp-temp: rgb(111, 168, 220);
   --ui-hp-temp-badge-bg: rgba(10, 16, 26, 0.82);
-  --ui-hp-temp-badge-ink: #d6eeff;
+  --ui-hp-temp-badge-ink: rgb(214, 238, 255);
   --ui-hp-temp-badge-shadow-color: rgba(0, 0, 0, 0.95);
   --ui-hp-temp-badge-shadow: 0 1px 2px var(--ui-hp-temp-badge-shadow-color);
   --ui-hp-height: 14px;
   --ui-hp-radius: 3px;
   --ui-hp-frame: rgba(0, 0, 0, 0.6);
-  --ui-hp-text: #fff;
+  --ui-hp-text: rgb(255, 255, 255);
 
   /* Ресурсы хода (форма + цвет, 09_ui_ux.md §13) */
-  --res-action: #58cf86;
-  --res-bonus: #f2a846;
-  --res-reaction: #cf8ef8;
-  --res-move: #eab95c;
-  --res-slot: #e2b86c;
-  --res-pool: #ecc578;
+  --res-action: rgb(88, 207, 134);
+  --res-bonus: rgb(242, 168, 70);
+  --res-reaction: rgb(207, 142, 248);
+  --res-move: rgb(234, 185, 92);
+  --res-slot: rgb(226, 184, 108);
+  --res-pool: rgb(236, 197, 120);
   --res-spent: rgba(245, 228, 196, 0.16);
   --res-planned: rgba(255, 245, 218, 0.88);
   --ui-pip-size: 18px;
 
   /* Тактическая сфера HP + кольцо движения (кованая бронза Diablo) */
-  --ui-move-color: #eab95c;
-  --ui-move-plan: #ff853d;
+  --ui-move-color: rgb(234, 185, 92);
+  --ui-move-plan: rgb(255, 133, 61);
   --ui-orb-track: rgba(245, 224, 182, 0.16);
-  --ui-orb-hp-hi: #f25850;
-  --ui-orb-hp-mid: #ad1e24;
-  --ui-orb-hp-lo: #42090e;
-  --ui-orb-bloodied: #ff6e48;
-  --ui-orb-shell: #150e0a;
-  --ui-orb-rim: #ecc578;
-  --ui-orb-bezel: #6e4e2a;
+  --ui-orb-hp-hi: rgb(242, 88, 80);
+  --ui-orb-hp-mid: rgb(173, 30, 36);
+  --ui-orb-hp-lo: rgb(66, 9, 14);
+  --ui-orb-bloodied: rgb(255, 110, 72);
+  --ui-orb-shell: rgb(21, 14, 10);
+  --ui-orb-rim: rgb(236, 197, 120);
+  --ui-orb-bezel: rgb(110, 78, 42);
 
   /* Кнопка продолжения в окне броска */
-  --ui-roll-cta-c1: #c83737;
-  --ui-roll-cta-c2: #761419;
-  --ui-roll-cta-hi-c1: #de4545;
-  --ui-roll-cta-hi-c2: #8c1b22;
-  --ui-roll-cta-border: #f0ca7d;
-  --ui-roll-cta-ink: #fff6e4;
+  --ui-roll-cta-c1: rgb(200, 55, 55);
+  --ui-roll-cta-c2: rgb(118, 20, 25);
+  --ui-roll-cta-hi-c1: rgb(222, 69, 69);
+  --ui-roll-cta-hi-c2: rgb(140, 27, 34);
+  --ui-roll-cta-border: rgb(240, 202, 125);
+  --ui-roll-cta-ink: rgb(255, 246, 228);
 
   /* Компактное превью наведения */
   --ui-hover-bg: rgba(24, 17, 12, 0.94);
   --ui-hover-invalid-bg: rgba(102, 20, 22, 0.95);
-  --ui-hover-invalid-border: #f27474;
-  --ui-hover-invalid-ink: #ffefef;
+  --ui-hover-invalid-border: rgb(242, 116, 116);
+  --ui-hover-invalid-ink: rgb(255, 239, 239);
 
   /* Цветовая гармония портретов с 3D-сценой (sakura / twilight — обе тёплые) */
   --ui-portrait-rim-sakura: rgba(242, 198, 138, 0.28);
@@ -220,66 +220,66 @@
   --ui-vn-bubble-c2: rgba(19, 13, 9, 0.96);
   --ui-vn-chronicle-c1: rgba(44, 31, 20, 0.95);
   --ui-vn-chronicle-c2: rgba(22, 15, 10, 0.97);
-  --ui-vn-border: #ecc578;
+  --ui-vn-border: rgb(236, 197, 120);
   --ui-vn-border-soft: rgba(236, 197, 120, 0.42);
-  --ui-vn-text: #faf3e4;
-  --ui-vn-ribbon-bg: #ecc578;
-  --ui-vn-ribbon-ink: #1a1109;
+  --ui-vn-text: rgb(250, 243, 228);
+  --ui-vn-ribbon-bg: rgb(236, 197, 120);
+  --ui-vn-ribbon-ink: rgb(26, 17, 9);
   --ui-vn-opt-bg: rgba(31, 22, 15, 0.92);
   --ui-vn-opt-hover: rgba(58, 41, 26, 0.96);
   --ui-vn-check-bg: rgba(236, 197, 120, 0.16);
-  --ui-vn-check-ink: #f8de9b;
+  --ui-vn-check-ink: rgb(248, 222, 155);
   --ui-vn-check-border: rgba(236, 197, 120, 0.48);
 
   /* Стороны */
-  --faction-party: #5fb3a6;
-  --faction-hostile: #cf4a3f;
-  --faction-neutral: #d7b36a;
+  --faction-party: rgb(95, 179, 166);
+  --faction-hostile: rgb(207, 74, 63);
+  --faction-neutral: rgb(215, 179, 106);
 
   /* Типы урона (13) */
-  --dmg-acid: #a6d84a;
-  --dmg-bludgeoning: #c9c3b8;
-  --dmg-cold: #7fd3f2;
-  --dmg-fire: #ff8a3c;
-  --dmg-force: #e5466e;
-  --dmg-lightning: #6f8fff;
-  --dmg-necrotic: #5fa36a;
-  --dmg-piercing: #d6d0c4;
-  --dmg-poison: #5bc04d;
-  --dmg-psychic: #ff7ad1;
-  --dmg-radiant: #ffd85a;
-  --dmg-slashing: #e2dcd2;
-  --dmg-thunder: #a07cff;
+  --dmg-acid: rgb(166, 216, 74);
+  --dmg-bludgeoning: rgb(201, 195, 184);
+  --dmg-cold: rgb(127, 211, 242);
+  --dmg-fire: rgb(255, 138, 60);
+  --dmg-force: rgb(229, 70, 110);
+  --dmg-lightning: rgb(111, 143, 255);
+  --dmg-necrotic: rgb(95, 163, 106);
+  --dmg-piercing: rgb(214, 208, 196);
+  --dmg-poison: rgb(91, 192, 77);
+  --dmg-psychic: rgb(255, 122, 209);
+  --dmg-radiant: rgb(255, 216, 90);
+  --dmg-slashing: rgb(226, 220, 210);
+  --dmg-thunder: rgb(160, 124, 255);
 
   /* Редкость (6) */
-  --rarity-common: #c9c2b2;
-  --rarity-uncommon: #5ec468;
-  --rarity-rare: #4f9bff;
-  --rarity-veryRare: #b36bff;
-  --rarity-legendary: #f0a23a;
-  --rarity-artifact: #e8514a;
+  --rarity-common: rgb(201, 194, 178);
+  --rarity-uncommon: rgb(94, 196, 104);
+  --rarity-rare: rgb(79, 155, 255);
+  --rarity-veryRare: rgb(179, 107, 255);
+  --rarity-legendary: rgb(240, 162, 58);
+  --rarity-artifact: rgb(232, 81, 74);
 
   /* Иллюстрированный диалог: тёплая обсидианово-бронзовая палитра даже в светлых раскладках. */
   --story-font-body: "Golos Text", system-ui, sans-serif;
   --story-font-title: "Forum", "Cormorant Garamond", Georgia, serif;
-  --story-text: #f0e4cd;
-  --story-strong: #fff6e0;
-  --story-bronze: #9a7040;
-  --story-gold: #ecc578;
-  --story-gold-hi: #f7dc9b;
+  --story-text: rgb(240, 228, 205);
+  --story-strong: rgb(255, 246, 224);
+  --story-bronze: rgb(154, 112, 64);
+  --story-gold: rgb(236, 197, 120);
+  --story-gold-hi: rgb(247, 220, 155);
   --story-line: rgba(236, 197, 120, 0.34);
   --story-rim: rgba(236, 197, 120, 0.7);
-  --story-check: #f5d896;
+  --story-check: rgb(245, 216, 150);
   --story-shadow: rgba(0, 0, 0, 0.65);
-  --story-bg: #140e0a;
-  --story-deep: #0c0806;
-  --story-edge: #1a120d;
-  --story-panel: #251a12;
-  --story-current: #2f2117;
+  --story-bg: rgb(20, 14, 10);
+  --story-deep: rgb(12, 8, 6);
+  --story-edge: rgb(26, 18, 13);
+  --story-panel: rgb(37, 26, 18);
+  --story-current: rgb(47, 33, 23);
   --story-glow: rgba(206, 148, 64, 0.14);
   --story-smoke: rgba(16, 11, 7, 0.88);
   --story-fade: rgba(10, 7, 4, 0.58);
-  --story-fallback: #3a291a;
+  --story-fallback: rgb(58, 41, 26);
   --story-red: rgba(148, 34, 30, 0.92);
   --story-burgundy: rgba(82, 16, 16, 0.92);
   --story-hover: rgba(124, 36, 26, 0.48);
@@ -295,17 +295,17 @@
   --ui-cutin-dim: var(--ui-text-dim);
   --ui-cutin-line: rgba(255, 255, 255, 0.09);
   --ui-cutin-shadow: rgba(0, 0, 0, 0.72);
-  --ui-cutin-crimson: #d9434f;
-  --ui-cutin-crimson-hi: #ff9a96;
+  --ui-cutin-crimson: rgb(217, 67, 79);
+  --ui-cutin-crimson-hi: rgb(255, 154, 150);
   --ui-cutin-crimson-bg: rgba(68, 12, 18, 0.94);
-  --ui-cutin-azure: #4da6e8;
-  --ui-cutin-azure-hi: #9ce0ff;
+  --ui-cutin-azure: rgb(77, 166, 232);
+  --ui-cutin-azure-hi: rgb(156, 224, 255);
   --ui-cutin-azure-bg: rgba(12, 34, 62, 0.94);
-  --ui-cutin-gold: #e0b454;
-  --ui-cutin-gold-hi: #ffe6a1;
+  --ui-cutin-gold: rgb(224, 180, 84);
+  --ui-cutin-gold-hi: rgb(255, 230, 161);
   --ui-cutin-gold-bg: rgba(58, 42, 12, 0.94);
-  --ui-cutin-violet: #a76cf0;
-  --ui-cutin-violet-hi: #dab8ff;
+  --ui-cutin-violet: rgb(167, 108, 240);
+  --ui-cutin-violet-hi: rgb(218, 184, 255);
   --ui-cutin-violet-bg: rgba(42, 18, 66, 0.94);
   --ui-cutin-title-size: 40px;
   --ui-cutin-line-size: 20px;
@@ -374,6 +374,9 @@
   padding: var(--hud-pad);
   pointer-events: none;
 }
+.lp-hud__controls {
+  display: contents;
+}
 .lp-area {
   position: relative;
   z-index: 3;
@@ -422,9 +425,7 @@
 .lp-layer--world {
   z-index: 1;
 }
-.lp-layer--hover,
-.lp-layer--toasts,
-.lp-layer--tips {
+.lp-layer--hover {
   z-index: 5;
 }
 .lp-layer--banner {
@@ -478,11 +479,7 @@
   opacity: 0.4;
   transition: opacity var(--ui-dur);
 }
-.lp-ui.mode-dialogue .lp-area--dock {
-  opacity: 0;
-  pointer-events: none;
-}
-.lp-ui.mode-dialogue .lp-area--log {
+.lp-hud__controls[inert] :is(.lp-area--dock, .lp-area--log, .lp-layer--hover) {
   opacity: 0;
   pointer-events: none;
 }
@@ -2183,7 +2180,7 @@
   fill: none;
   stroke: var(--ui-move-color);
   stroke-width: 6.5;
-  stroke-linecap: round;
+  stroke-linecap: butt;
   filter: drop-shadow(0 0 5px color-mix(in srgb, var(--ui-move-color) 65%, transparent));
   transition: stroke-dasharray var(--ui-dur) var(--ui-ease);
 }
@@ -3212,6 +3209,7 @@
   height: min(560px, 100%);
 }
 .lp-log__head {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3225,15 +3223,23 @@
   font-size: calc(var(--ui-title-size) * 0.82);
 }
 .lp-log__list {
-  flex: 1;
+  flex: 1 1 0;
+  min-height: 0;
   overflow-y: auto;
-  margin: 0;
-  padding: 6px 8px;
+  overscroll-behavior: contain;
+  scroll-padding-block: 4px;
+  margin: 4px 0;
+  padding: 2px 8px;
   list-style: none;
   font-size: var(--ui-font-size-sm);
   scrollbar-width: thin;
   scrollbar-color: var(--ui-line) transparent;
   user-select: text;
+}
+/* Keep row geometry for scrolling, but don't paint the sliced-off first line. */
+.lp-log__list > [data-clipped-start]:not(:focus-within) {
+  opacity: 0;
+  pointer-events: none;
 }
 .lp-log__more {
   border: 1px solid var(--ui-frame-color);
@@ -3740,7 +3746,7 @@
   left: 0;
   top: 0;
   bottom: auto;
-  transform: translate3d(var(--hover-x), var(--hover-y), 0);
+  transform: none;
 }
 .lp-hover.is-pinned {
   pointer-events: auto;
@@ -6208,8 +6214,8 @@
   visibility: hidden;
 }
 .lp-cbanner {
-  --cb-accent: #ecc578;
-  --cb-glow: #ecc57840;
+  --cb-accent: rgb(236, 197, 120);
+  --cb-glow: rgba(236, 197, 120, 0.251);
   display: inline-flex;
   align-items: center;
   gap: 11px;
@@ -6228,28 +6234,28 @@
   animation: lp-cbanner-life var(--cbanner-dur, 2000ms) cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 .lp-cbanner.is-turn {
-  --cb-accent: #d9b677;
-  --cb-glow: #d9b6772b;
+  --cb-accent: rgb(217, 182, 119);
+  --cb-glow: rgba(217, 182, 119, 0.169);
 }
 .lp-cbanner.is-gold {
-  --cb-accent: #f3c96e;
-  --cb-glow: #f3c96e4d;
+  --cb-accent: rgb(243, 201, 110);
+  --cb-glow: rgba(243, 201, 110, 0.302);
 }
 .lp-cbanner.is-arcane {
-  --cb-accent: #a882ff;
-  --cb-glow: #9164f847;
+  --cb-accent: rgb(168, 130, 255);
+  --cb-glow: rgba(145, 100, 248, 0.278);
 }
 .lp-cbanner.is-good {
-  --cb-accent: #74d996;
-  --cb-glow: #4bc97744;
+  --cb-accent: rgb(116, 217, 150);
+  --cb-glow: rgba(75, 201, 119, 0.267);
 }
 .lp-cbanner.is-warn {
-  --cb-accent: #f0a454;
-  --cb-glow: #e88e3344;
+  --cb-accent: rgb(240, 164, 84);
+  --cb-glow: rgba(232, 142, 51, 0.267);
 }
 .lp-cbanner.is-danger {
-  --cb-accent: #eb6a63;
-  --cb-glow: #d946404d;
+  --cb-accent: rgb(235, 106, 99);
+  --cb-glow: rgba(217, 70, 64, 0.302);
 }
 .lp-cbanner__media,
 .lp-cbanner__badge {

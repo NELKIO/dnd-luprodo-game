@@ -291,7 +291,8 @@ function courtyardRect(brushes: readonly MapBrush[], w: number, d: number): Box3
 /** Тона плит двора: выгоревший известняк разной свежести (плиты не сливаются в одну плоскость). */
 /** Тон плиты 2 × 2 м: разброс заметнее рисунка кита — сетка 2 м читается. */
 const FLOOR_TONES = ['#f6e2bf', '#e6cb9f', '#d5bb93', '#efd5ab', '#dccab0', '#e1c494'];
-const CARPET_TONES = ['#a8323e', '#982a36', '#b03844'];
+/** Shared by the stone profile and its fitted textile cover. */
+export const stairCount = (height: number, riser = 0.25) => Math.max(1, Math.round(height / riser));
 const MEADOW_TONES = ['#7c8d5e', '#718254', '#889668', '#6d7d52'];
 const RUNIC_TONES = ['#c7d4ee', '#b8c8e6', '#d4dff5'];
 
@@ -299,7 +300,7 @@ function floorTiles(map: CompiledMap, b: MapBrush, out: KitPlacement[], spire: b
   const brushes = map.def.brushes;
   const crypt = brushes.find((o) => o !== b && o.kind === 'floor' && o.tags?.includes('ossuary'));
   if (b.tags?.includes('ossuary') || b.tags?.includes('carpet') || b.tags?.includes('road')) return;
-  const carpets = brushes.filter((o) => o !== b && o.kind === 'floor' && o.tags?.includes('carpet'));
+  // carpet_main is dressed by the arena mesh, never by tinting complete masonry tiles.
   const roads = brushes.filter((o) => o !== b && o.kind === 'floor' && o.tags?.includes('road'));
   const isIndoor =
     spire || b.tags?.includes('indoor') || map.def.lighting.mood?.includes('indoor') || b.material === 'astral_marble';
@@ -350,20 +351,6 @@ function floorTiles(map: CompiledMap, b: MapBrush, out: KitPlacement[], spire: b
           rotY: rot,
           kind: 'ground',
           tint: '#c7a983',
-          modular: true,
-          brush: b.id,
-          receiveShadow: true,
-        });
-        continue;
-      }
-      const inCarpet = carpets.some((c) => overlapXZ(c, tile) >= area(tile) * 0.5);
-      if (inCarpet) {
-        out.push({
-          piece: 'kaykit-dungeon/floor_tile_small',
-          box: { min: v(tile.min.x, top - 0.15, tile.min.z), max: v(tile.max.x, top, tile.max.z) },
-          rotY: 0,
-          kind: 'cloth',
-          tint: CARPET_TONES[Math.floor(hash01(`${key}:t`) * CARPET_TONES.length)] as string,
           modular: true,
           brush: b.id,
           receiveShadow: true,
@@ -513,7 +500,10 @@ function wallPieces(
     // Цоколь под стеной: 2 м кусками.
     for (const p of runPieces(run, [2])) {
       out.push({
-        piece: 'kaykit-dungeon/floor_foundation_front',
+        // The foundation kit has an open back. Use solid masonry on the
+        // palace perimeter, where both faces are visible from the galleries.
+        piece:
+          b.material === 'imperial_marble_wall' ? 'kaykit-dungeon/wall_half' : 'kaykit-dungeon/floor_foundation_front',
         box: runBox(run, p.start, p.len, b.min.y, wallY0),
         rotY,
         kind: 'stone',
@@ -688,7 +678,7 @@ function platformPieces(map: CompiledMap, b: MapBrush, out: KitPlacement[], spir
           ? 'kaykit-dungeon/wall_broken'
           : p.nominal === 2
             ? 'kaykit-dungeon/wall_half'
-            : i % 2 === 0
+            : i % 2 === 0 && !b.tags?.includes('dais')
               ? 'kaykit-dungeon/wall_arched'
               : 'kaykit-dungeon/wall';
         // Утапливаем основание подпорной стены ниже грунта (до подложки) и заводим верх внутрь толщины верхних плит,
@@ -744,10 +734,7 @@ export function mapKit(map: CompiledMap): KitPlacement[] {
       case 'stairs':
       case 'ramp':
         out.push({
-          piece:
-            b.kind === 'ramp' || (map.def.id === 'throneHall' && (b.id === 'stairs_center' || b.id === 'stairs_throne'))
-              ? 'proc:ramp'
-              : 'proc:stairs',
+          piece: b.kind === 'ramp' ? 'proc:ramp' : 'proc:stairs',
           box: { min: b.min, max: b.max },
           rotY: ((b.rotY ?? 0) * Math.PI) / 180,
           kind: 'stone',

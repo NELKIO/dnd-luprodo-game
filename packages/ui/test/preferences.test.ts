@@ -91,7 +91,10 @@ describe('UI preferences', () => {
   it('previews valid URL styles without overwriting the saved choice', () => {
     const data = storage();
     vi.stubGlobal('document', { documentElement: { dataset: {} } });
-    expect(readVisualStyle('')).toBe('realism');
+    for (const old of ['classic', 'hd2d', 'diorama']) {
+      data.set('luprodo.visualStyle.v1', old);
+      expect(readVisualStyle('')).toBe('realism');
+    }
     selectVisualStyle('diorama');
     expect(document.documentElement.dataset.visualStyle).toBe('diorama');
     expect(window.history.replaceState).toHaveBeenCalledWith(
@@ -102,7 +105,7 @@ describe('UI preferences', () => {
     for (const id of ['classic', 'realism', 'diorama']) expect(readVisualStyle(`?lang=en&style=${id}`)).toBe(id);
     expect(readVisualStyle('?style=invalid')).toBe('diorama');
     expect(readVisualStyle('')).toBe('diorama');
-    expect(data.get('luprodo.visualStyle.v1')).toBe('diorama');
+    expect(data.get('luprodo.renderStyle.v2')).toBe('diorama');
     for (const [legacy, id] of Object.entries({
       astral: 'realism',
       ink: 'realism',
@@ -113,11 +116,10 @@ describe('UI preferences', () => {
       classic: 'classic',
     })) {
       expect(readVisualStyle(`?style=${legacy}`)).toBe(id);
-      data.set('luprodo.visualStyle.v1', legacy);
-      expect(readVisualStyle('')).toBe(id);
-      expect(data.get('luprodo.visualStyle.v1')).toBe(legacy);
+      expect(readVisualStyle('')).toBe('diorama');
+      expect(data.get('luprodo.renderStyle.v2')).toBe('diorama');
     }
-    data.set('luprodo.visualStyle.v1', 'invalid');
+    data.set('luprodo.renderStyle.v2', 'invalid');
     expect(readVisualStyle('')).toBe('realism');
   });
 });

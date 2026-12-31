@@ -56,7 +56,7 @@ function forecast(s: GameSession, w: FieldVM['warnings'][number], lang: Lang) {
   const parts = [
     `${ru ? 'Р' : 'R'}${w.dueRound} · 20`,
     save?.kind === 'save' && typeof save.dc === 'number'
-      ? `${ru ? `${ability[save.ability]} Сл` : `${save.ability.toUpperCase()} DC`} ${save.dc}`
+      ? `${ru ? `${ability[save.ability]} СЛ` : `${save.ability.toUpperCase()} DC`} ${save.dc}`
       : undefined,
     'key' in w.counter && w.counter.key === 'ui.field.leaveOrQuench'
       ? ru

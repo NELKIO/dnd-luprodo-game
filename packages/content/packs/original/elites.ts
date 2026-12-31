@@ -149,6 +149,6 @@ export const elites: CreatureTemplate[] = [
     reactions: ['opportunityAttack'],
     resources: { legendaryActions: { current: 2, max: 2 }, legendaryResistance: { current: 2, max: 2 } },
     modelKey: 'proc:dragonObsidian',
-    portrait: 'iron-king',
+    portrait: 'obsidian-dragon',
   }),
 ];

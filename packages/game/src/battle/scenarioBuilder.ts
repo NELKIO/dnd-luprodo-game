@@ -1,7 +1,9 @@
 import { loadBundle, STAGE0_PACKS } from '@luprodo/content';
 import {
+  BASE_REACH,
   type CompiledMap,
   type ContentBundle,
+  canLand,
   compileMap,
   createInitialState,
   type EntityId,
@@ -18,7 +20,7 @@ import {
 } from '@luprodo/rules';
 import { withWallRelease } from '../ai/walls';
 import { type CharacterAppearance, inferOutfitStyle } from '../creator/appearance';
-import { buildCreatureTemplate } from '../creator/builder';
+import { buildCreatureTemplate, type ValidationResult } from '../creator/builder';
 import { createSession, type LiveGameSession } from '../session';
 import type { PresentationSink, Transport } from '../types';
 import { bellController, bellFlags } from './bellObjective';
@@ -40,44 +42,74 @@ export type BattleSession = LiveGameSession & {
   appearances: Record<EntityId, CharacterAppearance>;
 };
 
+class SpawnError extends Error {
+  constructor(readonly field: string) {
+    super(`battle.noWalkableSpawn: ${field}`);
+  }
+}
+
+type Footprint = { pos: Vec3; radius: number };
+
+// A creature can reach a legal attack position even if it cannot stand on the target's
+// own cell. Probe the entire melee band so a narrow doorway between two rays works too.
+function approachCells(map: CompiledMap, radius: number, targets: Footprint[]) {
+  const cell = map.def.cell;
+  const cells = new Map<number, Vec3>();
+  for (const target of targets) {
+    const span = Math.ceil((target.radius + radius + BASE_REACH) / cell);
+    for (let dz = -span; dz <= span; dz++) {
+      for (let dx = -span; dx <= span; dx++) {
+        const x = target.pos.x + dx * cell,
+          z = target.pos.z + dz * cell;
+        if (x < 0 || z < 0 || x >= map.def.size.w || z >= map.def.size.d) continue;
+        const i = Math.floor(z / cell) * map.cols + Math.floor(x / cell);
+        if (!map.walkable[i] || cells.has(i)) continue;
+        const pos = { x, z, y: map.height[i] ?? 0 };
+        const gap = flatDistance(pos, target.pos) - radius - target.radius;
+        const dy = pos.y - target.pos.y;
+        if (gap < 0 || gap * gap + dy * dy > BASE_REACH * BASE_REACH) continue;
+        if (targets.some((other) => flatDistance(pos, other.pos) < radius + other.radius)) continue;
+        if (canLand(map, pos, radius) && hasLineOfSight(map, pos, target.pos)) cells.set(i, pos);
+      }
+    }
+  }
+  return [...cells.values()];
+}
+
 function placeTeams(
   map: CompiledMap,
   slots: CombatantSlot[],
   content: ContentBundle,
   templates: Map<string, string>,
   bell: boolean,
+  useLadderEdge = false,
 ) {
-  const taken: { pos: Vec3; radius: number }[] = [];
+  const taken: Footprint[] = [];
   const hints = { alpha: spawnHints(map.def, 'alpha'), beta: spawnHints(map.def, 'beta') };
   const index = { alpha: 0, beta: 0 };
   const cell = map.def.cell;
-  // A wagon can isolate a perfectly legal Large spawn from every melee position.
-  // Check approach cells, not occupied hero centres or the much smaller hero radius.
-  function canEngage(pos: Vec3, radius: number) {
-    for (const hero of taken.slice(0, index.alpha)) {
-      for (const [dx, dz] of [
-        [1, 0],
-        [0, -1],
-        [0, 1],
-        [-1, 0],
-        [1, 1],
-        [1, -1],
-        [-1, 1],
-        [-1, -1],
-      ] as const) {
-        const offset = radius + hero.radius + 0.5;
-        const x = hero.pos.x + dx * offset,
-          z = hero.pos.z + dz * offset;
-        if (x < 0 || z < 0 || x >= map.def.size.w || z >= map.def.size.d) continue;
-        const target = { x, z, y: map.height[Math.floor(z / cell) * map.cols + Math.floor(x / cell)] ?? 0 };
-        if (taken.some((other) => flatDistance(target, other.pos) < radius + other.radius)) continue;
-        if (Math.hypot(flatDistance(target, hero.pos) - radius - hero.radius, target.y - hero.pos.y) > 3) continue;
-        if (hasLineOfSight(map, target, hero.pos) && findPath(map, pos, target, { radius })) return true;
-      }
+  // Only permanent geometry and the opposing formation matter: allies may move
+  // away or let the mover through. Cache endpoint probes per team and footprint.
+  const approaches = { alpha: new Map<number, Vec3[]>(), beta: new Map<number, Vec3[]>() };
+  const stranded = new Map<number, Vec3[]>();
+  function canEngage(team: CombatantSlot['team'], pos: Vec3, radius: number) {
+    let cells = approaches[team].get(radius);
+    if (!cells) {
+      const targets = team === 'beta' ? taken.slice(0, index.alpha) : taken.slice(index.alpha);
+      cells = approachCells(map, radius, targets);
+      approaches[team].set(radius, cells);
     }
+    if (team === 'alpha') return cells.some((to) => findPath(map, pos, to, { radius }));
+    // Avoid rechecking every attack cell from every point of the same stranded
+    // island. Link direction matters: a failed origin must be able to reach pos.
+    const failed = stranded.get(radius) ?? [];
+    if (!cells.length || failed.some((from) => findPath(map, from, pos, { radius }))) return false;
+    if (cells.some((to) => findPath(map, pos, to, { radius }))) return true;
+    failed.push(pos);
+    stranded.set(radius, failed);
     return false;
   }
-  function findCell(origin: Vec3, radius: number, checkApproach: boolean) {
+  function findCell(origin: Vec3, radius: number, team: CombatantSlot['team']) {
     const col = Math.floor(origin.x / cell),
       row = Math.floor(origin.z / cell);
     for (let ring = 0; ring <= Math.max(map.cols, map.rows); ring++) {
@@ -91,23 +123,18 @@ function placeTeams(
           if (!map.walkable[i]) continue;
           const pos = { x: (x + 0.5) * cell, y: map.height[i] ?? 0, z: (z + 0.5) * cell };
           if (taken.some((other) => flatDistance(pos, other.pos) < radius + other.radius)) continue;
-          // Pathfinding checks wall/ledge clearance for the actual creature footprint.
-          if (!findPath(map, pos, pos, { radius })) continue;
-          const anchor = taken[0];
-          // The first hero may stand in a passage too narrow for a Huge boss.
-          // Require connectivity for the smaller combatant; the candidate's own
-          // clearance was already checked above.
-          if (anchor && !findPath(map, anchor.pos, pos, { radius: Math.min(radius, anchor.radius) })) continue;
-          if (checkApproach && !canEngage(pos, radius)) continue;
+          if (!canLand(map, pos, radius)) continue;
+          if (team === 'beta' && !canEngage(team, pos, radius)) continue;
           taken.push({ pos, radius });
           return pos;
         }
     }
-    throw new Error('battle.noWalkableSpawn');
+    throw new SpawnError(`${team}.${index[team] - 1}`);
   }
-  return slots.map(({ slotId, team }): MapSpawn => {
+  const spawns = slots.map(({ slotId, team }): MapSpawn => {
     const points = hints[team];
-    const hint = points.length ? points[index[team]++ % points.length] : undefined;
+    const ordinal = index[team]++;
+    const hint = points.length ? points[ordinal % points.length] : undefined;
     const alpha = team === 'alpha';
     // The regular bridge deliberately starts Beta farther back. Mirror the first four
     // lanes for the tournament; retain the two tower slots for larger PvE encounters.
@@ -115,6 +142,20 @@ function placeTeams(
     let origin = opposite
       ? { ...opposite, x: map.def.size.w - opposite.x, z: map.def.size.d - opposite.z }
       : (hint?.pos ?? { x: map.def.size.w / 2, z: map.def.size.d * (alpha ? 0.15 : 0.85), y: 0 });
+    if (useLadderEdge && hint) {
+      // A one-tile platform can be too small to share, even at the top of a
+      // working ladder. Stand one cell nearer its foot, on the same platform.
+      const ladder = map.def.climbLinks?.find(
+        (link) => link.kind === 'ladder' && link.to.y > link.from.y && flatDistance(link.to, origin) === 0,
+      );
+      if (ladder) {
+        origin = {
+          x: origin.x + Math.sign(ladder.from.x - origin.x) * cell,
+          y: origin.y,
+          z: origin.z + Math.sign(ladder.from.z - origin.z) * cell,
+        };
+      }
+    }
     const entityTemplate = templates.get(slotId);
     const template = entityTemplate && content.creatures[entityTemplate];
     if (!template || !entityTemplate) throw new Error('battle.noTemplate');
@@ -123,6 +164,8 @@ function placeTeams(
     if (caravan && index.beta === 1) origin = { x: 21.75, y: 0, z: 14.25 };
     if (!alpha && radius >= 1.5) {
       if (map.def.id === 'academyHall' && index.beta === 5) origin = { x: 4.25, y: 3, z: 31.75 };
+      // The gallery stairs are only 2 m wide; keep Huge replacements on the court.
+      if (map.def.id === 'trialCourtyard' && hint?.id === 'lissa') origin = { x: 16.25, y: 0, z: 23.75 };
       // The oil barrels at both tower exits narrow the stairs below Huge clearance.
       if (map.def.id === 'astralBridge' && index.beta >= 5) {
         origin = { x: 37.25, y: 0, z: index.beta === 5 ? 25.75 : 8.25 };
@@ -133,25 +176,23 @@ function placeTeams(
       entityTemplate,
       faction: alpha ? 'party' : 'hostile',
       facing: hint?.facing ?? (alpha ? 0 : Math.PI),
-      pos: findCell(origin, radius, caravan),
+      pos: findCell(origin, radius, team),
     };
   });
+  for (const [i, hero] of taken.slice(0, index.alpha).entries()) {
+    if (!canEngage('alpha', hero.pos, hero.radius)) throw new SpawnError(`alpha.${i}`);
+  }
+  return spawns;
 }
 
-/** Deterministic setup shared by offline sessions, clients and the authoritative relay. */
-export function buildBattleScenario(config: BattleConfig, packs: readonly string[] = STAGE0_PACKS, customMap?: MapDef) {
-  const base = withWallRelease(loadBundle(packs));
-  if (customMap) {
-    if (
-      customMap.id !== config.arenaId ||
-      !customMap.id.startsWith('custom_') ||
-      Object.hasOwn(base.maps, customMap.id)
-    )
-      throw new Error('battle.invalidCustomMap');
-    base.maps = { ...base.maps, [customMap.id]: structuredClone(customMap) };
-  }
-  const validation = validateBattleConfig(config, base);
-  if (!validation.ok) throw new Error(`battle.invalidConfig: ${JSON.stringify(validation.errors)}`);
+function withArena(base: ContentBundle, config: BattleConfig, customMap?: MapDef): ContentBundle | undefined {
+  if (!customMap) return base;
+  if (customMap.id !== config.arenaId || !customMap.id.startsWith('custom_') || Object.hasOwn(base.maps, customMap.id))
+    return;
+  return { ...base, maps: { ...base.maps, [customMap.id]: customMap } };
+}
+
+function prepareBattle(config: BattleConfig, base: ContentBundle) {
   const arena = base.maps[config.arenaId];
   if (!arena) throw new Error('battle.noArena');
   const content: ContentBundle = {
@@ -219,8 +260,72 @@ export function buildBattleScenario(config: BattleConfig, packs: readonly string
   // Spawns do not affect the navigation mesh. Fill the new definition, never the pack's map.
   const def = { ...arena };
   const map = compileMap(def);
-  def.spawns = placeTeams(map, slots, content, templates, !!config.objective);
+  try {
+    def.spawns = placeTeams(map, slots, content, templates, !!config.objective);
+  } catch (error) {
+    if (!(error instanceof SpawnError) || !arena.id.startsWith('custom_') || !arena.climbLinks?.length) throw error;
+    def.spawns = placeTeams(map, slots, content, templates, !!config.objective, true);
+  }
   content.maps[arena.id] = def;
+  return { arena, content, templates, slots, appearances, map };
+}
+
+let preflightBase: ContentBundle | undefined;
+const placements = new Map<string, ValidationResult>();
+const customPlacements = new Map<string, ValidationResult>();
+
+/** Offline lobby/editor preflight. Use the same deterministic placement as launch,
+ * without rolling initiative, and invalidate on in-place edits to a custom map. */
+export function validateBattlePlacement(config: BattleConfig, customMap?: MapDef): ValidationResult {
+  preflightBase ??= withWallRelease(loadBundle(STAGE0_PACKS));
+  const base = withArena(preflightBase, config, customMap);
+  if (!base) return { ok: false, errors: [{ field: 'arenaId', code: 'invalidCustomMap' }] };
+  const validation = validateBattleConfig(config, base);
+  if (!validation.ok) return validation;
+  // Placement depends on ordered footprints, not on stats, equipment or names.
+  // Validate every draft above, but share path probes across equivalent formations.
+  const footprint = ({ source }: CombatantSlot) =>
+    footprintRadius(
+      (source.kind === 'custom'
+        ? base.species[source.draft.speciesId]?.size[0]
+        : base.creatures[source.templateId]?.size) ?? 'medium',
+    );
+  const key = JSON.stringify([
+    customMap ?? config.arenaId,
+    !!config.objective,
+    config.alpha.map(footprint),
+    config.beta.map(footprint),
+  ]);
+  const cache = customMap ? customPlacements : placements;
+  const cached = cache.get(key);
+  if (cached) return structuredClone(cached);
+  let result: ValidationResult = { ok: true, errors: [] };
+  try {
+    // Draft equipment can install additional definitions. Keep those local to this run.
+    prepareBattle(config, {
+      ...base,
+      actions: { ...base.actions },
+      items: { ...base.items },
+      features: { ...base.features },
+    });
+  } catch (error) {
+    if (error instanceof SpawnError) result = { ok: false, errors: [{ field: error.field, code: 'noWalkableSpawn' }] };
+    else if (customMap && error instanceof Error && error.message.startsWith('rules.error.'))
+      result = { ok: false, errors: [{ field: 'arenaId', code: 'invalidCustomMap' }] };
+    else throw error;
+  }
+  if (cache.size >= (customMap ? 64 : 1024)) cache.clear();
+  cache.set(key, result);
+  return structuredClone(result);
+}
+
+/** Deterministic setup shared by offline sessions, clients and the authoritative relay. */
+export function buildBattleScenario(config: BattleConfig, packs: readonly string[] = STAGE0_PACKS, customMap?: MapDef) {
+  const base = withArena(withWallRelease(loadBundle(packs)), config, customMap && structuredClone(customMap));
+  if (!base) throw new Error('battle.invalidCustomMap');
+  const validation = validateBattleConfig(config, base);
+  if (!validation.ok) throw new Error(`battle.invalidConfig: ${JSON.stringify(validation.errors)}`);
+  const { arena, content, templates, slots, appearances, map } = prepareBattle(config, base);
   const scenario: ScenarioDef = {
     id: `battle-sim:${arena.id}`,
     mapId: arena.id,

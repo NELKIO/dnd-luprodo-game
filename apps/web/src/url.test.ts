@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  ATMOSPHERE_KEY,
   DEFAULT_PRESET,
   defaultPresetForScenario,
   HUB_DEFAULT_PRESET,
@@ -8,6 +9,8 @@ import {
   parseInvite,
   parseRoute,
   routeSearch,
+  savedAtmosphere,
+  selectAtmosphere,
   systemHubPreset,
 } from './url';
 
@@ -53,6 +56,21 @@ describe('url', () => {
       const route = parseRoute(`?page=${page}&lang=${lang}`);
       expect(route).toEqual({ page, lang });
       expect(parseRoute(routeSearch(route))).toEqual(route);
+    }
+  });
+
+  it('remembers explicit atmospheres without persisting previews or overriding story lighting', () => {
+    const data = new Map<string, string>([[ATMOSPHERE_KEY, 'invalid']]);
+    vi.stubGlobal('window', { localStorage: { getItem: data.get.bind(data), setItem: data.set.bind(data) } });
+    expect(savedAtmosphere()).toBeUndefined();
+    for (const preset of ['twilight', 'sakura'] as const) {
+      selectAtmosphere(preset);
+      expect(data.get(ATMOSPHERE_KEY)).toBe(preset);
+      expect(parseRoute('?cp=combat')).toMatchObject({ preset });
+      expect(parseRoute('?cp=combat&preset=twilight')).toMatchObject({ preset: 'twilight' });
+      expect(defaultPresetForScenario('stage0-caravan')).toBe('twilight');
+      expect(defaultPresetForScenario('stage0-trial')).toBe('sakura');
+      expect(savedAtmosphere()).toBe(preset);
     }
   });
 

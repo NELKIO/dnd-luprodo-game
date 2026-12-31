@@ -122,7 +122,8 @@ describe('heroic boom and cinematic controls', () => {
     const ctl = createCameraController(host, { free, tactical, resolveHome: () => home });
     ctl.attach(dom);
     ctl.focus({ point: home }, { instant: true });
-    const key = (code: string, down = true) => win.dispatch(down ? 'keydown' : 'keyup', ev({ code }));
+    const key = (code: string, down = true, shiftKey = false) =>
+      win.dispatch(down ? 'keydown' : 'keyup', ev({ code, shiftKey }));
     const drag = (clientY: number, button = 2) => {
       el.dispatch('pointerdown', ev({ button }));
       el.dispatch('pointermove', ev({ clientY }));
@@ -177,7 +178,7 @@ describe('heroic boom and cinematic controls', () => {
       ctl.update(1 / 120);
       expect(cam.position.y).toBeGreaterThanOrEqual(floor(cam.position.x) + 0.55);
     }
-    key('KeyV');
+    key('KeyV', true, true);
     key('KeyF');
     settle(ctl);
     key('KeyF', false);
@@ -227,7 +228,7 @@ describe('heroic boom and cinematic controls', () => {
     key('KeyO');
     settle(ctl);
     expect(cam.position.distanceTo(close)).toBeLessThan(1e-5);
-    key('KeyV');
+    key('KeyV', true, true);
     drag(-1000);
     settle(ctl);
     expect(pitchDown(cam)).toBeCloseTo(-Math.PI / 2);
@@ -475,13 +476,15 @@ describe('independent tilt, elevation and flight', () => {
     expect(free.polar / DEG).toBeCloseTo(82);
     ctl.dispose();
   });
-  it('V detaches tracking, rotates about the eye, flies along the view vector and H returns to the current hero', () => {
+  it('plain V stays available for inspection; Shift+V detaches tracking and H returns to the hero', () => {
     const { ctl, free, home, key, win, cam, drag } = setup();
     const start = cam.position.clone();
     const track = vi.fn(() => home);
     ctl.follow(track);
     key('KeyV');
-    win.dispatch('keydown', ev({ code: 'KeyV', repeat: true }));
+    expect(ctl.freeFly).toBe(false);
+    win.dispatch('keydown', ev({ code: 'KeyV', shiftKey: true }));
+    win.dispatch('keydown', ev({ code: 'KeyV', shiftKey: true, repeat: true }));
     expect(ctl.freeFly).toBe(true);
     expect(free.freeFly).toBe(true);
     ctl.update(0.01);
@@ -600,8 +603,11 @@ describe('independent tilt, elevation and flight', () => {
       { target: { tagName: 'BUTTON', closest: () => ({}) } },
       { ctrlKey: true },
       { defaultPrevented: true },
+      { lpCameraBlocked: true },
+      { repeat: true },
     ]) {
-      for (const code of ['KeyV', 'KeyO', 'KeyR', 'PageUp']) win.dispatch('keydown', ev({ code, ...props }));
+      for (const code of ['KeyV', 'KeyO', 'KeyR', 'PageUp', 'KeyW', 'KeyQ'])
+        win.dispatch('keydown', ev({ code, shiftKey: true, ...props }));
       ctl.update(0.1);
       expect(ctl.freeFly).toBe(false);
       expect(ctl.mode).toBe('free');

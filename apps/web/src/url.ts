@@ -13,6 +13,27 @@ export type AtmospherePreset = (typeof PRESETS)[number];
 export const DEFAULT_PRESET = PRESETS[0];
 export const HUB_DEFAULT_PRESET: AtmospherePreset = 'twilight';
 
+export const ATMOSPHERE_KEY = 'luprodo.atmosphere.v1';
+
+export function savedAtmosphere(): AtmospherePreset | undefined {
+  try {
+    const value = globalThis.window?.localStorage?.getItem(ATMOSPHERE_KEY);
+    return PRESETS.find((p) => p === value);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Only explicit toggles write this preference, never a URL, save or story default. */
+export function selectAtmosphere(preset: AtmospherePreset) {
+  try {
+    window.localStorage.setItem(ATMOSPHERE_KEY, preset);
+  } catch {
+    // Still share the live choice with the mounted Hub router.
+  }
+  window.dispatchEvent?.(new CustomEvent(ATMOSPHERE_KEY, { detail: preset }));
+}
+
 /** Пресет атмосферы главного меню, соответствующий системной цветовой схеме. */
 export function systemHubPreset(): AtmospherePreset {
   if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
@@ -25,7 +46,8 @@ export function systemHubPreset(): AtmospherePreset {
 /** Пресет по умолчанию для конкретного сценария (сумеречные главы открываются в `twilight`). */
 export function defaultPresetForScenario(scenario?: string): AtmospherePreset {
   if (isEchoEpisode(scenario)) return scenario === 'stage0-echo-forge' ? 'sakura' : 'twilight';
-  return scenario === 'stage0-tournament' || scenario === 'stage0-caravan' ? 'twilight' : DEFAULT_PRESET;
+  if (scenario === 'stage0-tournament' || scenario === 'stage0-caravan') return 'twilight';
+  return scenario ? DEFAULT_PRESET : (savedAtmosphere() ?? DEFAULT_PRESET);
 }
 
 export interface GameRoute {

@@ -112,7 +112,14 @@ import {
 } from './draftOps';
 import { type ChoiceStep, LevelUpModal } from './LevelUpModal';
 import { RelicForge } from './RelicForge';
-import { forgetSession, readSession, type SheetSession, sessionFor, sheetLimits, writeSession } from './sheetSession';
+import {
+  commitHeroSheet,
+  forgetSession,
+  readSession,
+  type SheetSession,
+  sessionFor,
+  sheetLimits,
+} from './sheetSession';
 import { TabletopSheet } from './TabletopSheet';
 import './creator.css';
 
@@ -478,18 +485,14 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
     }
     try {
       const result = saveCustomCharacter(hero, store, content);
-      const list = refreshRoster(store);
-      if (!list.some((d) => d.id === hero.id)) {
+      const list = listCustomCharacters(store, content);
+      if (!list.some((d) => d.id === hero.id && JSON.stringify(d) === JSON.stringify(hero))) {
         say(t('ui.creator.toast.rosterCorrupt'), 'warn');
         return false;
       }
-      const stored =
-        !previewSheet ||
-        writeSession(
-          hero.id,
-          sessionFor(sheetLimits(content, hero, computeCharacterPreview(hero, content)), previewSheet),
-        );
-      if (!stored || !result.persisted || getRosterStatus(store).volatile) {
+      const durable = result.persisted && !getRosterStatus(store).volatile;
+      if (durable) setRoster(list);
+      if (!commitHeroSheet(content, hero, previewSheet, durable)) {
         say(
           lang === 'ru'
             ? 'Сохранено только до перезагрузки — экспортируйте JSON'
@@ -1070,12 +1073,11 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
         <div className="cc-body">
           {tabletop ? (
             <TabletopSheet
-              key={`${draft.id}-${importId}`}
+              key={`${draft.id}-${importId}-${dirty ? 'preview' : 'saved'}`}
               t={t}
               draft={checked}
               preview={tabletop}
-              previewSheet={previewSheet}
-              onPreview={setPreviewSheet}
+              draftSheet={dirty ? { value: previewSheet, update: setPreviewSheet } : null}
               onLevel={openLevel}
               onClose={() => setShowSheet(false)}
               onExport={exportJson}

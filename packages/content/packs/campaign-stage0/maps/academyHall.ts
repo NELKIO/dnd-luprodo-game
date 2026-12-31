@@ -157,6 +157,7 @@ export const academyHall: MapDef = {
   name: 'content.campaign-stage0.map.academyHall.name',
   size: { w: 38, d: 36 },
   cell: 0.5,
+  ceilingY: 6.5,
   brushes,
   props,
   spawns: [

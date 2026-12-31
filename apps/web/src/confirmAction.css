@@ -1,0 +1,40 @@
+dialog.confirm-action {
+  width: min(390px, 85vw);
+  box-sizing: border-box;
+  padding: 20px;
+  border: 1px solid #d5ab68;
+  border-radius: 8px;
+  background: #211a15;
+  color: #fff3da;
+  font:
+    16px / 1.5 "Golos Text",
+    system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.confirm-action::backdrop {
+  background: #090605ab;
+}
+.confirm-action p {
+  margin: 0 0 20px;
+}
+.confirm-action footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px;
+}
+.confirm-action button {
+  border-radius: 4px;
+  border: 1px solid #d5ab68;
+  font: inherit;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  min-height: 44px;
+  padding-inline: 14px;
+}
+.confirm-action button:last-child {
+  background: #d5ab68;
+  color: #211a15;
+}

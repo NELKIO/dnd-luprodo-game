@@ -11,14 +11,15 @@ export type AiReactionDecider = (
 
 export interface ApplyOptions {
   decideAiReaction?: AiReactionDecider;
+  /** After the final initiative boundary, before any next-round expiry. May end combat. */
+  onRoundEnd?: (draft: Pick<Draft, 's' | 'content' | 'out'>) => void;
 }
 
-export interface Draft {
+export interface Draft extends ApplyOptions {
   s: GameState;
   content: ContentBundle;
   map: CompiledMap;
   out: GameEvent[];
-  decideAiReaction?: AiReactionDecider;
 }
 export function scenarioOf({ s, content }: Draft): ScenarioDef | undefined {
   return s.scenarioId

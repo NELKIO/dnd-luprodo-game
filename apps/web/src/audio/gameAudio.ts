@@ -94,7 +94,7 @@ const PRIORITY: Partial<Record<SfxKind, number>> = {
   shield_block: 7,
   decisiveBonus: 8,
   status: 4,
-  reaction: 5,
+  reaction: 9,
   heal: 6,
   spellFire: 5,
   spellIce: 5,
@@ -110,6 +110,19 @@ const PRIORITY: Partial<Record<SfxKind, number>> = {
 
 // Specific exceptions precede schools (sacredFlame isn't fire, chillTouch isn't frost).
 const ACTIONS: [RegExp, SfxKind][] = [
+  [/^(?:beastBonus|uncanny)?dodge$/i, 'miss'],
+  [/^(?:cunning|beastBonus)?(?:dash|disengage)$|^standUp$/i, 'step'],
+  [/^(?:help|helpRevive|fastHandsHelp|beastBonusHelp)$/i, 'buff'],
+  [/^eatBerry$/i, 'potionDrink'],
+  [/^escapeRestraint$/i, 'parry'],
+  [/^(?:search|study)$/i, 'reveal'],
+  [/^utilize$/i, 'equip'],
+  [/(?:lesser|greater)Restoration/i, 'spellRadiant'],
+  [/minorIllusion|frightful/i, 'spellMind'],
+  [/elementalism/i, 'spellNature'],
+  [/tinkerSpark|sorcerousBurst/i, 'spellFire'],
+  [/powerWordKill|drain|vampir/i, 'spellNecrotic'],
+  [/rageOf|rally|inspiring|vowOf/i, 'buff'],
   [/^seraphLongbow$|archerBolt/i, 'bowShot'],
   [/shield_?block|interception|heavyArmorMaster|stonesEndurance/i, 'shield_block'],
   [/initiateShield|antimagicCone/i, 'spellCounter'],
@@ -193,6 +206,11 @@ const ACTIONS: [RegExp, SfxKind][] = [
     'spellArcane',
   ],
   [/ward|barrier|protect|shield/i, 'shield'],
+  [/smite/i, 'spellRadiant'],
+  [/warhammer/i, 'heavyCleave'],
+  [/slam|fist|hammer|gore|hurl|impact/i, 'bluntImpact'],
+  [/blade|spike|whip|tail/i, 'swordSlash'],
+  [/touch/i, 'spellNecrotic'],
   [/^jump$/i, 'jump'],
   [/throw/i, 'throwItem'],
 ];
@@ -255,12 +273,17 @@ export function soundsForEvent(e: GameEvent, opts: SoundsForEventsOptions = {}):
       return e.path.length > 0 || e.cost > 0 ? ['step'] : [];
     case 'actionDeclared': {
       const variant = e.variant;
-      if (variant && /^(chromaticOrb|divineSpark|breathWeapon|elementalStrike|fireShield)$/.test(e.action)) {
+      if (
+        variant &&
+        /^(chromaticOrb|sorcerousBurst|divineSpark|breathWeapon|elementalStrike|fireShield)$/.test(e.action)
+      ) {
         if (variant === 'heal') return [];
         const element = soundForAction(variant);
         if (element) return [element];
         if (variant === 'chill') return ['spellIce'];
       }
+      if (e.action === 'elementalism' && variant === 'ignite') return ['spellFire'];
+      if (e.action === 'elementalism' && variant === 'douse') return ['spellIce'];
       const s = soundForAction(e.action, e.slotLevel, equipped(opts.state, e.actor, e.action));
       return s ? [s] : [];
     }
@@ -322,12 +345,25 @@ export function soundsForEvent(e: GameEvent, opts: SoundsForEventsOptions = {}):
       if (e.op === 'equipped' || e.op === 'unequipped') return ['equip'];
       if (e.op === 'gained' || e.op === 'transferred') return ['lootPickup'];
       return []; // consumed is paired with drinkPotion/throwPotion
+    case 'reactionPrompt':
     case 'turnStarted': {
-      const actor = opts.state?.entities[e.actor];
+      const actor = opts.state?.entities[e.t === 'reactionPrompt' ? e.prompt.who : e.actor];
       return actor && actor.controller !== 'ai' && (!opts.localPlayerId || opts.localPlayerId === actor.controller)
-        ? ['turnStart']
+        ? [e.t === 'reactionPrompt' ? 'reaction' : 'turnStart']
         : [];
     }
+    case 'tempHp':
+      return e.amount > 0 ? ['shield'] : [];
+    case 'spawned':
+      return ['teleport'];
+    case 'despawned':
+      return ['conceal'];
+    case 'fieldWarning':
+      return ['status'];
+    case 'fieldCancelled':
+      return ['spellCounter'];
+    case 'concentration':
+      return [e.op === 'start' ? 'focusHeld' : 'focusBroken'];
     case 'life':
       return e.state === 'downed' || e.state === 'dead' ? ['death'] : [];
     case 'levelUp':
@@ -374,6 +410,50 @@ function performanceDetail(e: GameEvent): SfxDetail | undefined {
   return undefined;
 }
 
+/** Renderer contacts can split a single command into many packets. Group area feedback
+ * once per command, and let failed saves (not their following cleanup) sound the break. */
+export function redundantFeedback(events: readonly GameEvent[]): Set<number> {
+  const skip = new Set<number>();
+  const seen = new Set<string>();
+  const broken = new Set<string>();
+  for (const [i, event] of events.entries()) {
+    let key: string;
+    switch (event.t) {
+      case 'roll':
+        if (event.roll.kind === 'concentration' && ['failure', 'critFailure'].includes(event.roll.outcome))
+          broken.add(event.roll.who);
+        continue;
+      case 'concentration': {
+        const next = events[i + 1];
+        if (
+          event.op === 'end' &&
+          (broken.delete(event.who) || (next?.t === 'concentration' && next.op === 'start' && next.who === event.who))
+        ) {
+          skip.add(event.seq);
+          continue;
+        }
+        key = event.op;
+        break;
+      }
+      case 'tempHp':
+        if (event.amount <= 0) continue;
+        key = event.t;
+        break;
+      case 'fieldWarning':
+      case 'fieldCancelled':
+      case 'spawned':
+      case 'despawned':
+        key = event.t;
+        break;
+      default:
+        continue;
+    }
+    if (seen.has(key)) skip.add(event.seq);
+    seen.add(key);
+  }
+  return skip;
+}
+
 interface SoundCue {
   kind: SfxKind;
   damage?: ImpactFlavor;
@@ -389,6 +469,7 @@ function cuesForEvents(events: readonly GameEvent[], opts: SoundsForEventsOption
   const maxTotal = Math.max(0, opts.maxTotal ?? DEFAULT_MAX_SOUNDS_PER_BATCH);
   const maxPerKind = Math.max(1, opts.maxPerKind ?? DEFAULT_MAX_SAME_SOUND_PER_BATCH);
   const phase = opts.phase ?? 'all';
+  const skip = events.length > 1 && phase !== 'start' ? redundantFeedback(events) : undefined;
   const counts = new Map<SfxKind, number>();
   const out: SoundCue[] = [];
   // Reactions revise an existing roll. Keep the timing of the original, not both outcomes.
@@ -406,7 +487,7 @@ function cuesForEvents(events: readonly GameEvent[], opts: SoundsForEventsOption
       rolls.delete(e.roll.id);
       e = latest;
     }
-    if (phase !== 'all' && audioPhaseOfEvent(e) !== phase) continue;
+    if (skip?.has(e.seq) || (phase !== 'all' && audioPhaseOfEvent(e) !== phase)) continue;
     if (e.t === 'moved' && e.kind === 'teleport' && blinks.has(e.actor)) continue;
     const kinds: readonly SfxKind[] =
       e.t === 'roll' && e.roll.kind === 'attack' && e.roll.outcome === 'critSuccess' && !hasFollowingDamage(events, i)
@@ -1030,7 +1111,10 @@ export function attachUnlock(audio: GameAudio, target: EventTarget | undefined =
     attached = false;
     for (const t of types) target.removeEventListener(t, onGesture, { capture: true });
   };
-  function onGesture(): void {
+  function onGesture(event: Event): void {
+    // Opening the OS audio device can block the main thread. Camera drags
+    // aren't activations; leave unlock to a primary press, tap or key.
+    if (event.type === 'pointerdown' && (event as PointerEvent).button > 0) return;
     if (audio.state === 'running') return;
     audio.unlock().then(() => {
       if (audio.state === 'unavailable' || audio.state === 'closed') detach();

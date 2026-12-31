@@ -51,6 +51,7 @@ import type { GameEvent, RollBreakdown } from '../types/events';
 import type { Creature, GameState, ReactionPrompt } from '../types/state';
 import { apexRoll, endNightSpirit, freeMetamagic, recallSlot, wishBacklash } from './apex';
 import { capReaction } from './capstones14';
+import { isMagicMissileAction } from './declare';
 import { addUsage, canPay, ECONOMY, reactionsOf, spend, usageOf } from './economy';
 import { isFlurryHarmFree } from './paths11';
 import { runEffects } from './run';
@@ -515,12 +516,16 @@ function windowPass(
   out: GameEvent[],
 ): boolean {
   const content = session.content;
+  const missile =
+    window === 'afterRoll' &&
+    !ctx.roll &&
+    ctx.action !== undefined &&
+    isMagicMissileAction(content.actions[ctx.action]);
   let accepted = false;
   for (const id of candidateOrder(draft, ctx)) {
     const c0 = draft.entities[id];
     if (!c0) continue;
     for (const rid of reactionsOf(draft, c0, content)) {
-      const missile = window === 'afterRoll' && ctx.action === 'magicMissile' && !ctx.roll;
       if (missile && rid !== 'shield' && rid !== 'initiateShield') continue;
       const baseReaction = content.reactions[rid];
       const reaction = baseReaction && maneuverReaction(capReaction(baseReaction, c0, content), c0);

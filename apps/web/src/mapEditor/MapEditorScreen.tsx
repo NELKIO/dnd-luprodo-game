@@ -1,6 +1,7 @@
 import type { MapDef } from '@luprodo/rules';
 import { Glyph } from '@luprodo/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ConfirmAction, type Confirmation } from '../ConfirmAction';
 import { appContent, appT } from '../content';
 import { readRecovery, useDirtyRoute } from '../dirtyRoute';
 import { type EditorText, editorText, type MapEditorKey } from '../i18n/mapEditorLoc';
@@ -53,7 +54,17 @@ export interface MapEditorScreenProps {
   initialMap?: EditorMap;
   onLang?: (lang: Lang) => void;
 }
-function Dimensions({ map, t, apply }: { map: EditorMap; t: EditorText; apply: (map: EditorMap) => void }) {
+function Dimensions({
+  map,
+  t,
+  apply,
+  ask,
+}: {
+  map: EditorMap;
+  t: EditorText;
+  apply: (map: EditorMap) => void;
+  ask(request: Confirmation): void;
+}) {
   const [width, setWidth] = useState(String(map.width));
   const [height, setHeight] = useState(String(map.height));
   const w = Number(width),
@@ -64,8 +75,9 @@ function Dimensions({ map, t, apply }: { map: EditorMap; t: EditorText; apply: (
       onSubmit={(e) => {
         e.preventDefault();
         if (!validSize(w) || !validSize(h)) return;
-        if ((w < map.width || h < map.height) && !window.confirm(t('crop'))) return;
-        apply(resizeMap(map, w, h));
+        const run = () => apply(resizeMap(map, w, h));
+        if (w < map.width || h < map.height) ask({ question: t('crop'), action: t('resize'), run });
+        else run();
       }}
     >
       <label>
@@ -204,6 +216,7 @@ export function MapEditorScreen({ lang, onBack, onPlaytestMap, initialMap, onLan
   const [mode, setMode] = useState<'pan' | 'sight' | 'paint'>('paint');
   const [mirror, setMirror] = useState<Mirror>({});
   const [panel, setPanel] = useState<Panel>();
+  const [confirmation, ask] = useState<Confirmation>();
   const [expanded, setExpanded] = useState(false);
   const [library, setLibrary] = useState<EditorMap[] | null>(() =>
     typeof window === 'undefined' ? [] : readCustomMaps(),
@@ -253,7 +266,6 @@ export function MapEditorScreen({ lang, onBack, onPlaytestMap, initialMap, onLan
     }
   }
   function remove(item: EditorMap) {
-    if (!window.confirm(t('remove', { name: item.name }))) return;
     try {
       setLibrary(deleteCustomMap(item.id));
       if (item.id === map.id) setBaseline(undefined);
@@ -262,7 +274,7 @@ export function MapEditorScreen({ lang, onBack, onPlaytestMap, initialMap, onLan
     }
   }
   useEffect(() => {
-    if (panel || suspended) return;
+    if (panel || suspended || confirmation) return;
     function shortcut(e: KeyboardEvent) {
       if (
         !(e.ctrlKey || e.metaKey) ||
@@ -279,7 +291,7 @@ export function MapEditorScreen({ lang, onBack, onPlaytestMap, initialMap, onLan
     }
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
-  }, [panel, suspended]);
+  }, [panel, suspended, confirmation]);
   const brushTip =
     brush === 'erase'
       ? 'eraseTip'
@@ -400,7 +412,12 @@ export function MapEditorScreen({ lang, onBack, onPlaytestMap, initialMap, onLan
             <button type="button" onClick={() => duplicate(m)}>
               {t('duplicate')}
             </button>
-            <button type="button" onClick={() => remove(m)}>
+            <button
+              type="button"
+              onClick={() =>
+                ask({ question: t('remove', { name: m.name }), action: t('delete'), run: () => remove(m) })
+              }
+            >
               {t('delete')}
             </button>
           </div>
@@ -691,6 +708,7 @@ export function MapEditorScreen({ lang, onBack, onPlaytestMap, initialMap, onLan
             </small>
             <Dimensions
               key={`${map.id}:${map.width}:${map.height}`}
+              ask={ask}
               map={map}
               t={t}
               apply={(next) => {
@@ -701,6 +719,7 @@ export function MapEditorScreen({ lang, onBack, onPlaytestMap, initialMap, onLan
           </div>
         )}
       </dialog>
+      {confirmation && <ConfirmAction request={confirmation} cancel={t('cancel')} close={() => ask(undefined)} />}
     </main>
   );
 }

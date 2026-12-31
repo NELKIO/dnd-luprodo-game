@@ -68,6 +68,8 @@ export interface UiWindows {
 export interface UiSettings {
   lang: Lang;
   volume: { master: number; music: number; sfx: number };
+  /** Independent of the master gain, shared with the host's audio controls. */
+  muted?: boolean;
   /** Множитель масштаба HUD поверх автоподгонки под окно. */
   uiScale: number;
   /** Host-controlled NPC speed. Absent for profiles predating the unified settings. */
@@ -108,7 +110,7 @@ export interface HubCallbacks {
   /** «Новая игра» в главном меню (с выбранными домашними правилами). */
   onNewGame?(houseRules: HouseRules): void;
   onMainMenu?(): void;
-  battle?: { rematch?(): void; lobby(): void; returnTo?: 'tower' | 'map-editor' | 'dm' };
+  battle?: { rematch?(): void; rematchBlocked?: string; lobby(): void; returnTo?: 'tower' | 'map-editor' | 'dm' };
   onSettingsChange?(s: UiSettings): void;
   /** F5 / «Быстрое сохранение» в меню паузы. */
   onQuickSave?(): void;

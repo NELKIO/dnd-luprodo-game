@@ -4,7 +4,7 @@ import type { MaterialFactory, MaterialKind } from '../materials/palette';
 import { TAU } from '../vfx/spellGeometry';
 import type { CharacterDef, CharacterView } from './loadCharacter';
 import { type CreatureRigParts, makeBuilder } from './proceduralCreatures';
-import { gem, type Mount, pivot, Relief, reliefMount, rock } from './relief';
+import { gem, type Mount, pivot, Relief, reliefMount, rock, sail } from './relief';
 
 // Height in metres and the local crown height (including the idle hover offset).
 function model(id: string, radius: number, height: number, crown: number) {
@@ -60,15 +60,27 @@ function eyes(g: Relief, color: string, x: number, y: number, z: number) {
 function horns(g: Relief, span: number, base: string, tip: string) {
   for (const s of sides) {
     const bend = new V(span * s, 0.28, -0.07);
-    g.taper(new V(s * 0.16, 0.13, 0), bend, 0.145, 0.094, base);
-    g.taper(bend, new V(s * (span - 0.1), 0.66, 0.1), 0.104, 0, tip);
+    g.curve(
+      [new V(s * 0.16, 0.13, 0), new V(s * span * 0.79, 0.166, -0.09), bend, new V(s * span * 1.04, 0.404, -0.012)],
+      [0.146, 0.125, 0.095, 0.073],
+      base,
+      6,
+      8,
+    );
+    g.curve(
+      [new V(s * span * 1.04, 0.401, -0.013), new V(s * span, 0.536, 0.053), new V(s * (span - 0.1), 0.66, 0.1)],
+      [0.078, 0.046, 0],
+      tip,
+      4,
+      7,
+    );
   }
 }
 function legs(g: Relief, hip: number, skin: string, boot: string, width = 0.32) {
   for (const s of sides) {
     const x = width * s;
     const knee = new V(x * 1.29, hip * 0.51, 0.16);
-    g.taper(new V(x * 0.66, hip, 0), knee, 0.22, 0.17, skin);
+    g.curve([new V(x * 0.66, hip, 0), new V(x, hip * 0.77, 0.076), knee], [0.198, 0.241, 0.169], skin, 4);
     g.taper(knee, new V(x * 1.35, 0.11, 0), 0.186, 0.124, boot);
     g.piece(rock(0.225, 0.146, 0.3).translate(x * 1.35, 0.117, 0.1), boot);
     g.piece(gem(0.19, 0.21, 0.117).translate(knee.x, knee.y, 0.26), skin);
@@ -124,7 +136,13 @@ function axeBrute(p: CreatureRigParts, mount: Mount, bull: boolean) {
     const shoulder = new V(s * 0.62, 0, 0);
     const elbow = new V(s * 0.74, -0.448, 0.31);
     const grip = new V(Math.abs(Math.sin(angle)) * s * 0.4, -0.55 + s * (bull ? -1 : 1) * 0.4 * Math.cos(angle), 0.68);
-    arms.taper(shoulder, elbow, 0.24, 0.19, skin);
+    face.piece(
+      rock(0.134, 0.045, 0.079, 6)
+        .rotateZ(0.29 * s)
+        .translate(s * 0.166, 0.105, 0.259),
+      bull ? '#44262b' : '#627039',
+    );
+    arms.curve([shoulder, new V(s * 0.714, -0.221, 0.142), elbow], [0.232, 0.251, 0.18], skin, 4);
     arms.taper(elbow, grip, 0.198, 0.142, leather);
     arms.piece(rock(0.201, 0.195, 0.189).translate(grip.x, grip.y, grip.z), skin);
     arms.piece(rock(0.368, 0.297, 0.356).translate(shoulder.x, 0.037, 0), bronze);
@@ -167,8 +185,8 @@ function axeBrute(p: CreatureRigParts, mount: Mount, bull: boolean) {
   mount(p.body, 'hide', flesh);
   mount(head, bull ? 'bull-nose-ring' : 'tusks', face);
   mount(head, 'glare', glare, true);
-  mount(yoke, 'bronze-pauldrons', arms);
-  mount(haft, bull ? 'battleaxe' : 'notched-greataxe', axe);
+  mount(yoke, 'bronze-pauldrons', arms, false, 'metal');
+  mount(haft, bull ? 'battleaxe' : 'notched-greataxe', axe, false, 'metal');
 }
 
 function mage(p: CreatureRigParts, mount: Mount, id: 'wraithReaper' | 'cultistPyromancer' | 'chronoArchon') {
@@ -187,18 +205,45 @@ function mage(p: CreatureRigParts, mount: Mount, id: 'wraithReaper' | 'cultistPy
   robes.taper(new V(0, 0.94, 0), new V(0, 1.05, 0), 0.302, 0.299, trim);
   for (let i = 0; i < 12; i++) {
     const a = (TAU * i) / 12;
+    if (ghost) {
+      robes.curve(
+        [
+          new V(Math.sin(a) * 0.209, 1, Math.cos(a) * 0.209),
+          new V(Math.sin(a + 0.42) * 0.465, 0.47, Math.cos(a + 0.42) * 0.465),
+          new V(Math.sin(a + 0.82) * 0.56, 0.11 + 0.19 * Math.sin(5 * i), Math.cos(a + 0.82) * 0.56),
+        ],
+        [0.089, 0.133, 0],
+        i % 3 ? cloth : trim,
+        5,
+        5,
+      );
+      continue;
+    }
     robes.taper(
       new V(Math.sin(a) * 0.208, 1, Math.cos(a) * 0.208),
-      new V(Math.sin(a) * 0.54, ghost ? 0.12 + 0.19 * Math.sin(5 * i) : 0.03, Math.cos(a) * 0.54),
+      new V(Math.sin(a) * 0.54, 0.03, Math.cos(a) * 0.54),
       0.121,
-      ghost ? 0 : 0.087,
+      0.087,
       i % 2 ? ink : cloth,
     );
   }
   const head = pivot(p.body, 0, 1.95, 0.063);
   p.head = head;
   hood.piece(rock(0.35, 0.366, 0.32), cloth);
-  hood.taper(new V(0, 0.02, 0), new V(0, 0.513, -0.167), 0.339, 0, cloth);
+  hood.curve([new V(0, 0.02, 0), new V(0, 0.266, -0.041), new V(0, 0.513, -0.167)], [0.339, 0.248, 0], cloth, 6, 10);
+  for (const s of sides)
+    hood.curve(
+      [
+        new V(0, 0.289, 0.209),
+        new V(0.216 * s, 0.142, 0.22),
+        new V(0.235 * s, -0.149, 0.251),
+        new V(0.132 * s, -0.314, 0.19),
+      ],
+      [0.041, 0.053, 0.036, 0.018],
+      trim,
+      7,
+      5,
+    );
   hood.piece(rock(0.245, 0.274, 0.158).translate(0, -0.017, 0.202), '#0b0b19');
   eyes(light, ghost ? frost : sun, 0.102, 0.009, 0.347);
   if (clock) {
@@ -222,14 +267,20 @@ function mage(p: CreatureRigParts, mount: Mount, id: 'wraithReaper' | 'cultistPy
       const ember = new Relief();
       ember.piece(new THREE.IcosahedronGeometry(0.152, 1), fire);
       ember.piece(gem(0.102, 0.15, 0.077).translate(0, 0, 0.117), sun);
-      for (let j = 0; j < 5; j++)
-        ember.piece(
-          gem(0.059, 0.181, 0.053)
-            .rotateZ(-0.2)
-            .translate(0.087, 0.122, 0)
-            .rotateY((j * TAU) / 5),
-          gold,
+      for (let j = 0; j < 4; j++) {
+        const a = (j * TAU) / 4;
+        ember.curve(
+          [
+            new V(),
+            new V(0.102 * Math.sin(a), 0.166, 0.102 * Math.cos(a)),
+            new V(0.11 * Math.sin(a + 1), 0.312, 0.11 * Math.cos(a + 1)),
+          ],
+          [0.078, 0.061, 0],
+          j % 2 ? gold : sun,
+          5,
+          5,
         );
+      }
       const orb = mount(arm, 'ember', ember, true);
       orb.position.set(wrist.x, 0, 0.62);
       orbs.push(orb);
@@ -261,13 +312,17 @@ function mage(p: CreatureRigParts, mount: Mount, id: 'wraithReaper' | 'cultistPy
   if (ghost) {
     const tatters = new Relief();
     p.mantle = pivot(p.body, 0, 1.67, -0.19);
-    for (let i = -5; i <= 5; i++)
-      tatters.taper(
-        new V(0.08 * i, 0, 0),
-        new V(0.194 * i, -1.6 + 0.32 * Math.cos(2.2 * i), -0.32),
-        0.19,
-        0,
+    for (let i = -4; i <= 4; i++)
+      tatters.curve(
+        [
+          new V(0.101 * i, 0, 0),
+          new V(0.174 * i, -0.907, -0.279),
+          new V(0.239 * i + 0.16, -1.6 + 0.32 * Math.cos(2.2 * i), -0.32),
+        ],
+        [0.16, 0.129, 0],
         i % 2 ? ink : cloth,
+        5,
+        5,
       );
     mount(p.mantle, 'tatters', tatters);
   } else if (clock) {
@@ -288,6 +343,14 @@ function mage(p: CreatureRigParts, mount: Mount, id: 'wraithReaper' | 'cultistPy
       halo.block(0, 0.249 * s, 0, 0.364, 0.039, 0.114, gold);
       halo.taper(new V(), new V(0, s * 0.227, 0), 0.022, 0.15, ivory);
     }
+    halo.piece(new THREE.TorusGeometry(0.3, 0.019, 4, 24).rotateY(0.69), bronze);
+    for (const s of sides)
+      robes.piece(
+        rock(0.246, 0.164, 0.113)
+          .rotateZ(0.32 * s)
+          .translate(s * 0.209, 1.58, 0.283),
+        gold,
+      );
     mount(head, 'hourglass-halo', halo, true).position.set(0, 0.513, -0.23);
   } else
     p.animateDetails = (t) => {
@@ -298,7 +361,7 @@ function mage(p: CreatureRigParts, mount: Mount, id: 'wraithReaper' | 'cultistPy
     };
   mount(head, clock ? 'gold-mask' : 'hood', hood);
   mount(head, 'eyes', light, true);
-  mount(p.body, 'vestments', robes);
+  mount(p.body, 'vestments', robes, false, clock ? 'metal' : 'cloth');
 }
 
 /** Separate finger fans: slab-cut basalt on the gargoyle, scalloped membranes on the lion. */
@@ -308,32 +371,17 @@ function wings(p: CreatureRigParts, mount: Mount, stone: boolean) {
     const hinge = pivot(p.body, 0.32 * s, stone ? 1.09 : 1.18, -0.19);
     if (s < 0) p.leftWing = hinge;
     else p.rightWing = hinge;
-    const g = new Relief();
-    const wrist = new V(0.71 * s, 1.114, -0.253);
-    g.taper(new V(), wrist, 0.164, 0.124, stone ? iron : leather);
-    g.taper(wrist, new V(0.88 * s, 1.401, -0.17), 0.125, 0, stone ? '#878898' : bronze);
-    let last = new V();
-    for (let j = 0; j < 5; j++) {
-      const u = j / 4;
-      const tip = new V(
-        s * (0.19 + (stone ? 1.1 : 1.68) * u),
-        -0.36 + 1.24 * u * u,
-        -0.59 - 0.27 * Math.sin(u * Math.PI),
-      );
-      const notch = last
-        .clone()
-        .lerp(tip, 0.5)
-        .lerp(wrist, stone ? 0.32 : 0.153);
-      const color = stone ? (j % 2 ? '#595867' : '#393949') : j % 2 ? '#9a3046' : '#75243c';
-      for (const [a, b] of [
-        [last, notch],
-        [notch, tip],
-      ] as const)
-        g.piece(new THREE.BufferGeometry().setFromPoints([wrist, a, b, b, a, wrist]), color);
-      g.taper(wrist, tip, stone ? 0.115 : 0.066, 0.018, stone ? '#737481' : '#39182a');
-      last = tip;
-    }
-    mount(hinge, stone ? 'basalt-pinions' : 'bat-wing', g);
+    const wing = sail(
+      s,
+      stone ? 1.29 : 1.87,
+      stone ? 1.09 : 1.177,
+      stone ? iron : leather,
+      stone ? '#92939c' : bronze,
+      stone ? ['#595867', '#393949'] : ['#9a3046', '#75243c'],
+    );
+    mount(hinge, stone ? 'basalt-pinions' : 'bat-wing', wing.frame, false, stone ? 'stone' : 'character');
+    const web = mount(hinge, 'web', wing.skin, false, stone ? 'stone' : 'cloth');
+    (web.material as THREE.Material).side = THREE.DoubleSide;
   }
 }
 
@@ -376,9 +424,15 @@ function hunched(p: CreatureRigParts, mount: Mount, stone: boolean) {
       claws = new Relief();
     const elbow = new V(s * 0.293, -0.397, 0.218),
       wrist = new V(s * (stone ? -0.04 : 0.28), stone ? -0.764 : -1.083, 0.68);
-    claws.piece(rock(0.332, 0.323, 0.361), hide);
-    claws.taper(new V(), elbow, 0.244, 0.155, hide);
-    claws.taper(elbow, wrist, 0.208, 0.117, hide);
+    const mass = stone ? 1 : 1 + s * 0.114;
+    trunk.piece(
+      rock(0.312 * mass, 0.279, 0.186)
+        .rotateZ(0.24 * s)
+        .translate(0.245 * s, y - 0.162, 0.301),
+      hide,
+    );
+    claws.piece(rock(0.332 * mass, 0.323 * mass, 0.361), hide);
+    claws.curve([new V(), elbow, wrist], [0.244 * mass, 0.187, 0.122], hide, 7, 7);
     claws.piece(rock(0.211, 0.147, 0.164).translate(wrist.x, wrist.y, wrist.z), hide);
     talons(claws, wrist, dark, stone ? 0.278 : 0.461);
     mount(arm, 'hooked-claws', claws);
@@ -390,7 +444,7 @@ function hunched(p: CreatureRigParts, mount: Mount, stone: boolean) {
   }
   mount(head, 'snarl', face);
   mount(head, 'gaze', glare, true);
-  mount(p.body, 'hump', trunk);
+  mount(p.body, 'hump', trunk, false, stone ? 'stone' : 'character');
   mount(p.body, stone ? 'amber-veins' : 'vitality', veins, true);
   if (!stone) rising(p, mount, glow, 'steam', 1.597);
 }
@@ -419,6 +473,7 @@ function manticore(p: CreatureRigParts, mount: Mount) {
   for (const s of sides) {
     for (const z of [-0.714, 0.531]) {
       const knee = new V(s * 0.5, 0.499, z - 0.164);
+      body.piece(rock(0.24, 0.325, 0.264, 6).translate(s * 0.429, 0.874, z), hide);
       body.taper(new V(s * 0.316, 0.96, z), knee, z < 0 ? 0.332 : 0.243, 0.161, hide);
       body.taper(knee, new V(s * 0.541, 0.159, z + 0.047), 0.156, 0.121, mane);
       body.piece(rock(0.199, 0.158, 0.26).translate(0.541 * s, 0.121, z + 0.132), hide);
@@ -439,7 +494,11 @@ function manticore(p: CreatureRigParts, mount: Mount) {
     prev = tip;
   }
   tail.piece(rock(0.209, 0.213, 0.205).translate(prev.x, prev.y, prev.z), bronze);
-  tail.taper(prev, prev.clone().add(new V(-0.28, -0.41, 0.422)), 0.152, 0, gold);
+  tail.curve(
+    [prev, prev.clone().add(new V(-0.23, -0.097, 0.299)), prev.clone().add(new V(-0.28, -0.41, 0.422))],
+    [0.152, 0.095, 0],
+    gold,
+  );
   mount(p.tail, 'segmented-stinger', tail);
   mount(head, 'lion-mane', lion);
   mount(head, 'gaze', gaze, true);
@@ -486,13 +545,12 @@ function elemental(p: CreatureRigParts, mount: Mount) {
       const h = 0.797 + 0.261 * Math.cos(2.8 * j);
       const foot = new V(0.21 * Math.sin(a), 0, 0.21 * Math.cos(a));
       const bend = new V(0.494 * Math.sin(a + 0.57), 0.453, 0.494 * Math.cos(a + 0.57));
-      whorl.taper(foot, bend, 0.168, 0.19, j % 2 ? blood : fire);
-      whorl.taper(
-        bend,
-        new V(0.631 * Math.sin(a + 1.43), h + 0.29, 0.631 * Math.cos(a + 1.43)),
-        0.192,
-        0,
+      whorl.curve(
+        [foot, bend, new V(0.631 * Math.sin(a + 1.43), h + 0.29, 0.631 * Math.cos(a + 1.43))],
+        [0.139, 0.19, 0],
         j % 2 ? fire : gold,
+        5,
+        5,
       );
     }
     const axis = pivot(p.body, 0, 0.061 + i * 0.344, 0);
@@ -554,13 +612,18 @@ function ossuary(p: CreatureRigParts, mount: Mount) {
   p.animateDetails = (t) => heart.scale.setScalar(0.908 + 0.106 * Math.sin(4.222 * t));
   for (let j = 0; j < 5; j++) {
     const r = 0.422 + j * 0.056;
-    bones.piece(
-      new THREE.TorusGeometry(r, 0.054, 5, 16)
-        .rotateX(Math.PI / 2)
-        .scale(1, 1, 0.853)
-        .rotateX(0.232)
-        .translate(0, 1.323 + j * 0.172, 0),
+    bones.curve(
+      [
+        new V(-r, 1.306 + j * 0.172, 0),
+        new V(0, 1.374 + j * 0.172, -r * 0.851),
+        new V(r, 1.29 + j * 0.172, 0),
+        new V(0.04, 1.219 + j * 0.172, r * 0.85),
+        new V(-r, 1.306 + j * 0.172, 0),
+      ],
+      [0.057, 0.067, 0.048, 0.051, 0.057],
       ivory,
+      16,
+      5,
     );
   }
   bones.piece(gem(0.101, 0.475, 0.103).rotateX(0.23).translate(0, 1.562, 0.461), ivory);
@@ -619,39 +682,76 @@ function hydra(p: CreatureRigParts, mount: Mount) {
         .rotateY((i * TAU) / 18),
       i % 2 ? scale : dark,
     );
+  coils.piece(rock(0.879, 0.462, 0.781, 10).translate(0, 0.537, 0), scale);
   mount(p.body, 'coils', coils);
+  p.tail = pivot(p.body, 0, 0.448, -0.73);
+  const tail = new Relief();
+  const lash = [new V(), new V(0.67, -0.107, -0.437), new V(1.186, -0.193, -0.252), new V(1.41, 0.138, 0.171)];
+  tail.curve(lash, [0.31, 0.205, 0.106, 0], scale, 12, 8);
+  const line = new THREE.CatmullRomCurve3(lash);
+  for (let i = 1; i <= 7; i++) {
+    const v = line.getPoint(i / 8);
+    tail.piece(
+      gem(0.095, 0.188, 0.127)
+        .rotateZ(-0.49)
+        .translate(v.x, v.y + 0.29 - i * 0.026, v.z),
+      dark,
+    );
+  }
+  mount(p.tail, 'ridged-tail', tail);
   const necks: THREE.Group[] = [];
-  for (const s of [-1, 0, 1]) {
-    const axis = pivot(p.body, s * 0.351, 0.553, 0);
+  // Retain the three original neck pivots; two lower outriders strike from ahead of the coils.
+  for (const s of [-2, -1, 0, 1, 2]) {
+    const outer = Math.abs(s) === 2;
+    const axis = pivot(p.body, s * 0.317, 0.553, outer ? 0.293 : -0.137);
     const neck = new Relief(),
       maw = new Relief(),
       venom = new Relief();
-    const h = s ? 1.142 : 1.817;
-    const path = new THREE.CatmullRomCurve3([
+    const h = 1.817 - 0.372 * Math.abs(s) + s * 0.044;
+    const knots = [
       new V(),
-      new V(s * 0.539, 0.44, -0.393),
-      new V(s * 0.79, h * 0.811, -0.177),
-      new V(s * 0.683, h, 0.259),
-    ]);
-    let last = path.getPoint(0);
-    for (let i = 1; i <= 9; i++) {
-      const v = path.getPoint(i / 9),
-        r = 0.299 - 0.012 * i;
-      neck.taper(last, v, r + 0.026, r, i % 2 ? scale : dark);
-      neck.piece(gem(r * 0.79, 0.16, 0.114).translate(v.x, v.y, v.z + r * 0.802), belly);
-      neck.taper(v, new V(v.x + s * 0.144, v.y + 0.237, v.z - 0.413), 0.131, 0, dark);
-      last = v;
+      new V(s * 0.291 + 0.095, h * 0.334, -0.317),
+      new V(s * 0.473 - 0.07, h * 0.781, -0.239),
+      new V(s * 0.406, h, 0.319),
+    ];
+    const path = new THREE.CatmullRomCurve3(knots);
+    const last = path.getPoint(1);
+    neck.curve(knots, [0.26, 0.222, 0.178, 0.145], scale, 13, 9);
+    for (let i = 1; i < 8; i++) {
+      const v = path.getPoint(i / 8),
+        r = 0.26 - 0.014 * i;
+      neck.piece(gem(r * 0.79, 0.161, 0.081).translate(v.x, v.y, v.z + r * 0.883), belly);
+      neck.piece(
+        gem(0.081, 0.181, 0.139)
+          .rotateX(-0.69)
+          .translate(v.x, v.y + 0.068, v.z - r),
+        dark,
+      );
     }
-    mount(axis, `neck:${s}`, neck);
+    mount(axis, outer ? `flank-neck:${s}` : `neck:${s}`, neck);
     const face = pivot(axis, last.x, last.y, last.z);
-    face.rotation.y = -s * 0.36;
+    face.scale.setScalar(outer ? 0.821 : s ? 0.91 : 1);
+    face.rotation.y = -s * 0.152;
+    face.rotation.x = outer ? -0.062 : 0.072;
     maw.piece(rock(0.341, 0.256, 0.417), scale);
     maw.piece(rock(0.284, 0.141, 0.379).translate(0, -0.017, 0.339), scale);
     maw.piece(rock(0.259, 0.093, 0.414).rotateX(0.284).translate(0, -0.329, 0.298), dark);
     maw.piece(rock(0.216, 0.063, 0.322).rotateX(0.284).translate(0, -0.28, 0.338), blood);
     eyes(venom, acid, 0.206, 0.097, 0.294);
     for (const d of sides) {
-      maw.taper(new V(0.173 * d, 0.102, 0.088), new V(0.433 * d, 0.456, -0.436), 0.124, 0, dark);
+      maw.curve(
+        [new V(0.173 * d, 0.102, 0.088), new V(0.345 * d, 0.28, -0.093), new V(0.401 * d, 0.456, -0.436)],
+        [0.124, 0.076, 0],
+        dark,
+        5,
+        6,
+      );
+      maw.piece(
+        gem(0.138, 0.057, 0.146)
+          .rotateZ(d * 0.42)
+          .translate(d * 0.212, 0.174, 0.246),
+        dark,
+      );
       for (let i = 0; i < 3; i++)
         maw.taper(
           new V(0.189 * d, -0.087, 0.273 + i * 0.137),
@@ -669,7 +769,7 @@ function hydra(p: CreatureRigParts, mount: Mount) {
   }
   p.animateDetails = (t) => {
     for (const [i, n] of necks.entries()) {
-      const a = t * 1.684 + i * 2.094;
+      const a = t * 1.684 + (i * TAU) / 5;
       n.rotation.set(0.128 * Math.sin(a), 0.216 * Math.cos(a), 0.118 * Math.sin(a * 1.264));
     }
   };
@@ -716,7 +816,7 @@ function marshal(p: CreatureRigParts, mount: Mount) {
         j === 1 ? blood : iron,
       );
     g.taper(new V(0.102 * s, 0.097, 0), new V(0.343 * s, 0.534, 0.019), 0.129, 0, ink);
-    mount(arm, 'black-plate', g);
+    mount(arm, 'black-plate', g, false, 'metal');
     if (s < 0) continue;
     const hilt = pivot(arm, wrist.x, wrist.y, wrist.z);
     hilt.rotation.set(0.278, 0, -0.304);
@@ -738,7 +838,15 @@ function marshal(p: CreatureRigParts, mount: Mount) {
         );
       }
     }
-    mount(hilt, 'runeblade', blade);
+    for (const d of sides)
+      blade.curve(
+        [new V(0, 0.21, 0), new V(d * 0.245, 0.229, 0), new V(d * 0.38, 0.384, -0.017)],
+        [0.07, 0.062, 0],
+        gold,
+        5,
+        6,
+      );
+    mount(hilt, 'runeblade', blade, false, 'metal');
     const flame = mount(hilt, 'flaming-runes', runes, true);
     p.animateDetails = (t) => {
       flame.scale.x = 1.036 + 0.058 * Math.sin(t * 9);
@@ -746,7 +854,8 @@ function marshal(p: CreatureRigParts, mount: Mount) {
   }
   mount(p.head, 'horned-helm', helm);
   mount(p.head, 'blazing-visor', visor, true);
-  mount(p.body, 'cuirass', armor);
+  armor.piece(new THREE.TorusGeometry(0.417, 0.049, 5, 18).rotateX(1.57).translate(0, 1.82, 0), bronze);
+  mount(p.body, 'cuirass', armor, false, 'metal');
 }
 
 export function createBestiaryCharacter(

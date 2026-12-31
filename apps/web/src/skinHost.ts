@@ -71,7 +71,8 @@ export class SkinHost {
   private state: SkinHostState;
   private readonly listeners = new Set<() => void>();
   private running: Promise<void> | null = null;
-  private current: { renderer: Renderer; el: HTMLElement } | null = null;
+  private current: { renderer: Renderer; el: HTMLElement; attached: boolean } | null = null;
+  private readonly lifetime = new AbortController();
   private readonly disposedRenderers = new WeakSet<Renderer>();
   private disposed = false;
   private mood?: SceneMood;
@@ -163,7 +164,7 @@ export class SkinHost {
       const loaded = await this.d.load(id);
       if (!this.disposed) await this.swap(loaded);
     } catch (e) {
-      this.fail(e, id);
+      if (!this.disposed) this.fail(e, id);
     }
     if (this.disposed) this.teardown();
   }
@@ -173,6 +174,7 @@ export class SkinHost {
     this.teardown();
     this.set({ active: loaded, renderer: undefined, ready: false, error: undefined });
     let started = await this.start(loaded.module);
+    if (this.disposed) return;
     if (started.kind === 'failed' && !loaded.fallback) {
       console.error(`[hub] skin ${id}: renderer failed, using the fallback renderer`, started.error);
       const module = await this.d.fallback(loaded.entry);
@@ -180,7 +182,7 @@ export class SkinHost {
       this.set({ active: { entry: loaded.entry, module, fallback: 'initError', error: errText(started.error) } });
       started = await this.start(module);
     }
-    if (started.kind === 'stale') return;
+    if (this.disposed || started.kind === 'stale') return;
     if (started.kind === 'failed') {
       console.error(`[hub] skin ${id}: fallback renderer failed`, started.error);
       this.set({ error: errText(started.error) });
@@ -196,15 +198,15 @@ export class SkinHost {
     if (this.disposed) return { kind: 'stale' };
     const el = this.d.mount();
     let renderer: WorldRenderer | undefined;
-    let attached = false;
     try {
       renderer = m.createRenderer({
+        signal: this.lifetime.signal,
         container: el,
         session,
         assetsBase: this.d.assetsBase,
         quality: this.d.quality,
       });
-      this.current = { renderer, el };
+      this.current = { renderer, el, attached: false };
       await renderer.init();
       if (this.disposed) {
         this.teardown();
@@ -216,14 +218,12 @@ export class SkinHost {
       renderer.setNpcSpeed?.(this.state.npcSpeed);
       renderer.sync(session.getState());
       renderer.setOverlay(session.input.snapshot().overlay);
-      attached = true;
+      this.current.attached = true;
       session.presentation.attach(renderer);
       return { kind: 'ready', renderer };
     } catch (error) {
-      if (attached) session.presentation.attach(null);
-      if (renderer) this.disposeRenderer(renderer);
-      this.current = null;
-      this.d.unmount(el);
+      if (renderer) this.teardown();
+      else this.d.unmount(el);
       return { kind: 'failed', error };
     }
   }
@@ -251,7 +251,7 @@ export class SkinHost {
     if (!c) return;
     this.current = null;
     try {
-      this.d.session.presentation.attach(null);
+      if (c.attached) this.d.session.presentation.attach(null);
     } finally {
       this.disposeRenderer(c.renderer);
       this.d.unmount(c.el);
@@ -265,10 +265,15 @@ export class SkinHost {
       const r = this.state.ready ? this.state.renderer : undefined;
       return r && !ownsInput(r) ? r : undefined;
     };
-    const local = (r: Renderer, e: PointerEvent) => {
-      const b = el.getBoundingClientRect();
-      return r.pick(e.clientX - b.left, e.clientY - b.top);
+    let bounds = el.getBoundingClientRect();
+    const measure = () => {
+      bounds = el.getBoundingClientRect();
     };
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
+    observer?.observe(el);
+    window.addEventListener('scroll', measure, true);
+    window.addEventListener('resize', measure);
+    const local = (r: Renderer, e: PointerEvent) => r.pick(e.clientX - bounds.left, e.clientY - bounds.top);
     const modsOf = (e: PointerEvent) => ({
       shift: e.shiftKey,
       ctrl: e.ctrlKey,
@@ -295,6 +300,14 @@ export class SkinHost {
       tap = undefined;
       if (session.input.snapshot().touchPreview) session.input.clearHover?.();
     };
+    const cancelHover = () => {
+      pending = null;
+      live()?.cancelHover?.();
+    };
+    const leave = () => {
+      cancelHover();
+      if (!fingers.size && !session.input.snapshot().touchPreview) session.input.clearHover?.();
+    };
     const onMove = (e: PointerEvent) => {
       if (e.pointerType === 'touch') {
         if (tap && Math.hypot(e.clientX - tap.clientX, e.clientY - tap.clientY) >= TOUCH_PAN_THRESHOLD_PX) abandon();
@@ -303,16 +316,20 @@ export class SkinHost {
       if (rightDown && e.pointerId === rightDown.id && !rightDown.moved) {
         if (Math.hypot(e.clientX - rightDown.x, e.clientY - rightDown.y) >= DRAG_THRESHOLD_PX) {
           rightDown.moved = true;
+          leave();
         }
       }
+      if (rightDown?.moved || e.buttons & 6 || (e.altKey && e.buttons)) return;
+      const r = live();
+      if (r?.queueHover) return r.queueHover(e.clientX - bounds.left, e.clientY - bounds.top);
       pending = e;
       if (!raf) raf = requestAnimationFrame(flush);
     };
     const onDown = (e: PointerEvent) => {
       const r = live();
       if (!r) return;
+      cancelHover();
       if (e.pointerType === 'touch') {
-        pending = null;
         fingers.add(e.pointerId);
         if (fingers.size !== 1 || !e.isPrimary) return abandon();
         tap = e;
@@ -326,9 +343,8 @@ export class SkinHost {
         }, 480);
         return;
       }
+      if (e.button === 1 || (e.button === 0 && e.altKey)) return leave();
       if (e.button === 0) {
-        // Alt+Left-drag зарезервирован под панорамирование камеры.
-        if (e.altKey) return;
         session.input.pointerDown(local(r, e), 'left', modsOf(e));
         return;
       }
@@ -368,6 +384,7 @@ export class SkinHost {
       if (rightDown && e.pointerId === rightDown.id) rightDown = null;
     };
     const onMenu = (e: Event) => e.preventDefault();
+    el.addEventListener('pointerleave', leave);
     el.addEventListener('pointermove', onMove);
     el.addEventListener('pointerdown', onDown);
     window.addEventListener('pointerup', onUp);
@@ -376,6 +393,11 @@ export class SkinHost {
     el.addEventListener('lostpointercapture', onCancel);
     el.addEventListener('contextmenu', onMenu);
     return () => {
+      cancelHover();
+      observer?.disconnect();
+      window.removeEventListener('scroll', measure, true);
+      window.removeEventListener('resize', measure);
+      el.removeEventListener('pointerleave', leave);
       if (raf) cancelAnimationFrame(raf);
       rightDown = null;
       el.removeEventListener('pointermove', onMove);
@@ -389,12 +411,13 @@ export class SkinHost {
     };
   }
 
-  /** Освободить всё. Если идёт `init`, рендер освобождается сразу после него (без `dispose` посреди загрузки). */
+  /** Прервать загрузку сразу. Рендеры без поддержки сигнала освобождаются по завершении `init`. */
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
     for (const off of this.offs) off();
-    if (!this.running) this.teardown();
+    if (this.current?.attached) this.teardown();
+    this.lifetime.abort();
     this.listeners.clear();
   }
 }

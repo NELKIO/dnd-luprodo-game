@@ -1,5 +1,5 @@
 /**
- * Stylized low-poly procedural 3D creatures for:
+ * Articulated procedural 3D creatures for:
  * - Polymorph & Moon Druid L6+ Beast Forms (`polarBear`, `brownBear`, `giantApe`, `giantCrocodile`,
  *   `giantEagle`, `sheep`, `frog`, `trex`, `tyrannosaurusRex`, `giantConstrictor`),
  * - All 9 Level 2–4 Summons (`guardianOfFaith`, `faithfulHound`, `giantInsect`, `aberrantSpirit`,
@@ -10,6 +10,7 @@
  */
 import type { Creature } from '@luprodo/rules';
 import * as THREE from 'three';
+import { mergeSimple } from '../buildMap';
 import type { MaterialFactory, MaterialKind } from '../materials/palette';
 import { cloneSurface } from '../materials/surfaces';
 import { SpellGeometry, sanitizeGeometryNormals, TAU } from '../vfx/spellGeometry';
@@ -24,6 +25,7 @@ import {
 } from './animator';
 import { legendaryAura } from './legendaryAura';
 import type { CharacterDef, CharacterView } from './loadCharacter';
+import { contour, gem, pivot, Relief, rock, sail, sweep } from './relief';
 
 export type ProceduralBeastForm =
   | 'polarBear'
@@ -63,6 +65,8 @@ export type ProceduralSummonId =
 
 const SUMMON_ALIASES: Readonly<Record<string, ProceduralSummonId>> = {
   youngObsidianDragon: 'youngObsidianDragon',
+  obsidianDragon: 'youngObsidianDragon',
+  'proc:obsidianDragon': 'youngObsidianDragon',
   'proc:dragonObsidian': 'youngObsidianDragon',
   draconicSpirit: 'draconicSpirit',
   celestialSpirit: 'celestialSpirit',
@@ -181,6 +185,7 @@ export interface CreatureRigParts {
   body: THREE.Object3D;
   baseY: number;
   head?: THREE.Object3D;
+  jaw?: THREE.Object3D;
   leftArm?: THREE.Object3D;
   rightArm?: THREE.Object3D;
   leftWing?: THREE.Object3D;
@@ -197,6 +202,8 @@ export interface CreatureRigParts {
   hoverAmp?: number;
   wingSpeed?: number;
   spectral?: boolean;
+  /** Only rigs whose unanimated sibling meshes can be baked into the pivot. */
+  batchRigid?: boolean;
   fadeMats: FadeMatEntry[];
 }
 
@@ -212,7 +219,7 @@ interface ProcOneShot {
   resolveDone: () => void;
 }
 
-/** Articulated procedural animator for all stylized low-poly beasts & summons. */
+/** Articulated procedural animator for all stylized beasts & summons. */
 export class ProceduralCreatureAnimator implements CharacterAnimator {
   private base: BaseState = 'idle';
   private current: AnimState = 'idle';
@@ -375,6 +382,18 @@ export class ProceduralCreatureAnimator implements CharacterAnimator {
     if (p.rightWing) p.rightWing.rotation.z = -0.22 - wingBeat;
 
     // Reset sub-limbs to neutral before applying base / one-shot pose.
+    if (p.jaw) {
+      const bite = this.oneShot;
+      const opening =
+        bite &&
+        (bite.state === 'beast_roar' ||
+          bite.state === 'attack_heavy' ||
+          bite.state === 'attack_melee' ||
+          bite.state === 'cast')
+          ? Math.sin((Math.PI * bite.elapsed) / bite.duration)
+          : 0;
+      p.jaw.rotation.x = 0.14 + 0.034 * Math.sin(t * 2.4) + opening * 0.38;
+    }
     if (p.head) p.head.rotation.set(Math.sin(t * 1.8) * 0.05, Math.sin(t * 1.1) * 0.08, 0);
     if (p.leftArm) p.leftArm.rotation.set(0, 0, 0);
     if (p.rightArm) p.rightArm.rotation.set(0, 0, 0);
@@ -566,6 +585,7 @@ export interface Builder {
     side?: THREE.Side;
     depthWrite?: boolean;
     vfx?: boolean;
+    kind?: MaterialKind;
   }): THREE.Material;
   mesh(
     parent: THREE.Object3D,
@@ -584,7 +604,7 @@ export function makeBuilder(
   keyPrefix: string,
   onMesh?: (kind: MaterialKind, mesh: THREE.Mesh) => void,
 ): { model: THREE.Group; body: THREE.Group; b: Builder } {
-  const geometries: THREE.BufferGeometry[] = [];
+  const geometries = new Set<THREE.BufferGeometry>();
   const ownedMaterials: THREE.Material[] = [];
   const fadeMats: FadeMatEntry[] = [];
   const meshes: THREE.Mesh[] = [];
@@ -599,7 +619,7 @@ export function makeBuilder(
     trackGeo<T extends THREE.BufferGeometry>(g: T): T {
       if (!g.getAttribute('normal')) g.computeVertexNormals();
       sanitizeGeometryNormals(g);
-      geometries.push(g);
+      geometries.add(g);
       return g;
     },
     trackMat<T extends THREE.Material>(m: T, baseOpacity = 1, baseEmissiveIntensity = 0): T {
@@ -613,7 +633,7 @@ export function makeBuilder(
         : 0;
       const m = cloneSurface(
         mats.get({
-          kind: opts.vfx ? 'vfx' : 'character',
+          kind: opts.kind ?? (opts.vfx ? 'vfx' : 'character'),
           color: opts.color,
           ...(opts.emissive ? { emissive: opts.emissive, emissiveIntensity: safeEm } : {}),
           roughness: THREE.MathUtils.clamp(opts.roughness ?? 0.72, 0.08, 1),
@@ -639,7 +659,7 @@ export function makeBuilder(
     mesh(parent, name, geo, mat, pos, rot, outline = true) {
       if (!geo.getAttribute('normal')) geo.computeVertexNormals();
       sanitizeGeometryNormals(geo);
-      geometries.push(geo);
+      geometries.add(geo);
       const m = new THREE.Mesh(geo, mat);
       m.name = `${keyPrefix}:${name}`;
       if (pos) m.position.set(pos[0], pos[1], pos[2]);
@@ -650,11 +670,62 @@ export function makeBuilder(
       parent.add(m);
       if (outline) {
         meshes.push(m);
-        onMesh?.('character', m);
       }
       return m;
     },
     finalize(id, key, def, height, parts) {
+      // Only bake opaque, single-colour siblings of a rigid pivot. Never consume a
+      // moving mesh (notably gear and tail pivots), a colour relief, or a child rig.
+      if (parts.batchRigid && !parts.animateDetails) {
+        const moving = new Set([
+          parts.head,
+          parts.leftArm,
+          parts.rightArm,
+          parts.leftWing,
+          parts.rightWing,
+          parts.tail,
+          parts.jaw,
+          parts.mantle,
+          parts.halo,
+          ...(parts.gears ?? []),
+          ...(parts.tentacles ?? []),
+        ]);
+        const batches = new Map<string, THREE.Mesh[]>();
+        for (const m of meshes) {
+          if (
+            moving.has(m) ||
+            m.children.length ||
+            Array.isArray(m.material) ||
+            m.material.transparent ||
+            m.geometry.hasAttribute('color')
+          )
+            continue;
+          const id = `${m.parent?.id}:${m.material.id}`;
+          const batch = batches.get(id) ?? [];
+          batch.push(m);
+          batches.set(id, batch);
+        }
+        for (const batch of batches.values()) {
+          const first = batch[0];
+          if (!first || batch.length < 2) continue;
+          // Keep the first part's local anchor (e.g. the upper canine) intact.
+          first.updateMatrix();
+          const toLocal = first.matrix.clone().invert();
+          const combined = mergeSimple(
+            batch.map((m) => {
+              m.updateMatrix();
+              geometries.delete(m.geometry);
+              if (m !== first) {
+                m.removeFromParent();
+                meshes.splice(meshes.indexOf(m), 1);
+              }
+              return m.geometry.applyMatrix4(new THREE.Matrix4().multiplyMatrices(toLocal, m.matrix));
+            }),
+          );
+          first.geometry = b.trackGeo(combined);
+        }
+      }
+      for (const m of meshes) onMesh?.('character', m);
       parts.fadeMats = fadeMats;
       // Epic rigs are scaled by the model node. Normalize once here so overlays don't scale twice.
       if (key.startsWith('summon:')) parts.aura = legendaryAura(body, key.slice(7), height / model.scale.y);
@@ -692,7 +763,7 @@ export function makeBuilder(
         dispose() {
           animator.dispose();
           for (const g of geometries) g.dispose();
-          geometries.length = 0;
+          geometries.clear();
           for (const m of ownedMaterials) m.dispose();
           ownedMaterials.length = 0;
         },
@@ -747,6 +818,303 @@ export function addRuneRing(
   return halo;
 }
 
+const V = THREE.Vector3;
+const dragonColors = {
+  obsidian: {
+    hide: '#37304c',
+    shadow: '#151425',
+    ridge: '#7957ad',
+    plate: '#8976a6',
+    horn: '#b5a3e6',
+    sail: '#542875',
+    web: '#321d5d',
+    fire: '#bc59ff',
+    eye: '#fed7ff',
+  },
+  spirit: {
+    hide: '#288aa4',
+    shadow: '#15415e',
+    ridge: '#49cbdf',
+    plate: '#8ddddf',
+    horn: '#dbffff',
+    sail: '#59c7d5',
+    web: '#3667b8',
+    fire: '#21bdf2',
+    eye: '#cbffff',
+  },
+  crimson: {
+    hide: '#b01e30',
+    shadow: '#551323',
+    ridge: '#e74a35',
+    plate: '#ce8232',
+    horn: '#ffe4a1',
+    sail: '#db372b',
+    web: '#9d1630',
+    fire: '#ff500e',
+    eye: '#ffdc52',
+  },
+  gold: {
+    hide: '#e2a53e',
+    shadow: '#814326',
+    ridge: '#ffce5c',
+    plate: '#fff0af',
+    horn: '#fff8d5',
+    sail: '#f7c04e',
+    web: '#dd7631',
+    fire: '#ff951a',
+    eye: '#fffccb',
+  },
+  magma: {
+    hide: '#442c39',
+    shadow: '#1e1928',
+    ridge: '#7e413a',
+    plate: '#b24b24',
+    horn: '#ffb33a',
+    sail: '#9a2c25',
+    web: '#5e1d30',
+    fire: '#ff4308',
+    eye: '#fff58a',
+  },
+};
+
+/** Shared dragon anatomy in a 2.7-unit authoring space. Each variant keeps its own
+ * footprint; scale the skeleton, never the collider, ground seal or legendary aura. */
+export function sculptDragon(b: Builder, parts: CreatureRigParts, type: keyof typeof dragonColors) {
+  const c = dragonColors[type],
+    magma = type === 'magma',
+    glass = type === 'obsidian';
+  const adult = type === 'gold' || type === 'crimson';
+  const body = pivot(parts.body, 0, 0, 0);
+  if (adult) body.scale.set(1.19, 1.25, 1.36);
+  parts.wingSpeed = adult || magma ? 1.45 : 1.6;
+  parts.hoverAmp = magma ? 0.016 : adult ? 0.055 : 0.07;
+  const scales = b.mat({
+    color: '#ffffff',
+    roughness: glass ? 0.26 : magma ? 0.55 : 0.39,
+    metalness: glass ? 0.64 : 0.28,
+  });
+  const trim = b.mat({ kind: 'metal', color: '#ffffff', roughness: 0.34, metalness: 0.57 });
+  const skin = b.mat({
+    color: '#ffffff',
+    side: THREE.DoubleSide,
+    roughness: glass ? 0.28 : 0.52,
+    metalness: glass ? 0.47 : 0.1,
+    emissive: c.web,
+    emissiveIntensity: 0.24,
+  });
+  const light = b.mat({ kind: 'vfx', color: '#ffffff', emissive: c.fire, emissiveIntensity: 0.87 });
+  for (const mat of [scales, trim, skin, light]) mat.vertexColors = true;
+  const cast = (parent: THREE.Object3D, name: string, g: Relief, mat = scales) =>
+    b.mesh(parent, name, g.build(), mat, undefined, undefined, mat !== light);
+  const trunk = new Relief(),
+    armour = new Relief(),
+    veins = new Relief();
+  trunk.piece(rock(0.68, 0.64, 1.21, 12).translate(0, 1.01, -0.13), c.shadow);
+  trunk.piece(rock(0.72, 0.72, 0.79, 12).translate(0, 1.13, 0.38), c.hide);
+  const spine = [new V(0, 1.16, 0.45), new V(0, 1.49, 0.77), new V(0, 1.89, 0.8), new V(0, 2.1, 1.11)];
+  trunk.curve(spine, [0.58, 0.46, 0.34, 0.275], c.hide, 12, 12);
+  // Pectoral chevrons continue up the concave throat.
+  for (let i = 0; i < 7; i++) {
+    const y = 0.69 + i * 0.19,
+      z = 1.01 + 0.177 * Math.sin(i * 0.45) + 0.011 * i;
+    armour.piece(
+      rock(0.44 - i * 0.039, 0.161, 0.097, 6)
+        .rotateX(0.18)
+        .translate(0, y, z),
+      i % 2 ? c.plate : c.horn,
+    );
+    for (const s of [-1, 1]) {
+      const a = new V(s * (0.37 - i * 0.032), y, z + 0.024);
+      const k = new V(s * (0.48 - i * 0.04), y + 0.084, z - 0.18);
+      veins.stroke(a, k, 0.021, c.fire);
+      if (magma) veins.stroke(k, k.clone().add(new V(0.044 * s, -0.037, -0.16)), 0.016, c.eye);
+    }
+    const h = (glass ? 0.39 : 0.28) + 0.07 * Math.sin(i * 1.6);
+    armour.piece(
+      gem(0.127, h, 0.211)
+        .rotateX(-0.56)
+        .translate(0, 1.36 + 0.102 * i, -1.02 + i * 0.253),
+      i % 2 ? c.ridge : c.shadow,
+    );
+  }
+  veins.piece(gem(0.174, 0.297, 0.092).translate(0, 1.32, 1.304), c.fire);
+  veins.piece(gem(0.086, 0.189, 0.04).translate(0, 1.32, 1.379), c.eye);
+  for (const s of [-1, 1]) {
+    for (const z of [-0.67, 0.49]) {
+      const x = s * (z < 0 ? 0.772 : 0.668);
+      const hip = new V(x * 0.69, 1.09, z);
+      const knee = new V(x, 0.69, z + (z < 0 ? 0.24 : -0.15));
+      const hock = new V(x * 1.09, 0.42, z + (z < 0 ? -0.15 : -0.04));
+      const foot = new V(x * 1.06, 0.14, z + 0.17);
+      trunk.curve([hip, knee, hock, foot], [z < 0 ? 0.33 : 0.264, 0.211, 0.142, 0.126], c.hide, 8, 7);
+      trunk.piece(rock(0.323, 0.43, z < 0 ? 0.43 : 0.313).translate(hip.x, hip.y, z), c.hide);
+      trunk.piece(rock(0.209, 0.137, 0.263, 6).translate(foot.x, foot.y, foot.z), c.shadow);
+      for (let j = -1; j <= 1; j++)
+        armour.taper(
+          new V(foot.x + j * 0.108, 0.14, foot.z + 0.137),
+          new V(foot.x + j * 0.175, 0.035, foot.z + 0.412 - 0.05 * Math.abs(j)),
+          0.078,
+          0,
+          c.horn,
+        );
+    }
+    for (let i = 0; i < 5; i++) {
+      const x = s * (0.614 + 0.088 * Math.sin(i * 0.82)),
+        z = 0.56 - 0.315 * i;
+      armour.piece(gem(0.135, 0.236, 0.306).rotateX(-0.53).translate(x, 1.27, z), i % 2 ? c.ridge : c.hide);
+      if (magma) {
+        const v = new V(x, 1.48, z);
+        veins.stroke(v, v.clone().add(new V(s * 0.113, -0.173, 0.081)), 0.028, c.fire);
+        veins.stroke(v, v.clone().add(new V(-s * 0.261, 0.128, -0.13)), 0.019, c.fire);
+      }
+    }
+    const hinge = pivot(body, s * 0.45, 1.43, 0.04);
+    if (s < 0) parts.leftWing = hinge;
+    else parts.rightWing = hinge;
+    const wing = sail(s, magma ? 2.77 : adult ? 2.54 : 2.13, 1.42, c.shadow, c.horn, [c.sail, c.web], c.fire);
+    cast(hinge, adult ? `wing-arm-${s}` : 'spar', wing.frame);
+    cast(hinge, magma ? `magma-wing:${s}` : adult ? `wing-mem-${s}` : 'wing', wing.skin, skin);
+    cast(hinge, `wing-veins:${s}`, wing.glow, light);
+  }
+  cast(body, magma ? 'basalt-scales' : adult ? 'torso' : 'haunches', trunk);
+  cast(body, glass ? 'obsidian-ridge' : 'belly', armour, trim);
+  cast(body, magma ? 'lava-veins' : 'throat-glow', veins, light);
+
+  const head = pivot(body, 0, 2.1, 1.11),
+    jaw = pivot(head, 0, -0.119, 0.077);
+  parts.head = head;
+  parts.jaw = jaw;
+  const face = new Relief(),
+    heat = new Relief(),
+    lower = new Relief();
+  face.piece(rock(0.424, 0.318, 0.451, 10), c.hide);
+  face.curve(
+    [new V(0, 0.026, 0.17), new V(0, 0.049, 0.44), new V(0, 0, 0.687), new V(0, 0.018, 0.804)],
+    [0.335, 0.256, 0.21, 0.023],
+    c.hide,
+    8,
+    9,
+  );
+  lower.piece(contour(0.414, 0.113, 0.684).translate(0, -0.076, 0.331), c.plate);
+  lower.piece(rock(0.181, 0.038, 0.316).translate(0, -0.019, 0.327), c.fire);
+  heat.piece(rock(0.163, 0.059, 0.226).translate(0, -0.186, 0.457), c.fire);
+  for (const s of [-1, 1]) {
+    const brow = new V(0.291 * s, 0.163, 0.32);
+    face.piece(
+      rock(0.134, 0.091, 0.07, 6)
+        .rotateZ(s * 0.41)
+        .translate(0.287 * s, 0.082, 0.314),
+      '#140d20',
+    );
+    heat.piece(
+      gem(0.101, 0.047, 0.05)
+        .rotateZ(s * 0.39)
+        .translate(0.29 * s, 0.084, 0.373),
+      c.eye,
+    );
+    face.curve(
+      [new V(s * 0.132, 0.169, 0.447), brow, new V(s * 0.426, 0.244, 0.117)],
+      [0.044, 0.096, 0.013],
+      c.ridge,
+      4,
+      6,
+    );
+    face.piece(
+      rock(0.043, 0.04, 0.061, 6)
+        .rotateX(0.49)
+        .translate(s * 0.113, 0.128, 0.713),
+      '#190e19',
+    );
+    for (let j = 0; j < 3; j++)
+      face.taper(
+        new V(s * (0.218 - 0.035 * j), -0.092, 0.404 + j * 0.139),
+        new V(s * (0.226 - 0.036 * j), -0.216 - (j === 2 ? 0.066 : 0), 0.38 + j * 0.139),
+        0.044,
+        0,
+        '#ffecbf',
+      );
+    face.curve(
+      [
+        new V(0.19 * s, 0.189, 0),
+        new V(s * 0.317, 0.354, -0.122),
+        new V(s * 0.376, 0.38, -0.409),
+        new V(s * 0.29, 0.596, adult ? -0.832 : -0.603),
+      ],
+      [0.144, 0.103, 0.071, 0],
+      magma ? c.shadow : c.horn,
+      9,
+      7,
+    );
+    for (let j = 0; j < (magma ? 3 : 2); j++) {
+      const y = 0.089 - j * 0.106;
+      face.taper(
+        new V(s * 0.282, y, 0.12),
+        new V(s * (0.635 - j * 0.069), y + 0.134 - j * 0.069, -0.39),
+        0.114,
+        0,
+        j ? c.ridge : c.plate,
+      );
+    }
+    if (magma)
+      heat.piece(
+        gem(0.067, 0.157, 0.089)
+          .rotateX(-0.61)
+          .translate(s * 0.324, 0.377, -0.15),
+        c.fire,
+      );
+  }
+  if (magma || glass)
+    for (let j = -1; j <= 1; j++)
+      face.piece(
+        gem(0.103, j ? 0.185 : 0.27, 0.127)
+          .rotateX(-0.37)
+          .translate(j * 0.111, 0.305, 0.089),
+        j ? c.ridge : c.horn,
+      );
+  cast(head, magma ? 'horn-crown' : adult ? 'skull' : 'jaws', face);
+  cast(head, magma ? 'furnace' : 'maw-glow', heat, light);
+  cast(jaw, 'jaw', lower);
+
+  const tail = pivot(body, 0, 0.97, -0.879),
+    barbs = new Relief();
+  parts.tail = tail;
+  const len = magma ? 2.47 : adult ? 2.39 : 1.55;
+  const path = [
+    new V(),
+    new V(0.221, -0.254, -0.34 * len),
+    new V(0.68, -0.525, -0.62 * len),
+    new V(0.631, -0.42, -0.837 * len),
+    new V(0.273, -0.182, -len),
+  ];
+  barbs.curve(path, [0.415, 0.316, 0.196, 0.109, 0.07], c.hide, 16, 8);
+  const line = new THREE.CatmullRomCurve3(path);
+  for (let i = 1; i <= 9; i++) {
+    const p = line.getPoint(i / 10);
+    barbs.piece(
+      gem(0.082, 0.225 - i * 0.013, 0.142)
+        .rotateX(-0.59)
+        .translate(p.x, p.y + 0.394 - i * 0.034, p.z),
+      i % 2 ? c.ridge : c.plate,
+    );
+  }
+  barbs.piece(
+    gem(0.194, 0.094, 0.349)
+      .rotateX(0.41)
+      .rotateY(0.68)
+      .translate(0.222, -0.147, -len - 0.06),
+    c.horn,
+  );
+  for (const s of [-1, 1])
+    barbs.taper(
+      new V(0.228, -0.147, -len),
+      new V(0.36 + s * 0.26, -0.114, -len + 0.175 - s * 0.111),
+      0.094,
+      0,
+      c.ridge,
+    );
+  cast(tail, magma ? 'spined-tail' : adult ? 'tail-base' : 'tail', barbs);
+}
+
 // ─── Procedural Beast Forms (Polymorph & Moon Druid L6) ──────────────────────
 
 export function createProceduralBeastCharacter(
@@ -758,7 +1126,7 @@ export function createProceduralBeastCharacter(
   const def = PROCEDURAL_BEAST_DEFS[form];
   const key = `beast:${form}`;
   const { body, b } = makeBuilder(mats, key, onMesh);
-  const parts: CreatureRigParts = { body, baseY: 0, fadeMats: [] };
+  const parts: CreatureRigParts = { body, baseY: 0, fadeMats: [], batchRigid: true };
 
   switch (form) {
     case 'polarBear':
@@ -774,8 +1142,8 @@ export function createProceduralBeastCharacter(
       });
 
       // Broad hunched bear torso & thick shoulder hump
-      b.mesh(body, 'torso', new THREE.BoxGeometry(0.92, 0.78, 1.48), fur, [0, 0.82, 0]);
-      b.mesh(body, 'hump', new THREE.DodecahedronGeometry(0.46, 0).scale(1.05, 0.88, 1.05), shade, [0, 1.12, 0.25]);
+      b.mesh(body, 'torso', rock(0.486, 0.445, 0.817, 12), fur, [0, 0.82, 0]);
+      b.mesh(body, 'hump', new THREE.SphereGeometry(0.46, 10, 6).scale(1.05, 0.88, 1.05), shade, [0, 1.12, 0.25]);
       // 4 sturdy legs with dark claws
       const legOffsets: [number, number, number][] = [
         [-0.36, 0.34, 0.48],
@@ -785,17 +1153,17 @@ export function createProceduralBeastCharacter(
       ];
       for (let i = 0; i < legOffsets.length; i++) {
         const [lx, ly, lz] = legOffsets[i] as [number, number, number];
-        b.mesh(body, `leg-${i}`, new THREE.BoxGeometry(0.28, 0.68, 0.3), shade, [lx, ly, lz]);
-        b.mesh(body, `claw-${i}`, new THREE.BoxGeometry(0.24, 0.08, 0.16), dark, [lx, 0.04, lz + 0.14]);
+        b.mesh(body, `leg-${i}`, contour(0.28, 0.68, 0.3), shade, [lx, ly, lz]);
+        b.mesh(body, `claw-${i}`, contour(0.24, 0.08, 0.16), dark, [lx, 0.04, lz + 0.14]);
       }
       // Head, snout, round ears, glowing eyes
       const head = new THREE.Group();
       head.position.set(0, 1.06, 0.76);
       body.add(head);
       parts.head = head;
-      b.mesh(head, 'skull', new THREE.BoxGeometry(0.56, 0.48, 0.52), fur, [0, 0, 0.14]);
-      b.mesh(head, 'snout', new THREE.BoxGeometry(0.32, 0.26, 0.32), shade, [0, -0.06, 0.44]);
-      b.mesh(head, 'nose', new THREE.BoxGeometry(0.14, 0.1, 0.08), dark, [0, 0.02, 0.61]);
+      b.mesh(head, 'skull', contour(0.56, 0.48, 0.52), fur, [0, 0, 0.14]);
+      b.mesh(head, 'snout', contour(0.32, 0.26, 0.32), shade, [0, -0.06, 0.44]);
+      b.mesh(head, 'nose', contour(0.14, 0.1, 0.08), dark, [0, 0.02, 0.61]);
       for (const s of [-1, 1] as const) {
         b.mesh(head, `ear-${s}`, new THREE.SphereGeometry(0.11, 7, 6), shade, [s * 0.22, 0.24, 0.08]);
         b.mesh(head, `eye-${s}`, new THREE.SphereGeometry(0.045, 6, 5), eye, [s * 0.16, 0.08, 0.39]);
@@ -812,12 +1180,12 @@ export function createProceduralBeastCharacter(
       const eye = b.mat({ color: '#ffcf66', emissive: '#e89820', emissiveIntensity: 0.9 });
 
       // Massive barrel torso + silverback mantle
-      b.mesh(body, 'torso', new THREE.BoxGeometry(1.18, 1.15, 0.86), darkFur, [0, 1.24, 0.05], [0.16, 0, 0]);
-      b.mesh(body, 'silverback', new THREE.BoxGeometry(1.06, 0.78, 0.34), silver, [0, 1.38, -0.28], [0.22, 0, 0]);
-      b.mesh(body, 'chest', new THREE.BoxGeometry(0.94, 0.62, 0.24), skin, [0, 1.32, 0.44], [0.12, 0, 0]);
+      b.mesh(body, 'torso', contour(1.18, 1.15, 0.86), darkFur, [0, 1.24, 0.05], [0.16, 0, 0]);
+      b.mesh(body, 'silverback', contour(1.06, 0.78, 0.34), silver, [0, 1.38, -0.28], [0.22, 0, 0]);
+      b.mesh(body, 'chest', contour(0.94, 0.62, 0.24), skin, [0, 1.32, 0.44], [0.12, 0, 0]);
       // Sturdy crouched legs
       for (const s of [-1, 1] as const) {
-        b.mesh(body, `leg-${s}`, new THREE.BoxGeometry(0.38, 0.82, 0.42), darkFur, [s * 0.36, 0.4, -0.1]);
+        b.mesh(body, `leg-${s}`, contour(0.38, 0.82, 0.42), darkFur, [s * 0.36, 0.4, -0.1]);
       }
       // Huge knuckle-dragging forearms
       for (const s of [-1, 1] as const) {
@@ -826,17 +1194,17 @@ export function createProceduralBeastCharacter(
         body.add(arm);
         if (s < 0) parts.leftArm = arm;
         else parts.rightArm = arm;
-        b.mesh(arm, `upper-${s}`, new THREE.BoxGeometry(0.36, 0.86, 0.38), darkFur, [0, -0.36, 0.1], [-0.15, 0, 0]);
-        b.mesh(arm, `fist-${s}`, new THREE.DodecahedronGeometry(0.28, 0), skin, [0, -0.92, 0.22]);
+        b.mesh(arm, `upper-${s}`, contour(0.36, 0.86, 0.38), darkFur, [0, -0.36, 0.1], [-0.15, 0, 0]);
+        b.mesh(arm, `fist-${s}`, new THREE.SphereGeometry(0.28, 10, 6), skin, [0, -0.92, 0.22]);
       }
       // Heavy brow gorilla head
       const head = new THREE.Group();
       head.position.set(0, 1.98, 0.32);
       body.add(head);
       parts.head = head;
-      b.mesh(head, 'skull', new THREE.BoxGeometry(0.56, 0.56, 0.56), darkFur, [0, 0.08, 0]);
-      b.mesh(head, 'crest', new THREE.ConeGeometry(0.24, 0.24, 6), darkFur, [0, 0.42, -0.04]);
-      b.mesh(head, 'jaw', new THREE.BoxGeometry(0.46, 0.28, 0.34), skin, [0, -0.1, 0.22]);
+      b.mesh(head, 'skull', contour(0.56, 0.56, 0.56), darkFur, [0, 0.08, 0]);
+      b.mesh(head, 'crest', new THREE.ConeGeometry(0.24, 0.24, 12), darkFur, [0, 0.42, -0.04]);
+      b.mesh(head, 'jaw', contour(0.46, 0.28, 0.34), skin, [0, -0.1, 0.22]);
       for (const s of [-1, 1] as const) {
         b.mesh(head, `eye-${s}`, new THREE.SphereGeometry(0.055, 6, 5), eye, [s * 0.14, 0.12, 0.28]);
       }
@@ -850,8 +1218,8 @@ export function createProceduralBeastCharacter(
       const tooth = b.mat({ color: '#f4eed8', roughness: 0.4 });
       const eye = b.mat({ color: '#f5d442', emissive: '#d89b14', emissiveIntensity: 1.0 });
 
-      b.mesh(body, 'torso', new THREE.BoxGeometry(0.92, 0.44, 1.68), scales, [0, 0.38, 0]);
-      b.mesh(body, 'belly', new THREE.BoxGeometry(0.84, 0.14, 1.54), belly, [0, 0.16, 0]);
+      b.mesh(body, 'torso', contour(0.92, 0.44, 1.68), scales, [0, 0.38, 0]);
+      b.mesh(body, 'belly', contour(0.84, 0.14, 1.54), belly, [0, 0.16, 0]);
       for (let i = 0; i < 6; i++) {
         b.mesh(body, `scute-${i}`, new THREE.ConeGeometry(0.11, 0.2, 4), ridge, [0, 0.66, -0.65 + i * 0.26]);
       }
@@ -862,17 +1230,18 @@ export function createProceduralBeastCharacter(
         [-0.56, -0.52],
         [0.56, -0.52],
       ] as const) {
-        b.mesh(body, `leg-${lx}-${lz}`, new THREE.BoxGeometry(0.3, 0.26, 0.26), scales, [lx, 0.14, lz]);
+        b.mesh(body, `leg-${lx}-${lz}`, contour(0.3, 0.26, 0.26), scales, [lx, 0.14, lz]);
       }
       // Elongated snapping jaws
       const head = new THREE.Group();
       head.position.set(0, 0.42, 0.86);
       body.add(head);
       parts.head = head;
-      b.mesh(head, 'upperJaw', new THREE.BoxGeometry(0.46, 0.22, 0.94), scales, [0, 0.06, 0.42]);
-      b.mesh(head, 'lowerJaw', new THREE.BoxGeometry(0.42, 0.12, 0.88), belly, [0, -0.1, 0.4]);
+      b.mesh(head, 'upperJaw', contour(0.46, 0.22, 0.94), scales, [0, 0.06, 0.42]);
+      parts.jaw = pivot(head, 0, -0.1, 0);
+      b.mesh(parts.jaw, 'lowerJaw', contour(0.42, 0.12, 0.88), belly, [0, 0, 0.4]);
       for (let i = 0; i < 4; i++) {
-        for (const s of [-1, 1] as const) {
+        for (const s of [1, -1] as const) {
           b.mesh(head, `tooth-${s}-${i}`, new THREE.ConeGeometry(0.035, 0.12, 4).rotateX(Math.PI), tooth, [
             s * 0.19,
             -0.02,
@@ -888,8 +1257,17 @@ export function createProceduralBeastCharacter(
       tail.position.set(0, 0.34, -0.84);
       body.add(tail);
       parts.tail = tail;
-      b.mesh(tail, 'tail-a', new THREE.BoxGeometry(0.54, 0.3, 0.72), scales, [0, 0, -0.34]);
-      b.mesh(tail, 'tail-b', new THREE.ConeGeometry(0.24, 0.88, 4), ridge, [0, -0.02, -1.04], [-Math.PI / 2, 0, 0]);
+      b.mesh(
+        tail,
+        'tail-a',
+        sweep(
+          [new V(0, 0, 0.17), new V(-0.15, -0.072, -0.41), new V(0.082, -0.084, -1.07), new V(0.19, -0.07, -1.48)],
+          [0.321, 0.209, 0.101, 0],
+          14,
+          9,
+        ).scale(1, 0.64, 1),
+        scales,
+      );
       break;
     }
 
@@ -902,13 +1280,23 @@ export function createProceduralBeastCharacter(
       const gold = b.mat({ color: '#f0b83a', roughness: 0.45 });
       const darkTip = b.mat({ color: '#2b1e16', roughness: 0.85 });
 
-      b.mesh(body, 'torso', new THREE.ConeGeometry(0.36, 1.02, 7).rotateX(Math.PI * 0.42), feather, [0, 0.52, 0]);
+      b.mesh(body, 'torso', rock(0.328, 0.301, 0.54, 12).rotateX(-0.33), feather, [0, 0.52, 0]);
       const head = new THREE.Group();
       head.position.set(0, 0.82, 0.42);
       body.add(head);
       parts.head = head;
       b.mesh(head, 'skull', new THREE.SphereGeometry(0.22, 8, 7), headWhite, [0, 0, 0.05]);
-      b.mesh(head, 'beak', new THREE.ConeGeometry(0.09, 0.28, 5).rotateX(Math.PI * 0.56), gold, [0, -0.04, 0.28]);
+      b.mesh(
+        head,
+        'beak',
+        sweep(
+          [new V(0, 0, 0.172), new V(0, 0.018, 0.31), new V(0, -0.022, 0.397), new V(0, -0.132, 0.382)],
+          [0.103, 0.079, 0.044, 0],
+          8,
+          7,
+        ),
+        gold,
+      );
       // Wide spread articulated wings
       for (const s of [-1, 1] as const) {
         const wing = new THREE.Group();
@@ -916,28 +1304,36 @@ export function createProceduralBeastCharacter(
         body.add(wing);
         if (s < 0) parts.leftWing = wing;
         else parts.rightWing = wing;
-        b.mesh(wing, `inner-${s}`, new THREE.BoxGeometry(0.76, 0.08, 0.52), feather, [s * 0.38, 0, -0.04]);
-        b.mesh(
-          wing,
-          `outer-${s}`,
-          new THREE.BoxGeometry(0.62, 0.06, 0.36),
-          darkTip,
-          [s * 0.96, 0.04, -0.12],
-          [0, s * -0.18, 0],
-        );
+        b.mesh(head, `eye-${s}`, rock(0.039, 0.034, 0.037), darkTip, [s * 0.15, 0.062, 0.191]);
+        b.mesh(wing, `inner-${s}`, rock(0.49, 0.088, 0.243, 10), feather, [s * 0.38, 0, -0.016]);
+        // Offset overlapping primaries, sweeping back from the leading edge.
+        for (let i = 0; i < 8; i++) {
+          const u = i / 7;
+          b.mesh(
+            wing,
+            `outer-${s}-${i}`,
+            rock(0.113, 0.031, 0.363, 7).rotateY(-s * (0.23 + 1.013 * u)),
+            i < 4 ? feather : darkTip,
+            [s * (0.14 + 0.844 * u), 0.065 * u, -0.203 + 0.195 * u ** 3],
+          );
+        }
       }
       // Tail fan & talons
-      const tail = b.mesh(
-        body,
-        'tail',
-        new THREE.BoxGeometry(0.56, 0.06, 0.52),
-        headWhite,
-        [0, 0.36, -0.62],
-        [-0.25, 0, 0],
-      );
+      const tail = b.mesh(body, 'tail', contour(0.56, 0.06, 0.52), headWhite, [0, 0.36, -0.62], [-0.25, 0, 0]);
       parts.tail = tail;
       for (const s of [-1, 1] as const) {
-        b.mesh(body, `talon-${s}`, new THREE.ConeGeometry(0.08, 0.28, 4), gold, [s * 0.16, 0.14, 0.06]);
+        b.mesh(
+          body,
+          `talon-${s}`,
+          sweep(
+            [new V(0, 0.374, 0), new V(0, 0.114, -0.04), new V(0, 0.084, 0.108), new V(0, 0.016, 0.142)],
+            [0.065, 0.059, 0.035, 0],
+            7,
+            6,
+          ),
+          gold,
+          [s * 0.16, 0, 0.06],
+        );
       }
       break;
     }
@@ -946,32 +1342,34 @@ export function createProceduralBeastCharacter(
       const wool = b.mat({ color: '#f5f1e6', roughness: 0.95 });
       const face = b.mat({ color: '#2b282c', roughness: 0.8 });
       // Fluffy multi-puff wool cloud body
-      b.mesh(body, 'wool-main', new THREE.DodecahedronGeometry(0.32, 0).scale(1.0, 0.92, 1.32), wool, [0, 0.44, 0]);
-      b.mesh(body, 'wool-top', new THREE.DodecahedronGeometry(0.24, 0), wool, [0, 0.62, 0.08]);
-      b.mesh(body, 'wool-back', new THREE.DodecahedronGeometry(0.24, 0), wool, [0, 0.48, -0.28]);
+      b.mesh(body, 'wool-main', new THREE.SphereGeometry(0.32, 10, 6).scale(1.0, 0.92, 1.32), wool, [0, 0.44, 0]);
+      b.mesh(body, 'wool-top', new THREE.SphereGeometry(0.24, 10, 6), wool, [0, 0.62, 0.08]);
+      b.mesh(body, 'wool-back', new THREE.SphereGeometry(0.24, 10, 6), wool, [0, 0.48, -0.28]);
       for (const [lx, lz] of [
         [-0.14, 0.22],
         [0.14, 0.22],
         [-0.14, -0.22],
         [0.14, -0.22],
       ] as const) {
-        b.mesh(body, `hoof-${lx}-${lz}`, new THREE.CylinderGeometry(0.045, 0.04, 0.3, 6), face, [lx, 0.15, lz]);
+        b.mesh(body, `hoof-${lx}-${lz}`, new THREE.CylinderGeometry(0.045, 0.04, 0.3, 12), face, [lx, 0.15, lz]);
       }
       const head = new THREE.Group();
       head.position.set(0, 0.56, 0.38);
       body.add(head);
       parts.head = head;
-      b.mesh(head, 'skull', new THREE.BoxGeometry(0.22, 0.2, 0.26), face, [0, 0, 0.08]);
+      b.mesh(head, 'skull', contour(0.22, 0.2, 0.26), face, [0, 0, 0.08]);
       b.mesh(head, 'tuft', new THREE.SphereGeometry(0.11, 6, 5), wool, [0, 0.12, 0.04]);
+      for (const s of [-1, 1]) {
+        b.mesh(head, `eye-${s}`, rock(0.021, 0.031, 0.02), wool, [s * 0.073, 0.024, 0.186]);
+        for (let i = 0; i < 4; i++)
+          b.mesh(body, `fleece-${s}-${i}`, rock(0.131, 0.154, 0.168), wool, [
+            s * 0.213,
+            0.487 + 0.058 * (i % 2),
+            -0.296 + i * 0.18,
+          ]);
+      }
       for (const s of [-1, 1] as const) {
-        b.mesh(
-          head,
-          `ear-${s}`,
-          new THREE.BoxGeometry(0.14, 0.06, 0.08),
-          face,
-          [s * 0.16, 0.02, 0.04],
-          [0, 0, s * -0.45],
-        );
+        b.mesh(head, `ear-${s}`, contour(0.14, 0.06, 0.08), face, [s * 0.16, 0.02, 0.04], [0, 0, s * -0.45]);
       }
       parts.tail = b.mesh(body, 'tail', new THREE.SphereGeometry(0.09, 6, 5), wool, [0, 0.46, -0.46]);
       break;
@@ -981,10 +1379,29 @@ export function createProceduralBeastCharacter(
       const green = b.mat({ color: '#45a84e', roughness: 0.58 });
       const belly = b.mat({ color: '#c8e48e', roughness: 0.72 });
       const eye = b.mat({ color: '#ffe052', emissive: '#c88c10', emissiveIntensity: 0.6 });
-      b.mesh(body, 'torso', new THREE.SphereGeometry(0.22, 8, 7).scale(1.15, 0.78, 1.25), green, [0, 0.2, 0]);
+      const pupil = b.mat({ color: '#162337', roughness: 0.19 });
+      b.mesh(body, 'torso', new THREE.SphereGeometry(0.22, 12, 9).scale(1.15, 0.78, 1.25), green, [0, 0.2, 0]);
       b.mesh(body, 'belly', new THREE.SphereGeometry(0.18, 7, 6).scale(1.05, 0.5, 1.1), belly, [0, 0.12, 0.03]);
       for (const s of [-1, 1] as const) {
-        b.mesh(body, `hind-${s}`, new THREE.BoxGeometry(0.14, 0.12, 0.24), green, [s * 0.22, 0.08, -0.1]);
+        b.mesh(body, `hind-${s}`, rock(0.089, 0.094, 0.143), green, [s * 0.22, 0.098, -0.1]);
+        b.mesh(body, `pupil-${s}`, rock(0.022, 0.042, 0.018), pupil, [s * 0.119, 0.361, 0.193]);
+        b.mesh(
+          body,
+          `arm-${s}`,
+          sweep(
+            [new V(0.13 * s, 0.176, 0.128), new V(0.206 * s, 0.09, 0.1), new V(0.179 * s, 0.035, 0.222)],
+            [0.049, 0.033, 0.026],
+            6,
+            6,
+          ),
+          green,
+        );
+        for (let i = -1; i <= 1; i++)
+          b.mesh(body, `digit-${s}-${i}`, rock(0.018, 0.014, 0.058, 6).rotateY(i * 0.49), belly, [
+            s * 0.179 + i * 0.026,
+            0.021,
+            0.253,
+          ]);
         b.mesh(body, `eye-${s}`, new THREE.SphereGeometry(0.065, 6, 5), eye, [s * 0.11, 0.36, 0.14]);
       }
       break;
@@ -999,23 +1416,34 @@ export function createProceduralBeastCharacter(
       const eye = b.mat({ color: '#ffbb28', emissive: '#ff6a00', emissiveIntensity: 1.1 });
 
       // Tilted powerful theropod torso
-      b.mesh(body, 'torso', new THREE.BoxGeometry(0.86, 0.88, 1.56), hide, [0, 1.32, 0.05], [-0.26, 0, 0]);
-      b.mesh(body, 'belly', new THREE.BoxGeometry(0.7, 0.28, 1.28), belly, [0, 0.96, 0.1], [-0.26, 0, 0]);
+      b.mesh(body, 'torso', contour(0.86, 0.88, 1.56), hide, [0, 1.32, 0.05], [-0.26, 0, 0]);
+      b.mesh(body, 'belly', contour(0.7, 0.28, 1.28), belly, [0, 0.96, 0.1], [-0.26, 0, 0]);
       // Muscular hind legs
       for (const s of [-1, 1] as const) {
-        b.mesh(body, `thigh-${s}`, new THREE.BoxGeometry(0.36, 0.72, 0.56), hide, [s * 0.44, 0.88, -0.12]);
-        b.mesh(body, `shin-${s}`, new THREE.BoxGeometry(0.24, 0.64, 0.28), stripe, [s * 0.44, 0.34, -0.02]);
-        b.mesh(body, `foot-${s}`, new THREE.BoxGeometry(0.32, 0.12, 0.48), stripe, [s * 0.44, 0.06, 0.12]);
+        b.mesh(body, `thigh-${s}`, contour(0.36, 0.72, 0.56), hide, [s * 0.44, 0.88, -0.12]);
+        b.mesh(body, `shin-${s}`, contour(0.24, 0.64, 0.28), stripe, [s * 0.44, 0.34, -0.02]);
+        b.mesh(body, `foot-${s}`, contour(0.32, 0.12, 0.48), stripe, [s * 0.44, 0.06, 0.12]);
         // Comical tiny forelimbs
-        b.mesh(body, `arm-${s}`, new THREE.BoxGeometry(0.11, 0.28, 0.14), hide, [s * 0.38, 1.26, 0.66], [0.65, 0, 0]);
+        b.mesh(body, `arm-${s}`, contour(0.11, 0.28, 0.14), hide, [s * 0.38, 1.26, 0.66], [0.65, 0, 0]);
       }
-      // Massive boxy skull & hinged jaw
+      // Heavy skull & hinged jaw
       const head = new THREE.Group();
       head.position.set(0, 1.88, 0.82);
       body.add(head);
       parts.head = head;
-      b.mesh(head, 'skull', new THREE.BoxGeometry(0.56, 0.44, 0.94), hide, [0, 0.14, 0.34]);
-      b.mesh(head, 'jaw', new THREE.BoxGeometry(0.46, 0.22, 0.84), belly, [0, -0.18, 0.32], [0.16, 0, 0]);
+      b.mesh(head, 'skull', contour(0.56, 0.44, 0.94), hide, [0, 0.14, 0.34]);
+      parts.jaw = pivot(head, 0, -0.136, 0);
+      b.mesh(parts.jaw, 'jaw', contour(0.46, 0.22, 0.84), belly, [0, 0, 0.32]);
+      b.mesh(
+        body,
+        'neck',
+        sweep([new V(0, 1.44, 0.41), new V(0, 1.75, 0.621), new V(0, 1.98, 0.87)], [0.386, 0.301, 0.247], 9, 10),
+        hide,
+      );
+      for (const s of [-1, 1]) {
+        b.mesh(body, `haunch-${s}`, rock(0.26, 0.37, 0.358, 10), hide, [s * 0.392, 1.115, -0.124]);
+        b.mesh(head, `brow-${s}`, rock(0.066, 0.058, 0.172).rotateX(-0.34), stripe, [s * 0.231, 0.303, 0.215]);
+      }
       for (let i = 0; i < 4; i++) {
         for (const s of [-1, 1] as const) {
           b.mesh(head, `tooth-${s}-${i}`, new THREE.ConeGeometry(0.045, 0.16, 4), tooth, [
@@ -1033,8 +1461,17 @@ export function createProceduralBeastCharacter(
       tail.position.set(0, 1.26, -0.74);
       body.add(tail);
       parts.tail = tail;
-      b.mesh(tail, 'tail-a', new THREE.BoxGeometry(0.52, 0.48, 0.86), hide, [0, 0, -0.4]);
-      b.mesh(tail, 'tail-b', new THREE.ConeGeometry(0.24, 1.15, 5), stripe, [0, 0.04, -1.28], [-Math.PI / 2, 0, 0]);
+      b.mesh(
+        tail,
+        'tail-a',
+        sweep(
+          [new V(0, 0, 0.211), new V(-0.053, -0.085, -0.51), new V(0.107, -0.144, -1.39), new V(0.252, 0.034, -1.858)],
+          [0.315, 0.249, 0.12, 0],
+          14,
+          9,
+        ),
+        hide,
+      );
       break;
     }
 
@@ -1048,13 +1485,13 @@ export function createProceduralBeastCharacter(
       b.mesh(body, 'coil-base', new THREE.TorusGeometry(0.54, 0.18, 7, 18).rotateX(Math.PI / 2), scales, [0, 0.18, 0]);
       b.mesh(body, 'coil-mid', new THREE.TorusGeometry(0.42, 0.15, 7, 16).rotateX(Math.PI / 2), accent, [0, 0.46, 0]);
       // Rising S-curved neck
-      const curve = new THREE.CatmullRomCurve3([
+      const curve = [
         new THREE.Vector3(0.32, 0.48, 0.1),
         new THREE.Vector3(0.1, 0.92, -0.14),
         new THREE.Vector3(-0.08, 1.38, 0.14),
         new THREE.Vector3(0, 1.66, 0.34),
-      ]);
-      b.mesh(body, 'neck', new THREE.TubeGeometry(curve, 14, 0.13, 7, false), scales);
+      ];
+      b.mesh(body, 'neck', sweep(curve, [0.164, 0.136, 0.105, 0.143], 20, 10), scales);
       const head = new THREE.Group();
       head.position.set(0, 1.68, 0.36);
       body.add(head);
@@ -1062,11 +1499,16 @@ export function createProceduralBeastCharacter(
       b.mesh(
         head,
         'skull',
-        new THREE.ConeGeometry(0.24, 0.56, 5).rotateX(Math.PI / 2).scale(1.1, 0.65, 1),
+        sweep(
+          [new V(0, 0, -0.263), new V(0, 0, -0.088), new V(0, -0.014, 0.189), new V(0, -0.023, 0.267)],
+          [0.114, 0.241, 0.136, 0],
+          9,
+          10,
+        ).scale(1, 0.65, 1),
         accent,
         [0, 0, 0.22],
       );
-      b.mesh(head, 'tongue', new THREE.BoxGeometry(0.04, 0.02, 0.24), tongue, [0, -0.04, 0.54]);
+      b.mesh(head, 'tongue', contour(0.04, 0.02, 0.24), tongue, [0, -0.04, 0.54]);
       for (const s of [-1, 1] as const) {
         b.mesh(head, `eye-${s}`, new THREE.SphereGeometry(0.055, 6, 5), eye, [s * 0.14, 0.06, 0.24]);
       }
@@ -1077,7 +1519,30 @@ export function createProceduralBeastCharacter(
   return b.finalize(c.id, key, def, def.height, parts);
 }
 
-// ─── All 9 Procedural Level 2–4 Summons ───────────────────────────────────────
+/** Haunch, tucked waist, deep ribcage and nape share one uninterrupted surface. */
+function canineBody(w: number, h: number, l: number) {
+  return sweep(
+    [
+      new V(0, 0, -0.51),
+      new V(0, 0, -0.34),
+      new V(0, 0.079, -0.072),
+      new V(0, -0.031, 0.222),
+      new V(0, 0.227, 0.409),
+      new V(0, 0.31, 0.49),
+    ],
+    [0.099, 0.489, 0.384, 0.565, 0.326, 0.12],
+    15,
+    9,
+  ).scale(w, h, l);
+}
+function brushTail(r: number, h: number) {
+  return sweep(
+    [new V(0, -h / 2, 0), new V(-0.04, 0, 0.043), new V(0.02, h * 0.35, 0), new V(0.051, h / 2, -0.026)],
+    [r * 0.62, r * 1.14, r * 0.59, 0],
+    9,
+    7,
+  );
+}
 
 export function createProceduralSummonCharacter(
   mats: MaterialFactory,
@@ -1094,80 +1559,8 @@ export function createProceduralSummonCharacter(
     case 'youngObsidianDragon':
     case 'draconicSpirit': {
       const ghost = summonId === 'draconicSpirit';
-      parts.wingSpeed = 1.6;
-      parts.hoverAmp = 0.07;
-      const scales = b.mat({ color: ghost ? '#247da3' : '#271d36', metalness: 0.5, roughness: 0.38 });
-      const ember = b.mat({
-        color: ghost ? '#a0fffe' : '#ff7935',
-        emissive: ghost ? '#0c94db' : '#cc3208',
-        emissiveIntensity: 1.4,
-        side: THREE.DoubleSide,
-      });
-      b.mesh(body, 'haunches', new THREE.DodecahedronGeometry(0.81).scale(0.9, 1, 1.37), scales, [0, 1.02, 0]);
-      b.mesh(body, 'neck', new THREE.CylinderGeometry(0.29, 0.5, 1.2, 7).rotateX(0.61), scales, [0, 1.63, 0.69]);
-      const head = new THREE.Group();
-      head.position.set(0, 2.14, 1.07);
-      body.add(head);
-      parts.head = head;
-      b.mesh(head, 'jaws', new THREE.DodecahedronGeometry(0.4).scale(1, 0.8, 1.65), scales, [0, 0, 0.16]);
-      for (const s of [-1, 1]) {
-        b.mesh(head, 'horn', new THREE.ConeGeometry(0.13, 0.7, 5).rotateX(-0.67), ember, [s * 0.23, 0.29, -0.17]);
-        b.mesh(head, 'eye', new THREE.OctahedronGeometry(0.085), ember, [s * 0.31, 0.07, 0.37]);
-        for (const z of [-0.5, 0.48])
-          b.mesh(body, 'claw', new THREE.CylinderGeometry(0.17, 0.23, 0.78, 5), scales, [s * 0.46, 0.41, z]);
-        const wing = new THREE.Group();
-        wing.position.set(0.42 * s, 1.46, 0);
-        body.add(wing);
-        if (s < 0) parts.leftWing = wing;
-        else parts.rightWing = wing;
-        const membrane = new THREE.BufferGeometry();
-        membrane.setAttribute(
-          'position',
-          new THREE.Float32BufferAttribute(
-            [0, 0, 0, s * 1.12, 1.1, 0, s * 2.15, 0.38, -0.65, s * 1.26, 0.13, -0.83, s * 0.52, -0.24, -1.03],
-            3,
-          ),
-        );
-        membrane.setIndex([0, 1, 3, 1, 2, 3, 0, 3, 4]);
-        membrane.computeVertexNormals();
-        b.mesh(wing, 'wing', membrane, ember);
-        b.mesh(wing, 'spar', new THREE.CylinderGeometry(0.07, 0.14, 1.56, 6).rotateZ(-s * 0.8), scales, [
-          s * 0.55,
-          0.54,
-          0,
-        ]);
-      }
-      b.mesh(body, 'tail', new THREE.ConeGeometry(0.4, 2.15, 7).rotateX(-1.85), scales, [0, 0.78, -1.41]);
-      if (!ghost) {
-        const ridge = new SpellGeometry();
-        for (let i = 0; i < 7; i++) {
-          const h = 0.32 + 0.064 * i;
-          ridge.piece(
-            new THREE.OctahedronGeometry()
-              .scale(0.13, h, 0.2)
-              .rotateX(-0.57)
-              .translate(0, 1.07 + i * 0.154, -1.23 + i * 0.32),
-            '#443653',
-          );
-          ridge.piece(
-            new THREE.OctahedronGeometry()
-              .scale(0.065, h * 0.5, 0.084)
-              .rotateX(-0.57)
-              .translate(0, 1.11 + i * 0.154 + h * 0.52, -1.23 + i * 0.32 - h * 0.33),
-            '#ff9545',
-          );
-        }
-        b.mesh(
-          body,
-          'obsidian-ridge',
-          ridge.build(),
-          b.trackMat(new THREE.MeshBasicMaterial({ vertexColors: true })),
-          undefined,
-          undefined,
-          false,
-        );
-        parts.halo = addRuneRing(b, model, 1.1, '#ff5534', '#ab70ff');
-      }
+      sculptDragon(b, parts, ghost ? 'spirit' : 'obsidian');
+      if (!ghost) parts.halo = addRuneRing(b, model, 1.1, '#803cfe', '#da8cff');
       break;
     }
     case 'arcaneHand': {
@@ -1182,8 +1575,8 @@ export function createProceduralSummonCharacter(
         opacity: 0.74,
       });
       const gold = b.mat({ color: '#ffe28b', emissive: '#ffbb42' });
-      b.mesh(body, 'palm', new THREE.DodecahedronGeometry(0.62).scale(1, 1, 0.54), skin, [0, 0.78, 0]);
-      b.mesh(body, 'cuff', new THREE.CylinderGeometry(0.38, 0.46, 0.21, 8), gold, [0, 0.25, 0]);
+      b.mesh(body, 'palm', new THREE.SphereGeometry(0.62, 10, 6).scale(1, 1, 0.54), skin, [0, 0.78, 0]);
+      b.mesh(body, 'cuff', new THREE.CylinderGeometry(0.38, 0.46, 0.21, 12), gold, [0, 0.25, 0]);
       b.mesh(body, 'seal', new THREE.TorusGeometry(0.21, 0.032, 5, 14), gold, [0, 0.78, 0.32]);
       for (let i = 0; i < 4; i++)
         b.mesh(
@@ -1213,7 +1606,7 @@ export function createProceduralSummonCharacter(
         b.mesh(
           orbit,
           `relic-${i}`,
-          i % 2 ? new THREE.BoxGeometry(0.16, 0.36, 0.18) : new THREE.TorusGeometry(0.13, 0.045, 4, 8),
+          i % 2 ? contour(0.16, 0.36, 0.18) : new THREE.TorusGeometry(0.13, 0.045, 4, 8),
           brass,
           [Math.cos(a) * 0.63, Math.sin(a) * 0.63, Math.sin(a * 2) * 0.4],
           [a, 0.3, a],
@@ -1233,15 +1626,15 @@ export function createProceduralSummonCharacter(
       b.mesh(
         body,
         shade ? 'mirror-robe' : 'torn-coat',
-        new THREE.CylinderGeometry(0.29, shade ? 0.44 : 0.23, shade ? 1.14 : 0.67, 7),
+        new THREE.CylinderGeometry(0.29, shade ? 0.44 : 0.23, shade ? 1.14 : 0.67, 12),
         cloth,
         [0, shade ? 0.72 : 0.96, 0],
         [shade ? 0 : 0.26, 0, 0],
       );
-      b.mesh(body, 'head', new THREE.DodecahedronGeometry(0.235), skin, [0, 1.46, shade ? 0 : 0.19]);
+      b.mesh(body, 'head', new THREE.SphereGeometry(0.235, 10, 6), skin, [0, 1.46, shade ? 0 : 0.19]);
       for (const s of [-1, 1]) {
         b.mesh(body, 'eye', new THREE.OctahedronGeometry(0.044), glint, [s * 0.08, 1.48, shade ? 0.2 : 0.39]);
-        if (!shade) b.mesh(body, 'shin', new THREE.BoxGeometry(0.16, 0.68, 0.17), skin, [s * 0.14, 0.34, 0]);
+        if (!shade) b.mesh(body, 'shin', contour(0.16, 0.68, 0.17), skin, [s * 0.14, 0.34, 0]);
         const arm = new THREE.Group();
         arm.position.set(s * 0.31, 1.18, 0);
         body.add(arm);
@@ -1293,16 +1686,16 @@ export function createProceduralSummonCharacter(
       });
 
       // Radiant spectral knight torso, tabard & crested helm
-      b.mesh(body, 'skirt', new THREE.ConeGeometry(0.44, 0.95, 7), armor, [0, 0.48, 0]);
-      b.mesh(body, 'torso', new THREE.CylinderGeometry(0.36, 0.28, 0.78, 7), armor, [0, 1.28, 0]);
+      b.mesh(body, 'skirt', new THREE.ConeGeometry(0.44, 0.95, 12), armor, [0, 0.48, 0]);
+      b.mesh(body, 'torso', new THREE.CylinderGeometry(0.36, 0.28, 0.78, 12), armor, [0, 1.28, 0]);
       for (const s of [-1, 1] as const) {
-        b.mesh(body, `pauldron-${s}`, new THREE.DodecahedronGeometry(0.22, 0), armor, [s * 0.44, 1.56, 0]);
+        b.mesh(body, `pauldron-${s}`, new THREE.SphereGeometry(0.22, 10, 6), armor, [s * 0.44, 1.56, 0]);
       }
       const head = new THREE.Group();
       head.position.set(0, 1.84, 0);
       body.add(head);
       parts.head = head;
-      b.mesh(head, 'helm', new THREE.CylinderGeometry(0.18, 0.2, 0.34, 7), armor);
+      b.mesh(head, 'helm', new THREE.CylinderGeometry(0.18, 0.2, 0.34, 12), armor);
       b.mesh(head, 'crown', new THREE.TorusGeometry(0.26, 0.032, 6, 20).rotateX(Math.PI / 2), bladeMat, [0, 0.24, 0]);
       // Sweeping golden wings
       for (const s of [-1, 1] as const) {
@@ -1314,7 +1707,7 @@ export function createProceduralSummonCharacter(
         b.mesh(
           wing,
           `wing-hi-${s}`,
-          new THREE.BoxGeometry(0.95, 0.36, 0.06),
+          contour(0.95, 0.36, 0.06),
           wingMat,
           [s * 0.56, 0.22, -0.1],
           [0, s * -0.32, s * 0.35],
@@ -1323,7 +1716,7 @@ export function createProceduralSummonCharacter(
         b.mesh(
           wing,
           `wing-lo-${s}`,
-          new THREE.BoxGeometry(0.72, 0.26, 0.05),
+          contour(0.72, 0.26, 0.05),
           wingMat,
           [s * 0.44, -0.14, -0.14],
           [0, s * -0.28, s * 0.14],
@@ -1345,8 +1738,8 @@ export function createProceduralSummonCharacter(
         );
         b.mesh(swordArm, 'bowstring', new THREE.CylinderGeometry(0.012, 0.012, 1.36, 4), wingMat, [0, -0.23, 0.16]);
       } else {
-        b.mesh(swordArm, 'blade', new THREE.BoxGeometry(0.1, 1.48, 0.04), bladeMat, [0, 0.32, 0.16]);
-        b.mesh(swordArm, 'guard', new THREE.BoxGeometry(0.38, 0.08, 0.1), armor, [0, -0.4, 0.16]);
+        b.mesh(swordArm, 'blade', contour(0.1, 1.48, 0.04), bladeMat, [0, 0.32, 0.16]);
+        b.mesh(swordArm, 'guard', contour(0.38, 0.08, 0.1), armor, [0, -0.4, 0.16]);
       }
       parts.halo = addRuneRing(b, model, 0.72, '#ffe078', '#ffaa22');
       break;
@@ -1364,32 +1757,33 @@ export function createProceduralSummonCharacter(
         depthWrite: false,
       });
       const eye = b.mat({ color: '#ffffff', emissive: '#88f4ff', emissiveIntensity: 2.0 });
-      b.mesh(body, 'torso', new THREE.BoxGeometry(0.42, 0.38, 0.96), ghost, [0, 0.56, 0]);
+      b.mesh(body, 'torso', canineBody(0.42, 0.38, 0.96), ghost, [0, 0.56, 0]);
       for (const [lx, lz] of [
         [-0.15, 0.32],
         [0.15, 0.32],
         [-0.15, -0.32],
         [0.15, -0.32],
       ] as const) {
-        b.mesh(body, `leg-${lx}-${lz}`, new THREE.BoxGeometry(0.11, 0.44, 0.12), ghost, [lx, 0.24, lz]);
+        b.mesh(body, `leg-${lx}-${lz}`, contour(0.11, 0.44, 0.12), ghost, [lx, 0.24, lz]);
       }
       const head = new THREE.Group();
       head.position.set(0, 0.78, 0.48);
       body.add(head);
       parts.head = head;
-      b.mesh(head, 'skull', new THREE.BoxGeometry(0.28, 0.26, 0.34), ghost, [0, 0, 0.1]);
-      b.mesh(head, 'snout', new THREE.BoxGeometry(0.16, 0.14, 0.22), ghost, [0, -0.04, 0.32]);
+      b.mesh(head, 'skull', contour(0.28, 0.26, 0.34), ghost, [0, 0, 0.1]);
+      b.mesh(head, 'snout', contour(0.16, 0.14, 0.22), ghost, [0, -0.04, 0.32]);
       for (const s of [-1, 1] as const) {
         b.mesh(head, `ear-${s}`, new THREE.ConeGeometry(0.06, 0.2, 4), ghost, [s * 0.11, 0.2, 0.04]);
         b.mesh(head, `eye-${s}`, new THREE.SphereGeometry(0.036, 6, 5), eye, [s * 0.08, 0.05, 0.26]);
       }
-      parts.tail = b.mesh(body, 'tail', new THREE.ConeGeometry(0.08, 0.44, 5), ghost, [0, 0.66, -0.64], [-1.1, 0, 0]);
+      parts.tail = b.mesh(body, 'tail', brushTail(0.08, 0.44), ghost, [0, 0.66, -0.64], [-1.1, 0, 0]);
       parts.halo = addRuneRing(b, model, 0.52, '#8ed8ff', '#cceeff');
       break;
     }
 
     case 'giantInsect': {
       parts.wingSpeed = 14;
+      parts.batchRigid = true;
       const carapace = b.mat({
         color: '#1b6d5a',
         emissive: '#0c3b36',
@@ -1416,29 +1810,16 @@ export function createProceduralSummonCharacter(
       const venom = b.mat({ color: '#b4ff42', emissive: '#82e820', emissiveIntensity: 1.5 });
 
       // Segmented glossy thorax & abdomen
-      b.mesh(body, 'thorax', new THREE.DodecahedronGeometry(0.42, 0).scale(1.0, 0.78, 1.2), carapace, [0, 0.62, 0.14]);
+      b.mesh(body, 'thorax', new THREE.SphereGeometry(0.42, 10, 6).scale(1.0, 0.78, 1.2), carapace, [0, 0.62, 0.14]);
       b.mesh(body, 'abdomen', new THREE.SphereGeometry(0.44, 8, 7).scale(0.95, 0.75, 1.38), violet, [0, 0.68, -0.56]);
       b.mesh(body, 'stinger', new THREE.ConeGeometry(0.09, 0.42, 5), venom, [0, 0.58, -1.24], [-1.35, 0, 0]);
-      // 6 articulated chitinous legs grounded cleanly at y = 0
-      for (const s of [-1, 1] as const) {
+      // Keep the leg batch anchored at the first ground contact, separate from the abdomen.
+      const legs = pivot(body, 0, 0, 0);
+      for (const s of [1, -1] as const) {
         for (let i = 0; i < 3; i++) {
           const z = 0.36 - i * 0.36;
-          b.mesh(
-            body,
-            `leg-${s}-${i}`,
-            new THREE.BoxGeometry(0.42, 0.08, 0.08),
-            violet,
-            [s * 0.44, 0.155, z],
-            [0, 0, s * -0.62],
-          );
-          b.mesh(
-            body,
-            `femur-${s}-${i}`,
-            new THREE.BoxGeometry(0.28, 0.075, 0.075),
-            carapace,
-            [s * 0.36, 0.38, z],
-            [0, 0, s * 0.48],
-          );
+          b.mesh(legs, `leg-${s}-${i}`, contour(0.42, 0.08, 0.08), violet, [s * 0.44, 0.155, z], [0, 0, s * -0.62]);
+          b.mesh(body, `femur-${s}-${i}`, contour(0.28, 0.075, 0.075), carapace, [s * 0.36, 0.38, z], [0, 0, s * 0.48]);
         }
         // Buzzing translucent wings
         const wing = new THREE.Group();
@@ -1449,7 +1830,7 @@ export function createProceduralSummonCharacter(
         b.mesh(
           wing,
           `wing-${s}`,
-          new THREE.BoxGeometry(0.72, 0.03, 0.36),
+          contour(0.72, 0.03, 0.36),
           wingMat,
           [s * 0.38, 0.08, -0.22],
           [0, s * -0.4, s * 0.24],
@@ -1461,7 +1842,7 @@ export function createProceduralSummonCharacter(
       head.position.set(0, 0.64, 0.68);
       body.add(head);
       parts.head = head;
-      b.mesh(head, 'skull', new THREE.BoxGeometry(0.38, 0.28, 0.32), carapace, [0, 0, 0.08]);
+      b.mesh(head, 'skull', contour(0.38, 0.28, 0.32), carapace, [0, 0, 0.08]);
       for (const s of [-1, 1] as const) {
         b.mesh(
           head,
@@ -1503,7 +1884,7 @@ export function createProceduralSummonCharacter(
       // Central floating star-spawn orb + giant luminous eye
       b.mesh(body, 'orb', new THREE.IcosahedronGeometry(0.46, 1), orbMat);
       b.mesh(body, 'eye-white', new THREE.SphereGeometry(0.24, 10, 8), sclera, [0, 0.04, 0.34]);
-      b.mesh(body, 'eye-pupil', new THREE.BoxGeometry(0.06, 0.22, 0.08), pupil, [0, 0.04, 0.54]);
+      b.mesh(body, 'eye-pupil', contour(0.06, 0.22, 0.08), pupil, [0, 0.04, 0.54]);
       // Orbiting eldritch ring around orb
       b.mesh(
         body,
@@ -1542,19 +1923,19 @@ export function createProceduralSummonCharacter(
       const furnace = b.mat({ color: '#ffdd88', emissive: '#ff8e24', emissiveIntensity: 2.0 });
 
       // Heavy angular obsidian & brass clockwork golem
-      b.mesh(body, 'torso', new THREE.BoxGeometry(0.76, 0.86, 0.56), obsidian, [0, 1.24, 0]);
+      b.mesh(body, 'torso', contour(0.76, 0.86, 0.56), obsidian, [0, 1.24, 0]);
       b.mesh(body, 'core', new THREE.OctahedronGeometry(0.22, 0), furnace, [0, 1.26, 0.26]);
-      b.mesh(body, 'waist', new THREE.CylinderGeometry(0.24, 0.28, 0.24, 6), brass, [0, 0.72, 0]);
+      b.mesh(body, 'waist', new THREE.CylinderGeometry(0.24, 0.28, 0.24, 12), brass, [0, 0.72, 0]);
       for (const s of [-1, 1] as const) {
-        b.mesh(body, `leg-${s}`, new THREE.BoxGeometry(0.24, 0.66, 0.28), obsidian, [s * 0.22, 0.34, 0]);
-        b.mesh(body, `knee-${s}`, new THREE.BoxGeometry(0.28, 0.14, 0.32), brass, [s * 0.22, 0.42, 0.02]);
+        b.mesh(body, `leg-${s}`, contour(0.24, 0.66, 0.28), obsidian, [s * 0.22, 0.34, 0]);
+        b.mesh(body, `knee-${s}`, contour(0.28, 0.14, 0.32), brass, [s * 0.22, 0.42, 0.02]);
         const arm = new THREE.Group();
         arm.position.set(s * 0.56, 1.54, 0);
         body.add(arm);
         if (s < 0) parts.leftArm = arm;
         else parts.rightArm = arm;
-        b.mesh(arm, `arm-${s}`, new THREE.BoxGeometry(0.24, 0.84, 0.26), obsidian, [0, -0.38, 0]);
-        b.mesh(arm, `cuff-${s}`, new THREE.BoxGeometry(0.28, 0.18, 0.3), brass, [0, -0.74, 0]);
+        b.mesh(arm, `arm-${s}`, contour(0.24, 0.84, 0.26), obsidian, [0, -0.38, 0]);
+        b.mesh(arm, `cuff-${s}`, contour(0.28, 0.18, 0.3), brass, [0, -0.74, 0]);
       }
       // Rotating brass shoulder gears cleared behind the torso back wall (z = -0.28)
       const gears: THREE.Object3D[] = [];
@@ -1571,8 +1952,8 @@ export function createProceduralSummonCharacter(
       head.position.set(0, 1.84, 0);
       body.add(head);
       parts.head = head;
-      b.mesh(head, 'helm', new THREE.BoxGeometry(0.36, 0.34, 0.36), obsidian);
-      b.mesh(head, 'visor', new THREE.BoxGeometry(0.28, 0.08, 0.06), furnace, [0, 0.02, 0.19]);
+      b.mesh(head, 'helm', contour(0.36, 0.34, 0.36), obsidian);
+      b.mesh(head, 'visor', contour(0.28, 0.08, 0.06), furnace, [0, 0.02, 0.19]);
       break;
     }
 
@@ -1599,8 +1980,8 @@ export function createProceduralSummonCharacter(
       });
 
       // Swirling flame-vortex pedestal + elemental titan torso
-      b.mesh(body, 'vortex', new THREE.ConeGeometry(0.42, 0.92, 8).rotateX(Math.PI), core, [0, 0.46, 0]);
-      b.mesh(body, 'torso', new THREE.DodecahedronGeometry(0.46, 0).scale(1.1, 1.15, 0.85), charStone, [0, 1.24, 0]);
+      b.mesh(body, 'vortex', new THREE.ConeGeometry(0.42, 0.92, 12).rotateX(Math.PI), core, [0, 0.46, 0]);
+      b.mesh(body, 'torso', new THREE.SphereGeometry(0.46, 10, 6).scale(1.1, 1.15, 0.85), charStone, [0, 1.24, 0]);
       b.mesh(
         body,
         'storm-arc',
@@ -1617,13 +1998,13 @@ export function createProceduralSummonCharacter(
         if (s < 0) parts.leftArm = arm;
         else parts.rightArm = arm;
         b.mesh(arm, `shoulder-${s}`, new THREE.OctahedronGeometry(0.22, 0), charStone, [0, 0.06, 0]);
-        b.mesh(arm, `fist-${s}`, new THREE.DodecahedronGeometry(0.2, 0), core, [0, -0.56, 0.14]);
+        b.mesh(arm, `fist-${s}`, new THREE.SphereGeometry(0.2, 10, 6), core, [0, -0.56, 0.14]);
       }
       const head = new THREE.Group();
       head.position.set(0, 1.84, 0);
       body.add(head);
       parts.head = head;
-      b.mesh(head, 'crown', new THREE.ConeGeometry(0.24, 0.48, 6), core, [0, 0.08, 0]);
+      b.mesh(head, 'crown', new THREE.ConeGeometry(0.24, 0.48, 12), core, [0, 0.08, 0]);
       parts.halo = addRuneRing(b, model, 0.62, '#ff7a24', '#66f0ff');
       break;
     }
@@ -1640,21 +2021,21 @@ export function createProceduralSummonCharacter(
         depthWrite: false,
       });
       const gold = b.mat({ color: '#fff2a4', emissive: '#ffd24a', emissiveIntensity: 1.65 });
-      b.mesh(body, 'torso', new THREE.BoxGeometry(0.38, 0.34, 0.84), spirit, [0, 0.5, 0]);
-      b.mesh(body, 'mane', new THREE.DodecahedronGeometry(0.26, 0), gold, [0, 0.64, 0.28]);
+      b.mesh(body, 'torso', canineBody(0.38, 0.34, 0.84), spirit, [0, 0.5, 0]);
+      b.mesh(body, 'mane', new THREE.SphereGeometry(0.26, 10, 6), gold, [0, 0.64, 0.28]);
       for (const [lx, lz] of [
         [-0.14, 0.28],
         [0.14, 0.28],
         [-0.14, -0.28],
         [0.14, -0.28],
       ] as const) {
-        b.mesh(body, `leg-${lx}-${lz}`, new THREE.BoxGeometry(0.09, 0.4, 0.1), spirit, [lx, 0.2, lz]);
+        b.mesh(body, `leg-${lx}-${lz}`, contour(0.09, 0.4, 0.1), spirit, [lx, 0.2, lz]);
       }
       const head = new THREE.Group();
       head.position.set(0, 0.72, 0.44);
       body.add(head);
       parts.head = head;
-      b.mesh(head, 'skull', new THREE.BoxGeometry(0.24, 0.22, 0.28), spirit, [0, 0, 0.08]);
+      b.mesh(head, 'skull', contour(0.24, 0.22, 0.28), spirit, [0, 0, 0.08]);
       for (const s of [-1, 1] as const) {
         b.mesh(
           head,
@@ -1665,7 +2046,7 @@ export function createProceduralSummonCharacter(
           [-0.3, 0, s * -0.35],
         );
       }
-      parts.tail = b.mesh(body, 'tail', new THREE.ConeGeometry(0.07, 0.4, 5), gold, [0, 0.58, -0.54], [-1.0, 0, 0]);
+      parts.tail = b.mesh(body, 'tail', brushTail(0.07, 0.4), gold, [0, 0.58, -0.54], [-1.0, 0, 0]);
       parts.halo = addRuneRing(b, model, 0.46, '#5cf28c', '#ffe878');
       break;
     }
@@ -1694,8 +2075,8 @@ export function createProceduralSummonCharacter(
       const bladeMat = b.mat({ color: '#ffffff', emissive: '#94f0ff', emissiveIntensity: 2.0 });
 
       // Graceful hovering fey blade-dancer
-      b.mesh(body, 'dress', new THREE.ConeGeometry(0.28, 0.74, 7), bodyMat, [0, 0.42, 0]);
-      b.mesh(body, 'torso', new THREE.CylinderGeometry(0.18, 0.14, 0.46, 7), bodyMat, [0, 0.92, 0]);
+      b.mesh(body, 'dress', new THREE.ConeGeometry(0.28, 0.74, 12), bodyMat, [0, 0.42, 0]);
+      b.mesh(body, 'torso', new THREE.CylinderGeometry(0.18, 0.14, 0.46, 12), bodyMat, [0, 0.92, 0]);
       const head = new THREE.Group();
       head.position.set(0, 1.28, 0);
       body.add(head);
@@ -1738,7 +2119,7 @@ export function createProceduralSummonCharacter(
         body.add(arm);
         if (s < 0) parts.leftArm = arm;
         else parts.rightArm = arm;
-        b.mesh(arm, `blade-${s}`, new THREE.BoxGeometry(0.04, 0.62, 0.08), bladeMat, [0, -0.04, 0.24], [0.7, 0, 0]);
+        b.mesh(arm, `blade-${s}`, contour(0.04, 0.62, 0.08), bladeMat, [0, -0.04, 0.24], [0.7, 0, 0]);
       }
       parts.halo = addRuneRing(b, model, 0.44, '#c48eff', '#88f4ff');
       break;
@@ -1766,13 +2147,13 @@ export function createProceduralSummonCharacter(
       });
 
       // Tattered hovering hooded spectral wraith
-      b.mesh(body, 'shroud', new THREE.ConeGeometry(0.38, 1.32, 8), cloak, [0, 0.72, 0]);
-      b.mesh(body, 'shoulders', new THREE.BoxGeometry(0.68, 0.26, 0.34), cloak, [0, 1.32, 0]);
+      b.mesh(body, 'shroud', new THREE.ConeGeometry(0.38, 1.32, 12), cloak, [0, 0.72, 0]);
+      b.mesh(body, 'shoulders', contour(0.68, 0.26, 0.34), cloak, [0, 1.32, 0]);
       const head = new THREE.Group();
       head.position.set(0, 1.56, 0.04);
       body.add(head);
       parts.head = head;
-      b.mesh(head, 'hood', new THREE.ConeGeometry(0.24, 0.44, 7), cloak, [0, 0.08, -0.02], [-0.14, 0, 0]);
+      b.mesh(head, 'hood', new THREE.ConeGeometry(0.24, 0.44, 12), cloak, [0, 0.08, -0.02], [-0.14, 0, 0]);
       for (const s of [-1, 1] as const) {
         b.mesh(head, `eye-${s}`, new THREE.SphereGeometry(0.042, 6, 5), ecto, [s * 0.08, 0.02, 0.14]);
         const arm = new THREE.Group();
@@ -1843,7 +2224,7 @@ export function createProceduralSummonCharacter(
         b.mesh(
           wing,
           `wing-${side}`,
-          new THREE.BoxGeometry((invested ? 0.44 : 0.28) * s, 0.18 * s, 0.025),
+          contour((invested ? 0.44 : 0.28) * s, 0.18 * s, 0.025),
           wingMat,
           [side * (invested ? 0.24 : 0.16) * s, 0.05 * s, -0.04],
           [0, side * -0.28, side * 0.26],
@@ -1875,6 +2256,7 @@ export function createProceduralSummonCharacter(
     case 'primalBeastLand':
     case 'primalBeastLandTrained': {
       const trained = summonId === 'primalBeastLandTrained';
+      parts.batchRigid = true;
       parts.hoverAmp = 0.02;
       const fur = b.mat({
         color: trained ? '#2c5a46' : '#3a623c',
@@ -1898,23 +2280,23 @@ export function createProceduralSummonCharacter(
         emissive: trained ? '#944eff' : '#42c452',
         emissiveIntensity: 1.25,
       });
-      b.mesh(body, 'torso', new THREE.BoxGeometry(0.48, 0.42, 1.02), fur, [0, 0.6, 0]);
-      b.mesh(body, 'mane', new THREE.DodecahedronGeometry(0.32, 0).scale(1.02, 0.96, 0.88), mane, [0, 0.74, 0.32]);
+      b.mesh(body, 'torso', canineBody(0.48, 0.42, 1.02), fur, [0, 0.6, 0]);
+      b.mesh(body, 'mane', new THREE.SphereGeometry(0.32, 10, 6).scale(1.02, 0.96, 0.88), mane, [0, 0.74, 0.32]);
       for (const [lx, lz] of [
         [-0.17, 0.36],
         [0.17, 0.36],
         [-0.17, -0.36],
         [0.17, -0.36],
       ] as const) {
-        b.mesh(body, `leg-${lx}-${lz}`, new THREE.BoxGeometry(0.13, 0.48, 0.14), fur, [lx, 0.24, lz]);
-        b.mesh(body, `paw-${lx}-${lz}`, new THREE.BoxGeometry(0.15, 0.08, 0.18), mane, [lx, 0.04, lz + 0.02]);
+        b.mesh(body, `leg-${lx}-${lz}`, contour(0.13, 0.48, 0.14), fur, [lx, 0.24, lz]);
+        b.mesh(body, `paw-${lx}-${lz}`, contour(0.15, 0.08, 0.18), mane, [lx, 0.04, lz + 0.02]);
       }
       const head = new THREE.Group();
       head.position.set(0, 0.84, 0.56);
       body.add(head);
       parts.head = head;
-      b.mesh(head, 'skull', new THREE.BoxGeometry(0.3, 0.26, 0.36), fur, [0, 0, 0.08]);
-      b.mesh(head, 'snout', new THREE.BoxGeometry(0.18, 0.14, 0.24), fur, [0, -0.05, 0.3]);
+      b.mesh(head, 'skull', contour(0.3, 0.26, 0.36), fur, [0, 0, 0.08]);
+      b.mesh(head, 'snout', contour(0.18, 0.14, 0.24), fur, [0, -0.05, 0.3]);
       for (const s of [-1, 1] as const) {
         b.mesh(head, `eye-${s}`, new THREE.SphereGeometry(0.042, 6, 5), eye, [s * 0.09, 0.06, 0.24]);
         b.mesh(
@@ -1936,7 +2318,7 @@ export function createProceduralSummonCharacter(
         );
         parts.halo = addRuneRing(b, model, 0.54, '#a878ff', '#ffe278');
       }
-      parts.tail = b.mesh(body, 'tail', new THREE.ConeGeometry(0.09, 0.48, 5), mane, [0, 0.7, -0.66], [-1.05, 0, 0]);
+      parts.tail = b.mesh(body, 'tail', brushTail(0.09, 0.48), mane, [0, 0.7, -0.66], [-1.05, 0, 0]);
       break;
     }
 
@@ -1959,26 +2341,26 @@ export function createProceduralSummonCharacter(
         opacity: 0.78,
         depthWrite: false,
       });
-      b.mesh(body, 'torso', new THREE.BoxGeometry(0.36, 0.32, 0.8), illus, [0, 0.48, 0]);
-      b.mesh(body, 'shroud', new THREE.DodecahedronGeometry(0.25, 0).scale(1.05, 0.85, 1.1), wisp, [0, 0.64, 0.22]);
+      b.mesh(body, 'torso', canineBody(0.36, 0.32, 0.8), illus, [0, 0.48, 0]);
+      b.mesh(body, 'shroud', new THREE.SphereGeometry(0.25, 10, 6).scale(1.05, 0.85, 1.1), wisp, [0, 0.64, 0.22]);
       for (const [lx, lz] of [
         [-0.13, 0.26],
         [0.13, 0.26],
         [-0.13, -0.26],
         [0.13, -0.26],
       ] as const) {
-        b.mesh(body, `leg-${lx}-${lz}`, new THREE.BoxGeometry(0.09, 0.38, 0.09), illus, [lx, 0.19, lz]);
+        b.mesh(body, `leg-${lx}-${lz}`, contour(0.09, 0.38, 0.09), illus, [lx, 0.19, lz]);
       }
       const head = new THREE.Group();
       head.position.set(0, 0.7, 0.42);
       body.add(head);
       parts.head = head;
-      b.mesh(head, 'skull', new THREE.BoxGeometry(0.24, 0.2, 0.3), illus, [0, 0, 0.08]);
+      b.mesh(head, 'skull', contour(0.24, 0.2, 0.3), illus, [0, 0, 0.08]);
       for (const s of [-1, 1] as const) {
         b.mesh(head, `ear-${s}`, new THREE.ConeGeometry(0.045, 0.18, 4), wisp, [s * 0.1, 0.18, 0.02]);
         b.mesh(head, `eye-${s}`, new THREE.SphereGeometry(0.036, 6, 5), wisp, [s * 0.07, 0.04, 0.22]);
       }
-      parts.tail = b.mesh(body, 'tail', new THREE.ConeGeometry(0.08, 0.42, 5), wisp, [0, 0.56, -0.52], [-1.1, 0, 0]);
+      parts.tail = b.mesh(body, 'tail', brushTail(0.08, 0.42), wisp, [0, 0.56, -0.52], [-1.1, 0, 0]);
       parts.halo = addRuneRing(b, model, 0.44, '#b87cff', '#ff96ea');
       break;
     }
@@ -2013,8 +2395,8 @@ export function createProceduralSummonCharacter(
         opacity: 0.88,
         depthWrite: false,
       });
-      b.mesh(body, 'cloak', new THREE.ConeGeometry(0.24, 0.66, 7), veil, [0, 0.36, 0]);
-      b.mesh(body, 'torso', new THREE.CylinderGeometry(0.15, 0.12, 0.38, 7), veil, [0, 0.8, 0]);
+      b.mesh(body, 'cloak', new THREE.ConeGeometry(0.24, 0.66, 12), veil, [0, 0.36, 0]);
+      b.mesh(body, 'torso', new THREE.CylinderGeometry(0.15, 0.12, 0.38, 12), veil, [0, 0.8, 0]);
       const head = new THREE.Group();
       head.position.set(0, 1.12, 0);
       body.add(head);
@@ -2056,7 +2438,7 @@ export function createProceduralSummonCharacter(
         body.add(arm);
         if (s < 0) parts.leftArm = arm;
         else parts.rightArm = arm;
-        b.mesh(arm, `blade-${s}`, new THREE.BoxGeometry(0.035, 0.5, 0.065), star, [0, -0.02, 0.2], [0.7, 0, 0]);
+        b.mesh(arm, `blade-${s}`, contour(0.035, 0.5, 0.065), star, [0, -0.02, 0.2], [0.7, 0, 0]);
       }
       parts.halo = addRuneRing(b, model, 0.4, '#88f0ff', '#df8cff');
       break;

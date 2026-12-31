@@ -3,7 +3,7 @@
  * выбор арены, атмосферы (`sakura`/`twilight`), режима боя, сложности ИИ, сида и домашних правил;
  * слева — команда Альфа (мои герои, 8 именных героев Академии, 12 классовых архетипов, кнопка редактора);
  * справа — команда Бета (пресеты стычек, бестиарий, в PvP — также герои для P2);
- * внизу — сводка сил, живая валидация `validateBattleConfig` и запуск битвы.
+ * внизу — сводка сил, живая валидация `validateBattlePlacement` и запуск битвы.
  */
 import {
   AI_DIFFICULTIES,
@@ -18,6 +18,7 @@ import {
   type TeamSide,
   type ValidationError,
   validateBattleConfig,
+  validateBattlePlacement,
 } from '@luprodo/game';
 import { type ContentBundle, DEFAULT_HOUSE_RULES, type HouseRules, type MapDef } from '@luprodo/rules';
 import { Glyph, type Translate } from '@luprodo/ui';
@@ -26,7 +27,7 @@ import { assetUrl } from '../baseUrl';
 import { appContent, appT, creatureName } from '../content';
 import { wt } from '../i18n/waveFeaturesLoc';
 import { CUSTOM_MAPS_KEY } from '../mapEditor/customMapsStorage';
-import { type AtmospherePreset, type Lang, PRESETS, type RoomInvite } from '../url';
+import { type AtmospherePreset, type Lang, PRESETS, type RoomInvite, selectAtmosphere } from '../url';
 import { ArenaArt } from './ArenaArt';
 import { portraitUrl } from './battlePortrait';
 import { localBattleContent } from './customArenas';
@@ -82,6 +83,7 @@ export interface BattleLobbyProps {
   returnHero?: CharacterDraft;
   onBack(): void;
   onOpenCreator(currentConfig: BattleConfig, betaManual: boolean): void;
+  preferredPreset?: AtmospherePreset | undefined;
   onStart(config: BattleConfig, arena?: MapDef): void;
   invite?: RoomInvite;
   onInvite(invite?: RoomInvite): void;
@@ -150,7 +152,13 @@ function slotMeta(slot: CombatantSlot, st: ReturnType<typeof slotStats>, t: Tran
 }
 
 function lobbyErrorText(t: Translate, e: ValidationError): string {
-  const root = e.field.split('.')[0] ?? e.field;
+  const [root, index] = e.field.split('.');
+  if (e.code === 'noWalkableSpawn') {
+    return t('ui.lobby.err.noWalkableSpawn', {
+      team: t(root === 'alpha' ? 'ui.lobby.teamAlpha' : 'ui.lobby.teamBeta'),
+      slot: Number(index) + 1,
+    });
+  }
   const key = `ui.lobby.err.${root}.${e.code}`;
   if (t.has(key)) return t(key, e.params ?? {});
   const codeKey = `ui.lobby.err.${e.code}`;
@@ -177,10 +185,11 @@ export function BattleLobby(props: BattleLobbyProps) {
   const encounterPresets = useMemo(() => listEncounterPresets(content), [content]);
   const [roster, setRoster] = useState<CharacterDraft[]>(() => listCustomCharacters(undefined, content));
   const [localConfig, setLocalConfig] = useState<BattleConfig>(() => {
-    if (!returnHero) return initialConfig ?? createInitialBattleConfig(content, roster);
-    if (!initialConfig)
-      return createInitialBattleConfig(content, [returnHero, ...roster.filter((d) => d.id !== returnHero.id)]);
-    return includeSavedHero(initialConfig, returnHero, content, betaManual ?? true);
+    const team = returnHero ? [returnHero, ...roster.filter((d) => d.id !== returnHero.id)] : roster;
+    const base = initialConfig ?? createInitialBattleConfig(content, team);
+    const config =
+      initialConfig && returnHero ? includeSavedHero(initialConfig, returnHero, content, betaManual ?? true) : base;
+    return props.preferredPreset ? { ...config, preset: props.preferredPreset } : config;
   });
   useEffect(() => {
     if (initial.invite) void room.connect(initial.name, initial.invite);
@@ -330,7 +339,10 @@ export function BattleLobby(props: BattleLobbyProps) {
   const partyTarget = selectedEncounter?.recommendedLevel;
   const { alpha: alphaCap, beta: betaCap } = arenaCaps(activeArena);
 
-  const validation = useMemo(() => validateBattleConfig(config, content), [config, content]);
+  const validation = useMemo(
+    () => validateBattlePlacement(config, activeArena?.customMap),
+    [config, activeArena?.customMap],
+  );
   // A saved map may have fewer spawn points after editing in another tab. Don't silently discard fighters.
   const overCapacity = config.alpha.length > alphaCap || config.beta.length > betaCap;
   const canLaunch = validation.ok && !overCapacity;
@@ -387,7 +399,10 @@ export function BattleLobby(props: BattleLobbyProps) {
       setDrawer(myTeam ?? 'alpha');
     });
 
-  const setPreset = (preset: AtmospherePreset) => setConfig((c) => ({ ...c, preset }));
+  const setPreset = (preset: AtmospherePreset) => {
+    selectAtmosphere(preset);
+    setConfig((c) => ({ ...c, preset }));
+  };
 
   const library = (team: TeamSide) =>
     !online &&
@@ -1098,7 +1113,7 @@ export function BattleLobby(props: BattleLobbyProps) {
                   {t('ui.online.discardDraft')}
                 </button>
               ) : null}
-              <RoomActions room={room} lobby={lobby} t={t} disabled={busy || hasUnsyncedDraft} />
+              <RoomActions room={room} lobby={lobby} t={t} disabled={busy || hasUnsyncedDraft || !canLaunch} />
             </div>
           ) : (
             <button

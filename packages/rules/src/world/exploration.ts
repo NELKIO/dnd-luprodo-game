@@ -143,6 +143,22 @@ function plan({ s, map }: Draft, c: Creature, dest: Vec3) {
   return path?.points;
 }
 
+/** A dragged creature follows the mover's exact offsets. A detour or a
+ * different elevation is not a valid translation of the original path. */
+export function canDragAlong(s: GameState, map: Draft['map'], actor: string, path: Vec3[], drag: Creature[]): boolean {
+  const exclude = new Set([actor, ...drag.map((o) => o.id)]);
+  for (const target of drag) {
+    const { blockedBy, passableOccupants } = movementBlockers(s, target, exclude);
+    let prev = target.pos;
+    for (const p of dragPath(target, path).slice(1)) {
+      const route = findPath(map, prev, p, { blockedBy, passableOccupants, radius: footprintRadius(target.size) });
+      if (!route || route.points.length > 2 || Math.abs((route.points.at(-1)?.y ?? p.y) - p.y) > EPS) return false;
+      prev = p;
+    }
+  }
+  return true;
+}
+
 function walk(d: Draft, c: Creature, path: Vec3[], climb = false): void {
   const { s, content, map, out } = d;
   const turn = s.combat?.turn;
@@ -154,18 +170,7 @@ function walk(d: Draft, c: Creature, path: Vec3[], climb = false): void {
   };
   if (drag.length) {
     move.drag = drag.map((o) => o.id);
-    const exclude = new Set([c.id, ...drag.map((o) => o.id)]);
-    // Схваченные проходят те же отрезки со смещением, а не срезают углы сквозь стены.
-    for (const target of drag) {
-      const { blockedBy, passableOccupants } = movementBlockers(s, target, exclude);
-      let prev = target.pos;
-      for (const p of dragPath(target, path).slice(1)) {
-        const route = findPath(map, prev, p, { blockedBy, passableOccupants, radius: footprintRadius(target.size) });
-        if (!route || route.points.length > 2 || Math.abs((route.points.at(-1)?.y ?? p.y) - p.y) > EPS)
-          reject('noPath');
-        prev = p;
-      }
-    }
+    if (!canDragAlong(s, map, c.id, path, drag)) reject('noPath');
   }
   const valid = validateMove(s, move, content, map);
   if (!valid.ok) throw new Rejected(valid.reasons);

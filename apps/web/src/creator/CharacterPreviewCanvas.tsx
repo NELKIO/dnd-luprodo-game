@@ -17,6 +17,34 @@ export function hasWebGL(): boolean {
   return typeof window.WebGL2RenderingContext === 'function' || typeof window.WebGLRenderingContext === 'function';
 }
 
+export function previewDrag(rotate: (delta: number) => void) {
+  let drag: { pointerId: number; clientX: number } | null = null;
+  const end = ({ pointerId }: Pick<PointerEvent, 'pointerId'>) => {
+    if (drag?.pointerId === pointerId) drag = null;
+  };
+  return {
+    onPointerDown({
+      pointerId,
+      clientX,
+      currentTarget,
+    }: Pick<PointerEvent, 'pointerId' | 'clientX'> & {
+      currentTarget: Pick<Element, 'setPointerCapture'>;
+    }) {
+      if (drag) return;
+      currentTarget.setPointerCapture(pointerId);
+      drag = { pointerId, clientX };
+    },
+    onPointerMove({ pointerId, clientX }: Pick<PointerEvent, 'pointerId' | 'clientX'>) {
+      if (drag?.pointerId !== pointerId) return;
+      rotate((clientX - drag.clientX) * 0.012);
+      drag.clientX = clientX;
+    },
+    onPointerUp: end,
+    onPointerCancel: end,
+    onLostPointerCapture: end,
+  };
+}
+
 export interface CharacterPreviewCanvasProps {
   appearance: CharacterAppearance;
   equipment: Equipment;
@@ -29,11 +57,11 @@ export function CharacterPreviewCanvas({ appearance, equipment, name, subtitle, 
   const hostRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<PreviewStage>(null);
   const [yaw, setYaw] = useState(-14);
-  const drag = useRef<number | null>(null);
   const rotate = (delta: number) => {
     if (stageRef.current) stageRef.current.rotate(delta);
     else setYaw((y) => Math.max(-55, Math.min(55, y + delta * 55)));
   };
+  const [drag] = useState(() => previewDrag(rotate));
   const latest = useRef({ appearance, equipment });
   latest.current = { appearance, equipment };
   const [mode, setMode] = useState<PreviewMode>('loading');
@@ -114,23 +142,7 @@ export function CharacterPreviewCanvas({ appearance, equipment, name, subtitle, 
   return (
     <div className="cc-stage" data-preview-mode={mode}>
       <div className="cc-stage__glow" aria-hidden />
-      <div
-        className="cc-stage__host"
-        ref={hostRef}
-        onPointerDown={(e) => {
-          drag.current = e.clientX;
-          e.currentTarget.setPointerCapture(e.pointerId);
-        }}
-        onPointerMove={(e) => {
-          if (drag.current !== null) {
-            rotate((e.clientX - drag.current) * 0.012);
-            drag.current = e.clientX;
-          }
-        }}
-        onLostPointerCapture={() => {
-          drag.current = null;
-        }}
-      >
+      <div className="cc-stage__host" ref={hostRef} {...drag}>
         {mode !== 'stage' && (
           <div className="cc-fallback" data-preview-fallback>
             <div className="cc-fallback__figure" style={{ transform: `rotateY(${yaw}deg)` }}>

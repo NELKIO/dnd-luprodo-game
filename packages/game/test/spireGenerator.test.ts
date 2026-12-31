@@ -80,6 +80,8 @@ describe('Spire plans', () => {
         const seed = `survey-${i}`,
           def = generateSpireMap(seed, floor, content);
         expect(def.id).toBe(`spire_${SPIRE_BIOMES[spireBiome(floor)].slug}_${seed}_f${floor}`);
+        if (spireBiome(floor) === 'spirePinnacle') expect(def.ceilingY).toBeUndefined();
+        else expect(def.ceilingY).toBeGreaterThan(4.5);
         expect(ordinary.has(def.id)).toBe(false);
         expect(validateSpireMap(def, content), def.id).toBe(true);
         const map = compileMap(def),

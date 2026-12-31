@@ -94,6 +94,7 @@ export function installS4Post(
   if (settings.bloom.enabled) {
     bloom = new BloomEffect({
       mipmapBlur: true,
+      resolutionScale: 0.5,
       luminanceThreshold: settings.bloom.threshold,
       // Узкое сглаживание порога: свечение не «дышит» на краю порога вместе с мелкими колебаниями яркости.
       luminanceSmoothing: 0.08,
@@ -101,6 +102,8 @@ export function installS4Post(
       radius: settings.bloom.radius,
       levels: 3,
     });
+    // BloomEffect.resolutionScale alone only sizes the non-mipmap target.
+    bloom.luminancePass.resolution.scale = 0.5;
     hdrEffects.push(bloom);
   }
   let hdrPass: EffectPass | null = null;
@@ -113,8 +116,8 @@ export function installS4Post(
   let paletteDither: PaletteDitherEffect | null = null;
   let ditherPass: EffectPass | null = null;
   const teamInk = source ? new TeamInk(camera, source) : null;
-  // TeamInk already owns this display pass. Keep one shader and mask alive
-  // across style changes; uDitherParams.w bypasses the entire palette search.
+  if (teamInk) teamInk.enabled = settings.visualStyle === 'classic';
+  // Retain the pass across switches, but allocate its mask only in classic.
   paletteDither = new PaletteDitherEffect(settings.paletteDither);
   if (paletteDither || teamInk) {
     ditherPass = new EffectPass(camera, ...(paletteDither ? [paletteDither] : []), ...(teamInk ? [teamInk] : []));
@@ -147,8 +150,20 @@ export function installS4Post(
     applyMood(next);
     const look = next.visualStyle;
     const style = S4_PRESETS[next.preset];
-    if (macro) macro.active.value = Number(look === 'diorama');
+    // DST excludes an effect from the generated shader entirely (rather than
+    // keeping its convolution, uniforms and dynamic branch in every fragment).
+    if (macro) {
+      macro.active.value = Number(look === 'diorama');
+      macro.blendMode.blendFunction = macro.active.value ? BlendFunction.SRC : BlendFunction.DST;
+    }
+    if (outline) outline.blendMode.blendFunction = next.outline.enabled ? BlendFunction.SRC : BlendFunction.DST;
+    if (hdrPass) hdrPass.enabled = !!bloom || next.outline.enabled || !!macro?.active.value;
     if (teamInk) teamInk.enabled = look === 'classic';
+    if (ditherPass) {
+      const displayPass = next.paletteDither.enabled || !!teamInk?.enabled;
+      ditherPass.enabled = ditherPass.renderToScreen = displayPass;
+      if (ctx.effectPass) ctx.effectPass.renderToScreen = !displayPass;
+    }
     if (outline) {
       const o = next.outline;
       Object.assign(outline.options, o);

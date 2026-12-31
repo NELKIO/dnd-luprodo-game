@@ -160,6 +160,7 @@ export const throneHall: MapDef = {
   name: 'content.campaign-stage0.map.throneHall.name',
   size: { w: 42, d: 34 },
   cell: 0.5,
+  ceilingY: 6.5,
   brushes,
   props,
   spawns: [

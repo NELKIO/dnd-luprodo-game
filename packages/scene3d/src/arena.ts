@@ -1,9 +1,11 @@
 import type { CompiledMap, MapBrush } from '@luprodo/rules';
 import * as THREE from 'three';
 import type { KitContext } from './buildMap';
-import { rngFrom, type SpireBiome, spireBiome } from './kitMapping';
+import { rngFrom, type SpireBiome, spireBiome, stairCount } from './kitMapping';
 import { type Point, Sculpt, TAU } from './sculpt';
 import { spireInlay } from './surfaces';
+
+const decalBias = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
 
 const gold = '#f5cb70',
   ink = '#463659',
@@ -31,6 +33,7 @@ function academy(root: THREE.Group, kc: KitContext, brushes: MapBrush[]) {
     academySeal(),
     kc.mats.get({ kind: 'vfx', vertexColors: true, emissive: '#4383d7', emissiveIntensity: 1.2 }),
   );
+  Object.assign(seal.material, decalBias);
   seal.name = 'academy:seal';
   seal.position.set((dais.min.x + dais.max.x) / 2, dais.max.y + 0.008, (dais.min.z + dais.max.z) / 2);
   kc.onMesh?.('vfx', seal);
@@ -115,33 +118,50 @@ function palace(root: THREE.Group, kc: KitContext, brushes: MapBrush[]) {
   const x = (carpet.min.x + carpet.max.x) / 2;
   const width = carpet.max.x - carpet.min.x;
   const run = (start: number, end: number, y: number, rise = 0) => {
-    const angle = -Math.atan2(rise, end - start),
-      d = Math.hypot(end - start, rise);
-    const mid = (start + end) / 2;
-    const strip = (dx: number, w: number, c: string) =>
-      rug.box(c, x + dx, y + rise / 2 + 0.006, mid, w, 0.006, d, angle);
+    // Shared edges across treads and risers; normals face up or south.
+    const strip = (dx: number, w: number, c: string, outer = 0) => {
+      const g = new THREE.PlaneGeometry(w, 1).rotateX(-Math.PI / 2);
+      const p = g.getAttribute('position');
+      for (let i = 0; i < p.count; i++) {
+        const high = p.getZ(i) > 0;
+        const bevel = outer * p.getX(i) > 0 ? 0.015 : 0;
+        p.setXYZ(i, x + dx + p.getX(i), y + (high ? rise : 0) + 0.022 - bevel, high ? end : start);
+      }
+      g.computeVertexNormals();
+      rug.add(c, g);
+    };
     strip(0, width - 1.24, '#ae173c');
     for (const k of [-1, 1]) {
       strip(k * (width / 2 - 0.55), 0.14, gold);
       strip(k * (width / 2 - 0.34), 0.28, '#721736');
       strip(k * (width / 2 - 0.155), 0.09, gold);
-      strip(k * (width / 2 - 0.055), 0.11, '#84203a');
+      strip(k * (width / 2 - 0.055), 0.11, '#84203a', k);
     }
   };
   const stairs = brushes
     .filter((b) => b.id === 'stairs_center' || b.id === 'stairs_throne')
     .sort((a, b) => a.min.z - b.min.z);
-  let start = carpet.min.z;
+  // Leave the full depth of the gate's stone threshold uncovered.
+  let start = carpet.min.z + 0.65;
   for (const { min, max } of stairs) {
-    run(start, min.z, min.y);
-    run(min.z, max.z, min.y, max.y - min.y);
-    start = max.z;
+    const count = stairCount(max.y - min.y);
+    const step = (max.y - min.y) / count;
+    const tread = (max.z - min.z) / count;
+    // Wrap the cloth 14 mm in front of each riser, 22 mm over each tread.
+    for (let i = 0; i < count; i++) {
+      const nose = min.z + i * tread - 0.014;
+      const y = min.y + step * i;
+      run(start, nose, y);
+      run(nose, nose, y, step);
+      start = nose;
+    }
   }
   const top = brushes.find((b) => b.id === 'dais_upper');
   if (top) run(start, top.max.z, top.max.y);
   for (let z = carpet.min.z + 1; z < carpet.max.z; z += 2)
-    for (const k of [-1, 1]) rug.gem(gold, x + k * (width / 2 - 0.809), 0.012, z, 0.16, 0.003, 0.29);
-  const runner = rug.mesh(kc, 'cloth', 'palace:brocade');
+    for (const k of [-1, 1]) rug.gem(gold, x + k * (width / 2 - 0.809), carpet.max.y + 0.03, z, 0.16, 0.003, 0.29);
+  const runner = rug.mesh(kc, 'cloth', 'palace:brocade', { key: 'palace.brocade' });
+  Object.assign(runner.material, decalBias);
   runner.castShadow = false;
   root.add(s.mesh(kc, 'prop', 'palace:capitals'), runner);
 }
@@ -240,8 +260,10 @@ function astrolabe(root: THREE.Group, kc: KitContext, brushes: MapBrush[]) {
     }
   }
   fire.gem('#fff1bb', 0, 0.01, 0, 0.44, 0.012, 0.44);
-  const dial = stone.mesh(kc, 'stone', 'astral:dial');
+  const dial = stone.mesh(kc, 'stone', 'astral:dial', { key: 'astral.dial' });
+  Object.assign(dial.material, decalBias);
   const runes = fire.mesh(kc, 'vfx', 'astral:runes', { emissive: '#ff942b', emissiveIntensity: 0.78 });
+  Object.assign(runes.material, decalBias);
   runes.scale.y = 0.16;
   dial.castShadow = false;
   dial.position.set((plaza.min.x + plaza.max.x) / 2, plaza.max.y + 0.008, (plaza.min.z + plaza.max.z) / 2);
@@ -256,9 +278,9 @@ function inlays(map: CompiledMap, kc: KitContext, root: THREE.Group) {
     if (p.kind === 'water') {
       for (let x = p.x0 + 1; x < p.x1; x += 2) {
         const z = (p.z0 + p.z1) / 2;
-        s.box('#527180', x, 0.006, z, 0.08, 0.008, 1.3);
-        for (const k of [-1, 1]) s.box('#527180', x + k * 0.21, 0.006, z + k * 0.29, 0.63, 0.009, 0.08);
-        s.gem(gold, x, 0.009, z, 0.16, 0.006, 0.155);
+        s.box('#527180', x, p.floorY + 0.01, z, 0.08, 0.008, 1.3);
+        for (const k of [-1, 1]) s.box('#527180', x + k * 0.25, p.floorY + 0.01, z + k * 0.29, 0.42, 0.008, 0.08);
+        s.gem(gold, x, p.floorY + 0.022, z, 0.16, 0.004, 0.155);
       }
     }
   }
@@ -267,6 +289,10 @@ function inlays(map: CompiledMap, kc: KitContext, root: THREE.Group) {
       d = b.max.z - b.min.z,
       x = b.min.x + w / 2,
       z = b.min.z + d / 2;
+    // Share the inlay batch, not a second draw. Follow each slab exactly
+    // so the sky remains visible through the orrery's intentional gaps.
+    if (b.material !== 'void' && (b.kind === 'floor' || b.kind === 'platform'))
+      s.add('#352f40', new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), x, b.max.y - 0.06, z);
     if (b.material === 'astral_marble') {
       s.box('#313661', x, -0.55, z, w, 0.8, d);
       s.box('#b78443', x, -0.28, z, w + 0.015, 0.13, d + 0.015);
@@ -296,6 +322,8 @@ function spireLanding(brushes: MapBrush[], kc: KitContext, root: THREE.Group, bi
     const x = b.min.x + w / 2,
       z = b.min.z + d / 2,
       y = b.max.y;
+    // A continuous mortar bed seals bevels without bridging real voids.
+    base.add('#30283b', new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), x, y - 0.06, z);
     if (b.kind === 'floor') {
       hasFloor = true;
       base.box('#51445c', x, y - 0.48, z, w, 0.66, d);
@@ -322,7 +350,7 @@ function spireLanding(brushes: MapBrush[], kc: KitContext, root: THREE.Group, bi
       transparent: true,
       opacity: 0.72,
     });
-    (seals.material as THREE.Material).depthWrite = false;
+    Object.assign(seals.material, decalBias, { depthWrite: false });
     seals.castShadow = false;
     root.add(seals);
   }

@@ -5,13 +5,14 @@
  */
 import type { CompiledMap, MapProp, PropId, PropState } from '@luprodo/rules';
 import * as THREE from 'three';
-import { arenaProp, forgeFire } from './arenaProps';
-import { fitMatrix, type KitContext, kitMaterial, pieceInfo } from './buildMap';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { arenaProp } from './arenaProps';
+import { fitMatrix, type KitContext, kitMaterial, mergeSimple, pieceInfo } from './buildMap';
+import { sweep } from './characters/relief';
 import { campHearth } from './fieldSetDressing';
 import { hash01, type KitPlacement } from './kitMapping';
 import { PALETTE } from './materials/palette';
 import { atlasCellUv } from './materials/recolor';
-import { cloneSurface } from './materials/surfaces';
 import { Sculpt, TAU } from './sculpt';
 import { cloneRig, disposeSkeletons } from './skinned';
 
@@ -97,7 +98,7 @@ function meshesOf(o: THREE.Object3D): THREE.Mesh[] {
 
 /** Брусок, все грани которого смотрят в одну ячейку атласа (иначе куб «растягивает» палитру радугой). */
 function cellBox(w: number, h: number, d: number, col: number, row: number): THREE.BufferGeometry {
-  const g = new THREE.BoxGeometry(w, h, d);
+  const g = new RoundedBoxGeometry(w, h, d, 1, Math.min(w, h, d) * 0.178);
   const [u, v] = atlasCellUv(col, row);
   const uv = g.getAttribute('uv') as THREE.BufferAttribute;
   for (let i = 0; i < uv.count; i++) uv.setXY(i, u + (uv.getX(i) - 0.5) * 0.04, v + (uv.getY(i) - 0.5) * 0.1);
@@ -128,8 +129,8 @@ export function archGeometry(span: number, pierW: number, spring: number, crown:
     bevelEnabled: true,
     bevelSize: 0.04,
     bevelThickness: 0.04,
-    bevelSegments: 1,
-    curveSegments: 18,
+    bevelSegments: 2,
+    curveSegments: 22,
   });
   g.translate(0, 0, -depth / 2);
   const [u, v] = atlasCellUv(1, 0);
@@ -144,21 +145,16 @@ function ladderObject(kc: KitContext, h: number): THREE.Object3D {
   const mat = kc.mats.get({ kind: 'wood', color: PALETTE.wood, roughness: 0.85 });
   const g = new THREE.Group();
   const len = h / Math.cos(0.2);
-  const railGeo = new THREE.BoxGeometry(0.07, len, 0.07);
-  for (const x of [-0.28, 0.28]) {
-    const r = new THREE.Mesh(railGeo, mat);
-    r.position.set(x, len / 2, 0);
-    r.castShadow = true;
-    g.add(r);
-  }
-  const rungGeo = new THREE.CylinderGeometry(0.025, 0.025, 0.6, 5);
-  rungGeo.rotateZ(Math.PI / 2);
+  const pieces: THREE.BufferGeometry[] = [];
+  for (const x of [-0.28, 0.28])
+    pieces.push(new RoundedBoxGeometry(0.07, len, 0.07, 1, 0.012).translate(x, len / 2, 0));
   for (let y = 0.3; y < len - 0.1; y += 0.32) {
-    const r = new THREE.Mesh(rungGeo, mat);
-    r.position.set(0, y, 0);
-    r.castShadow = true;
-    g.add(r);
+    pieces.push(new THREE.CylinderGeometry(0.025, 0.025, 0.6, 12).rotateZ(Math.PI / 2).translate(0, y, 0));
   }
+  const ladder = new THREE.Mesh(mergeSimple(pieces), mat);
+  ladder.castShadow = ladder.receiveShadow = true;
+  kc.onMesh?.('wood', ladder);
+  g.add(ladder);
   g.rotation.x = -0.2;
   // Authoring point is the upper contact; extend feet out along local +Z.
   g.position.z = h * Math.tan(0.2);
@@ -169,6 +165,47 @@ const obsidian = '#393451',
   bronze = '#be7640',
   gilt = '#efb958',
   azure = '#61d8e6';
+
+// Turned rims keep specular highlights along the lip rather than a hard cylinder seam.
+function rim(s: Sculpt, color: string, y: number, r: number, thickness = 0.024) {
+  s.add(color, new THREE.TorusGeometry(r, thickness, 6, 20).rotateX(Math.PI / 2), 0, y, 0);
+}
+function flameTongue(a: number, h: number) {
+  const at = (r: number, y: number, offset: number) =>
+    new THREE.Vector3(Math.cos(a + offset) * r, y, Math.sin(a + offset) * r);
+  return sweep(
+    [at(0.17, 0, 0), at(0.279, 0.42 * h, 0.39), at(0.337, 0.76 * h, 0.58), at(0.343, h, 0.424)],
+    [0.153, 0.109, 0.072, 0],
+    7,
+    7,
+  );
+}
+
+function addFlames(s: Sculpt) {
+  for (let i = 0; i < 6; i++) s.add(i % 2 ? '#ff7431' : '#ffb137', flameTongue((i * TAU) / 6, i % 2 ? 0.39 : 0.63));
+  s.add(
+    '#ffe382',
+    sweep(
+      [
+        new THREE.Vector3(0, -0.029, 0),
+        new THREE.Vector3(0, 0.23, 0),
+        new THREE.Vector3(-0.109, 0.612, 0.07),
+        new THREE.Vector3(0, 0.93, 0.04),
+      ],
+      [0.2, 0.287, 0.164, 0],
+      10,
+      9,
+    ),
+  );
+}
+function hearthFire(kc: KitContext) {
+  const fire = new Sculpt();
+  fire.drum('#ff5923', 0, 0, 0, 0.36, 0.34, 0.05, 16);
+  addFlames(fire);
+  const mesh = fire.mesh(kc, 'vfx', 'forge:fire', { emissive: '#ff5915', emissiveIntensity: 1.55 });
+  mesh.geometry.scale(0.81, 0.83, 0.81);
+  return mesh;
+}
 
 /** Each relic has a single opaque casting, plus only the parts that need a
  * separate transform or glass. Materials belong to the scene factory. */
@@ -183,11 +220,13 @@ function spireProp(kc: KitContext, root: THREE.Group, p: MapProp, initial: PropS
   const obelisk = p.kind === 'spireObelisk';
   const brazier = p.kind === 'spireBrazier';
   if (shrine) {
-    body.box(obsidian, 0, 0.1, 0, 1.14, 0.2, 1.14);
-    body.drum(bronze, 0, 0.25, 0, 0.56, 0.47, 0.1);
-    body.drum('#625973', 0, 0.45, 0, 0.49, 0.36, 0.3);
-    body.drum(gilt, 0, 0.66, 0, 0.4, 0.51, 0.12);
-    body.add(bronze, new THREE.TorusGeometry(0.61, 0.054, 6, 32), 0, 1.28);
+    body.add(obsidian, new RoundedBoxGeometry(1.14, 0.2, 1.14, 1, 0.06), 0, 0.1);
+    body.drum(bronze, 0, 0.25, 0, 0.56, 0.47, 0.1, 16);
+    body.drum('#625973', 0, 0.45, 0, 0.49, 0.36, 0.3, 16);
+    body.drum(gilt, 0, 0.66, 0, 0.4, 0.51, 0.12, 16);
+    rim(body, gilt, 0.312, 0.48);
+    rim(body, bronze, 0.71, 0.502);
+    body.add(bronze, new THREE.TorusGeometry(0.61, 0.054, 8, 36), 0, 1.28);
     for (let i = 0; i < 8; i++)
       body.gem(gilt, 0.61 * Math.cos((i * TAU) / 8), 1.28 + 0.61 * Math.sin((i * TAU) / 8), 0, 0.084, 0.13, 0.084);
     magic.gem(azure, 0, 0, 0, 0.27, 0.43, 0.27);
@@ -204,70 +243,70 @@ function spireProp(kc: KitContext, root: THREE.Group, p: MapProp, initial: PropS
       body.box(gilt, k * 0.43, 0.258, 0, 0.105, 0.476, 0.89);
       body.box(bronze, 0, 0.435, k * 0.403, 1.175, 0.076, 0.042);
       body.gem(gilt, k * 0.18, 0.23, 0, 0.145, 0.135, 0.16);
-      magic.box(gilt, k * 0.43, 0.125, 0.4, 0.109, 0.29, 0.85);
+      magic.add(gilt, new RoundedBoxGeometry(0.109, 0.29, 0.85, 1, 0.033), k * 0.43, 0.125, 0.4);
+      for (const z of [-0.455, 0.455])
+        for (const y of [0.105, 0.361]) body.add('#ffe2a1', new THREE.SphereGeometry(0.026, 8, 4), k * 0.43, y, z);
     }
-    magic.box(obsidian, 0, 0.11, 0.4, 1.18, 0.22, 0.8);
-    magic.add(gilt, new THREE.TorusGeometry(0.218, 0.036, 5, 16).rotateX(Math.PI / 2), 0, 0.26, 0.4);
+    magic.add(obsidian, new RoundedBoxGeometry(1.18, 0.22, 0.8, 2, 0.096), 0, 0.11, 0.4);
+    magic.add(gilt, new THREE.TorusGeometry(0.218, 0.036, 6, 24).rotateX(Math.PI / 2), 0, 0.26, 0.4);
     magic.gem(azure, 0, 0.282, 0.4, 0.12, 0.062, 0.18);
     magic.gem(gilt, 0, 0, 0.844, 0.142, 0.165, 0.05);
   } else if (vat) {
     body.drum(bronze, 0, 0.13, 0, 0.56, 0.51, 0.26, 12);
     body.drum('#27966c', 0, 0.57, 0, 0.42, 0.42, 0.62, 12);
     body.drum('#8c543c', 0, 1.18, 0, 0.54, 0.33, 0.22, 12);
-    body.drum(gilt, 0, 1.36, 0, 0.18, 0.18, 0.14);
-    glass.add('#69f8bf', new THREE.CylinderGeometry(0.49, 0.49, 0.81, 12, 1, true), 0, 0.665);
+    body.drum(gilt, 0, 1.36, 0, 0.18, 0.18, 0.14, 16);
+    rim(body, gilt, 0.26, 0.508);
+    rim(body, gilt, 1.07, 0.523);
+    glass.add('#69f8bf', new THREE.CylinderGeometry(0.49, 0.49, 0.81, 16, 1, true), 0, 0.665);
     for (let i = 0; i < 8; i++) {
       const a = (i * TAU) / 8,
         x = Math.cos(a),
         z = Math.sin(a);
-      body.drum(bronze, x * 0.49, 0.655, z * 0.49, 0.046, 0.046, 0.88, 5);
+      body.drum(bronze, x * 0.49, 0.655, z * 0.49, 0.046, 0.046, 0.88, 12);
       magic.gem(i % 2 ? '#ffbe3d' : '#92ff99', 0.439 * x, 0.46 + ((i * 3) % 8) * 0.071, 0.439 * z, 0.057, 0.074, 0.057);
     }
     magic.drum('#64eb84', 0, 0.9, 0, 0.44, 0.44, 0.16, 12);
   } else if (brazier) {
-    body.drum(obsidian, 0, 0.13, 0, 0.48, 0.31, 0.26);
-    body.drum(bronze, 0, 0.69, 0, 0.23, 0.13, 0.86);
-    body.drum('#6b4040', 0, 1.24, 0, 0.18, 0.55, 0.38);
-    body.drum(gilt, 0, 1.49, 0, 0.57, 0.57, 0.12);
+    body.drum(obsidian, 0, 0.13, 0, 0.48, 0.31, 0.26, 16);
+    body.drum(bronze, 0, 0.69, 0, 0.23, 0.13, 0.86, 16);
+    body.drum('#6b4040', 0, 1.24, 0, 0.18, 0.55, 0.38, 20);
+    body.drum(gilt, 0, 1.49, 0, 0.57, 0.57, 0.12, 20);
+    rim(body, gilt, 0.273, 0.274);
+    rim(body, bronze, 1.512, 0.572);
     for (let i = 0; i < 6; i++) {
       const a = (TAU * i) / 6,
         x = Math.cos(a),
         z = Math.sin(a);
       body.rod(bronze, [0.14 * x, 0.81, 0.14 * z], [0.52 * x, 1.73, 0.52 * z], 0.078, 0.026);
-      magic.rod(
-        i % 2 ? '#ff7431' : '#ffb137',
-        [x * 0.19, 0, z * 0.19],
-        [x * 0.33 - z * 0.19, i % 2 ? 0.39 : 0.63, z * 0.33 + x * 0.19],
-        0.186,
-        0,
-        5,
-      );
     }
-    magic.gem('#ffe382', 0, 0.32, 0, 0.297, 0.61, 0.297);
+    addFlames(magic);
   } else if (crystal) {
-    body.drum(obsidian, 0, 0.14, 0, 0.69, 0.54, 0.28, 7);
+    body.drum(obsidian, 0, 0.14, 0, 0.69, 0.54, 0.28, 16);
     for (let i = 0; i < 5; i++) {
       const a = (i * TAU) / 5;
       const tip: [number, number, number] = [Math.sin(a) * 0.52, 1.12 + (i % 3) * 0.32, Math.cos(a) * 0.52];
-      body.rod(i % 2 ? '#7651ac' : '#309ab9', [0, 0.1, 0], tip, 0.29, 0.09, 5);
+      body.rod(i % 2 ? '#7651ac' : '#309ab9', [0, 0.1, 0], tip, 0.29, 0.09, 12);
       glass.rod(
         i % 2 ? '#bb80f5' : '#73eaff',
         [Math.sin(a) * 0.19, 0.17, Math.cos(a) * 0.19],
         [tip[0] * 1.3, tip[1] + 0.32, tip[2] * 1.3],
         0.34,
         0,
-        5,
+        12,
       );
     }
-    body.drum('#7658bc', 0, 1.1, 0, 0.41, 0.29, 1.7, 6);
-    body.drum('#91ddff', 0, 2.26, 0, 0.29, 0, 0.62, 6);
-    glass.gem('#b289fa', 0, 1.52, 0, 0.57, 1.27, 0.57);
+    body.drum('#7658bc', 0, 1.1, 0, 0.41, 0.29, 1.7, 12);
+    body.drum('#91ddff', 0, 2.26, 0, 0.29, 0, 0.62, 12);
+    glass.add('#b289fa', new THREE.OctahedronGeometry(1, 1).scale(0.57, 1.27, 0.57), 0, 1.52, 0);
   } else {
-    body.box(obsidian, 0, 0.15, 0, 1, 0.3, 1);
-    body.drum(bronze, 0, 0.37, 0, 0.56, 0.52, 0.14);
-    body.drum('#504660', 0, 1.39, 0, 0.48, 0.48, 1.9, 8);
-    body.drum(gilt, 0, 2.41, 0, 0.51, 0.51, 0.14);
-    body.drum(obsidian, 0, 2.82, 0, 0.48, 0, 0.68, 8);
+    body.add(obsidian, new RoundedBoxGeometry(1, 0.3, 1, 1, 0.053), 0, 0.15);
+    body.drum(bronze, 0, 0.37, 0, 0.56, 0.52, 0.14, 16);
+    body.drum('#504660', 0, 1.39, 0, 0.48, 0.48, 1.9, 16);
+    body.drum(gilt, 0, 2.41, 0, 0.51, 0.51, 0.14, 16);
+    body.drum(obsidian, 0, 2.82, 0, 0.48, 0, 0.68, 12);
+    rim(body, gilt, 0.486, 0.484);
+    rim(body, bronze, 2.319, 0.484);
     for (let i = 0; i < 4; i++) {
       const face = new Sculpt();
       for (const k of [-1, 1]) {
@@ -279,12 +318,18 @@ function spireProp(kc: KitContext, root: THREE.Group, p: MapProp, initial: PropS
       magic.append(face.geometry().rotateY((i * Math.PI) / 2));
     }
   }
-  const casting = body.mesh(kc, 'prop', `carved:${p.kind}`);
+  const forged = chest || vat || brazier;
+  const casting = body.mesh(kc, forged ? 'metal' : crystal ? 'prop' : 'stone', `carved:${p.kind}`, {
+    roughness: crystal ? 0.21 : forged ? 0.35 : 0.68,
+    metalness: forged ? 0.53 : 0.12,
+  });
   // A maze can have ~20 separately pickable, destructible prisms. Bake the
   // tip into the core; the only additional draw is the translucent shell.
   const accent = crystal
     ? casting
-    : magic.mesh(kc, 'vfx', `spire:${chest ? 'lid' : 'rune'}:${p.id}`, {
+    : magic.mesh(kc, chest ? 'metal' : 'vfx', `spire:${chest ? 'lid' : 'rune'}:${p.id}`, {
+        roughness: 0.34,
+        metalness: chest ? 0.53 : 0,
         emissive: brazier ? '#ff6524' : vat ? '#41cc77' : '#66b3db',
         emissiveIntensity: chest ? 0.04 : 0.29,
       });
@@ -335,6 +380,7 @@ function spireProp(kc: KitContext, root: THREE.Group, p: MapProp, initial: PropS
     if ((shrine || brazier) && (instant || next.active !== undefined)) accent.visible = !next.active;
   }
   setState(initial, true);
+  let disposed = false;
   return {
     id: p.id,
     kind: p.kind,
@@ -357,6 +403,8 @@ function spireProp(kc: KitContext, root: THREE.Group, p: MapProp, initial: PropS
       }
     },
     dispose() {
+      if (disposed) return;
+      disposed = true;
       root.removeFromParent();
       for (const m of meshes) m.geometry.dispose();
       root.clear();
@@ -459,60 +507,53 @@ export function createProp(kc: KitContext, map: CompiledMap, p: MapProp, state: 
       const mat = src
         ? kitMaterial(kc, 'kaykit-dungeon/wall', 'stone', src)
         : kc.mats.get({ kind: 'stone', color: '#d6b07a' });
-      const arch = new THREE.Mesh(geo, mat);
-      arch.castShadow = true;
-      arch.receiveShadow = true;
+      // The keystone, cornice and imposts share the same atlas and occlusion fade.
+      const outer = span / 2 + pierW + 0.12;
+      const pieces = [
+        geo,
+        cellBox(0.5, 0.75, 1.42, 1, 0).translate(0, top - 0.2, 0),
+        cellBox(outer * 2 + 0.3, 0.22, 1.55, 0, 3).translate(0, top + 0.46, 0),
+      ];
+      for (const side of [-1, 1]) {
+        pieces.push(
+          cellBox(pierW + 0.36, 0.18, 1.5, 0, 3).translate(side * (span / 2 + pierW / 2 + 0.06), top - 1.6, 0),
+        );
+      }
+      const arch = new THREE.Mesh(mergeSimple(pieces), mat);
+      arch.castShadow = arch.receiveShadow = true;
       kc.onMesh?.('stone', arch);
       root.add(arch);
-      // Замковый камень.
-      const key = new THREE.Mesh(cellBox(0.5, 0.75, 1.42, 1, 0), mat);
-      key.position.set(0, top - 0.2, 0);
-      key.castShadow = true;
-      root.add(key);
-      // Карниз поверх перемычки — читаемый силуэт вместо гладкой плиты.
-      const outer = span / 2 + pierW + 0.12;
-      const cornice = new THREE.Mesh(cellBox(outer * 2 + 0.3, 0.22, 1.55, 0, 3), mat);
-      cornice.position.set(0, top + 0.35 + 0.11, 0);
-      cornice.castShadow = true;
-      cornice.receiveShadow = true;
-      root.add(cornice);
-      // Импосты — пояски на уровне пяты арки.
-      for (const side of [-1, 1]) {
-        const imp = new THREE.Mesh(cellBox(pierW + 0.36, 0.18, 1.5, 0, 3), mat);
-        imp.position.set(side * (span / 2 + pierW / 2 + 0.06), top - 1.6, 0);
-        imp.castShadow = true;
-        root.add(imp);
-      }
       break;
     }
     case 'barrel_oil': {
-      const barrel = fitted(
-        kc,
-        'kaykit-dungeon/barrel_small',
-        'wood',
-        {
-          min: v3(-0.31, -0.012, -0.31),
-          max: v3(0.31, 0.92, 0.31),
-        },
-        hash01(p.id) * Math.PI * 2,
+      const oak = new Sculpt(),
+        hoops = new Sculpt();
+      const stave = new THREE.LatheGeometry(
+        [
+          [0, -0.012],
+          [0.25, -0.012],
+          [0.268, 0.018],
+          [0.305, 0.29],
+          [0.31, 0.48],
+          [0.301, 0.675],
+          [0.267, 0.899],
+          [0.25, 0.92],
+          [0, 0.92],
+        ].map(([r, y]) => new THREE.Vector2(r, y)),
+        20,
       );
-      // Маслянистая перекраска и метка «огнеопасно».
-      barrel.traverse((n) => {
-        const m = n as THREE.Mesh;
-        if (m.isMesh) {
-          const mat = cloneSurface(m.material as THREE.MeshStandardMaterial);
-          mat.color?.multiply(new THREE.Color('#b8644a'));
-          m.material = mat;
-        }
-      });
-      const band = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.335, 0.335, 0.09, 12, 1, true),
-        kc.mats.get({ kind: 'prop', color: '#a3241c', roughness: 0.6 }),
-      );
-      band.position.y = 0.62;
+      oak.add('#9e5032', stave);
+      for (const y of [0.091, 0.821]) {
+        hoops.drum('#463b3a', 0, y, 0, 0.291, 0.291, 0.074, 20);
+        rim(hoops, bronze, y + 0.031, 0.29, 0.008);
+      }
+      hoops.drum('#a3241c', 0, 0.62, 0, 0.317, 0.313, 0.09, 20);
+      hoops.drum(bronze, 0.133, 0.916, 0.04, 0.047, 0.039, 0.012, 12);
+      const barrel = oak.mesh(kc, 'wood', 'barrel:staves', { roughness: 0.71 });
+      const band = hoops.mesh(kc, 'metal', 'barrel:hoops', { roughness: 0.34, metalness: 0.68 });
       root.add(band);
       const puddle = new THREE.Mesh(
-        new THREE.CircleGeometry(0.55, 14),
+        new THREE.CircleGeometry(0.55, 20),
         kc.mats.get({ kind: 'prop', color: '#1b1410', roughness: 0.12, transparent: true, opacity: 0.75 }),
       );
       puddle.rotation.x = -Math.PI / 2;
@@ -527,11 +568,11 @@ export function createProp(kc: KitContext, map: CompiledMap, p: MapProp, state: 
       puddle.renderOrder = 2;
       root.add(barrel, puddle);
       collider = barrel;
-      setState = (s) => {
-        if (s.destroyed) {
-          band.visible = barrel.visible = false;
-          puddle.scale.set(1.8, 1.4, 1);
-        }
+      setState = (s, instant) => {
+        if (s.destroyed === undefined && !instant) return;
+        band.visible = barrel.visible = !s.destroyed;
+        barrel.layers.mask = s.destroyed ? 0 : 1;
+        puddle.scale.set(s.destroyed ? 1.8 : 1, s.destroyed ? 1.4 : 0.7, 1);
       };
       if (st.destroyed) setState(st, true);
       break;
@@ -541,6 +582,15 @@ export function createProp(kc: KitContext, map: CompiledMap, p: MapProp, state: 
         min: v3(-0.22, -0.55, -0.05),
         max: v3(0.22, 0.3, 0.42),
       });
+      const lantern = new Sculpt();
+      for (const y of [0.093, 0.265])
+        lantern.add(bronze, new THREE.TorusGeometry(0.124, 0.019, 6, 16).rotateX(Math.PI / 2), 0, y, 0.28);
+      for (let i = 0; i < 6; i++) {
+        const x = 0.124 * Math.cos((TAU * i) / 6),
+          z = 0.28 + 0.124 * Math.sin((TAU * i) / 6);
+        lantern.drum(gilt, x, 0.176, z, 0.013, 0.009, 0.186, 12);
+      }
+      t.add(lantern.mesh(kc, 'metal', 'torch:lantern', { metalness: 0.69, roughness: 0.33 }));
       root.add(t);
       const flame = new THREE.Vector3(0, 0.32, 0.3).applyEuler(root.rotation).add(root.position);
       const out = new THREE.Vector3(0, 0, 1).applyEuler(root.rotation);
@@ -624,9 +674,10 @@ export function createProp(kc: KitContext, map: CompiledMap, p: MapProp, state: 
         brass = '#d18a42',
         gold = '#ffd276';
       const s = new Sculpt();
-      s.drum(iron, 0, 0.09, 0, 0.48, 0.41, 0.18);
-      s.drum(brass, 0, 0.22, 0, 0.39, 0.33, 0.09);
-      s.drum(iron, 0, 0.49, 0, 0.23, 0.16, 0.53);
+      s.drum(iron, 0, 0.09, 0, 0.48, 0.41, 0.18, 16);
+      s.drum(brass, 0, 0.22, 0, 0.39, 0.33, 0.09, 16);
+      s.drum(iron, 0, 0.49, 0, 0.23, 0.16, 0.53, 16);
+      rim(s, gold, 0.251, 0.343, 0.014);
       if (p.kind === 'drain') {
         s.rod(brass, [0, 0.64, 0], [0, 0.91, 0.2], 0.109);
         s.add('#d75037', new THREE.TorusGeometry(0.45, 0.072, 6, 16).rotateX(-0.65), 0, 0.91, 0.2);
@@ -644,14 +695,14 @@ export function createProp(kc: KitContext, map: CompiledMap, p: MapProp, state: 
           s.add(a ? brass : gold, new THREE.TorusGeometry(0.56, 0.039, 6, 24).rotateX(a).rotateY(a), 0, 1.21, 0);
         s.rod(gold, [-0.39, 0.6, 0], [0.39, 1.82, 0], 0.035);
       } else {
-        s.drum(brass, 0, 0.77, 0, 0.19, 0.41, 0.39);
-        s.drum(iron, 0, 1, 0, 0.47, 0.47, 0.16);
+        s.drum(brass, 0, 0.77, 0, 0.19, 0.41, 0.39, 16);
+        s.drum(iron, 0, 1, 0, 0.47, 0.47, 0.16, 16);
         for (const k of [-1, 1]) {
           s.rod(brass, [k * 0.35, 0.27, 0], [k * 0.41, 0.96, 0], 0.067);
           s.gem(gold, k * 0.36, 1.11, 0, 0.09, 0.19, 0.09);
         }
       }
-      const body = s.mesh(kc, 'metal', `carved:${p.kind}`);
+      const body = s.mesh(kc, 'metal', `carved:${p.kind}`, { roughness: 0.41, metalness: 0.64 });
       const light = new Sculpt();
       const relay = p.kind === 'relay',
         drain = p.kind === 'drain';
@@ -669,7 +720,7 @@ export function createProp(kc: KitContext, map: CompiledMap, p: MapProp, state: 
     }
     case 'camp': {
       collider = campHearth().mesh(kc, 'stone', 'camp:hearth');
-      const flame = forgeFire(kc);
+      const flame = hearthFire(kc);
       flame.position.y = 0.23;
       root.add(collider, flame);
       setState = (s) => {
@@ -702,7 +753,7 @@ export function createProp(kc: KitContext, map: CompiledMap, p: MapProp, state: 
         setState(st, true);
       }
       if (p.kind === 'brazier') {
-        const fire = forgeFire(kc);
+        const fire = hearthFire(kc);
         fire.position.y = p.blocks?.max.y ?? 1.1;
         root.add(fire);
         torch = { id: p.id, flame: fire.position.clone().add(root.position), out: new THREE.Vector3(0, 1, 0) };

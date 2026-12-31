@@ -17,8 +17,9 @@ function focusables(root: HTMLElement): HTMLElement[] {
   );
 }
 
-export function useModalFocus(ref: RefObject<HTMLElement | null>): void {
+export function useModalFocus(ref: RefObject<HTMLElement | null>, active = true): void {
   useEffect(() => {
+    if (!active) return;
     const el = ref.current;
     if (!el || typeof document === 'undefined') return;
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -27,6 +28,12 @@ export function useModalFocus(ref: RefObject<HTMLElement | null>): void {
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Tab' || e.defaultPrevented || stack[stack.length - 1] !== el) return;
+      // A native host dialog (quick load, exam help) takes precedence over the UI stack.
+      if (
+        el.closest('[inert]') ||
+        (!el.contains(document.activeElement) && document.activeElement?.closest('dialog[open]'))
+      )
+        return;
       const items = focusables(el);
       const active = items.indexOf(document.activeElement as HTMLElement);
       const next = nextTrapIndex(items.length, el.contains(document.activeElement) ? active : -1, e.shiftKey);
@@ -44,5 +51,5 @@ export function useModalFocus(ref: RefObject<HTMLElement | null>): void {
       const lost = !active || active === document.body || el.contains(active);
       if (lost && opener?.isConnected && opener !== document.body) opener.focus({ preventScroll: true });
     };
-  }, [ref]);
+  }, [ref, active]);
 }
