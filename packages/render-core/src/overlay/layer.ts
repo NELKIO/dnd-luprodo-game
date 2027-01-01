@@ -12,9 +12,11 @@ import { createChalkMarks } from './chalkMarks';
 import { createHighlightsOverlay } from './highlights';
 import { createMarkersOverlay, type MarkerInput } from './markers';
 import { createPathOverlay } from './path';
+import { createPointTarget } from './pointTarget';
 import { createRingsOverlay } from './rings';
 import { createShotPaths } from './shotPaths';
-import { buildSurfaceArrays, surfaceGeometryFromArrays } from './surface';
+import { buildSurfaceArrays, createSurfaceGeometry } from './surface';
+import { type TargetingSource, targetPreview } from './targetPreview';
 import { createVisionConesOverlay, type OverlayStateWithVision } from './visionCones';
 
 const EMPTY: OverlayState = { selection: [], rangeRings: [], highlights: [], markers: [] };
@@ -24,17 +26,18 @@ export function createOverlayLayer(
   ctx: Pick<ThreeCtx, 'scene' | 'camera'>,
   map: CompiledMap,
   style: OverlayStyle,
-  opts: OverlayLayerOptions = {},
+  opts: OverlayLayerOptions & { targeting?: TargetingSource; reducedMotion?: () => boolean } = {},
 ): OverlayLayer {
   const group = new THREE.Group();
   group.name = 'overlay';
   const arrays = buildSurfaceArrays(map);
-  const surface = surfaceGeometryFromArrays(arrays);
+  const surface = createSurfaceGeometry(map, arrays);
   const visionCones = createVisionConesOverlay(style);
   const rings = createRingsOverlay(surface, style);
   const bell = createBellZone(surface, style);
   const chalk = createChalkMarks(group, map, style);
   const aoe = createAoeOverlay(surface, style);
+  const pointTarget = createPointTarget(surface, style);
   const path = createPathOverlay(map, style);
   const shots = createShotPaths(group, map, style);
   const highlights = createHighlightsOverlay(map, style, {
@@ -49,6 +52,8 @@ export function createOverlayLayer(
     rings.mesh,
     bell.mesh,
     aoe.mesh,
+    pointTarget.sigil,
+    pointTarget.arc,
     path.mesh,
     highlights.mesh,
     markers.ground,
@@ -58,6 +63,7 @@ export function createOverlayLayer(
   (opts.parent ?? ctx.scene).add(group);
 
   let overlay: OverlayState = EMPTY;
+  let groundMarkers = EMPTY.markers;
   let hints: OverlayHints = {};
   const extra: MarkerInput[] = [];
   const icons: MarkerInput[] = [];
@@ -68,7 +74,7 @@ export function createOverlayLayer(
     for (const at of overlay.path?.warnOA ?? []) extra.push({ at, kind: 'oaWarn' });
     const re = path.reachEnd;
     if (overlay.path && re) extra.push({ at: re, kind: 'reachEnd' });
-    markers.set(overlay.markers, extra);
+    markers.set(groundMarkers, extra);
     icons.length = 0;
     if (hints.cover) icons.push({ at: hints.cover.at, kind: COVER_KIND[hints.cover.level] });
     if (hints.highGround) icons.push({ at: hints.highGround.at, kind: 'highGround' });
@@ -88,7 +94,12 @@ export function createOverlayLayer(
       rings.set(o.rangeRings);
       bell.set(o.bellZone);
       chalk.set(o);
-      aoe.set(o.aoe);
+      const preview = targetPreview(opts.targeting, o);
+      aoe.set(o.aoe, o.aoes, preview?.tone);
+      pointTarget.set(preview?.point);
+      groundMarkers = preview?.point
+        ? o.markers.filter((m) => m.at !== preview.point?.at || m.kind !== 'jumpArc')
+        : o.markers;
       path.set(o.path, hints.reachLength);
       shots.set(o.shotAnglePaths);
       highlights.set(o);
@@ -106,6 +117,7 @@ export function createOverlayLayer(
       bell.setStyle(s);
       chalk.setStyle(s);
       aoe.setStyle(s);
+      pointTarget.setStyle(s);
       path.setStyle(s);
       shots.setStyle(s);
       highlights.setStyle(s);
@@ -116,7 +128,9 @@ export function createOverlayLayer(
       const yaw = Math.atan2(fwd.x, fwd.z);
       visionCones.update(dt);
       rings.update(dt);
-      aoe.update(dt);
+      const pulseDt = opts.reducedMotion?.() ? 0 : dt;
+      aoe.update(pulseDt);
+      pointTarget.update(pulseDt);
       path.update(dt);
       highlights.update(dt);
       markers.update(dt, yaw);
@@ -127,6 +141,7 @@ export function createOverlayLayer(
       bell.dispose();
       chalk.dispose();
       aoe.dispose();
+      pointTarget.dispose();
       path.dispose();
       shots.dispose();
       highlights.dispose();

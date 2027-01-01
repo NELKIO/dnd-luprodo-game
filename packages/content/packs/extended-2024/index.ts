@@ -393,7 +393,6 @@ export const extended2024: ContentPack = {
   patches: {
     actions: {
       ...spellActionPatches,
-      ...classOptionPatches.actions,
       truePolymorph: { variants: polyVariants },
       divineIntervention: { variants: interventionVariants(spellListsPatch.clericSpells ?? [], spells) },
     },
@@ -454,9 +453,7 @@ export const extended2024: ContentPack = {
           { level: 5, grants: [{ action: 'conjureAnimals' }] },
           { level: 6, grants: [{ feature: 'improvedCircleForms' }] },
           { level: 7, grants: [{ action: 'fountOfMoonlight' }] },
-          { level: 9, grants: [{ action: 'massCureWounds' }] },
-          { level: 10, grants: [{ feature: 'moonlightStep' }] },
-          { level: 14, grants: [{ feature: 'lunarForm' }] },
+          ...(coreSubclasses.find((s) => s.id === 'moon')?.levels.filter((l) => l.level >= 9) ?? []),
         ],
       },
       oathOfDevotion: {

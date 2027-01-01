@@ -82,6 +82,7 @@ export {
   type CharacterPreviewStageOptions,
   createCharacterPreviewStage,
 } from './characters/previewStage';
+export { compileMaterials } from './compileMaterials';
 export { type DecorResult, generateDecor } from './decor';
 export {
   GRID,
@@ -125,7 +126,7 @@ export {
   spawnChangeOf,
   splitActionGroup,
 } from './present';
-export type { PropView } from './props';
+export { PROP_PROXY_LAYER, type PropView } from './props';
 export {
   type CameraRigEnv,
   type CameraRigsFactory,

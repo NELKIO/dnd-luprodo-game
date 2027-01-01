@@ -151,6 +151,22 @@
    "file": "portraits/painted/iron-king.webp"
   },
   {
+   "key": "horned-abyssal-fiend",
+   "file": "portraits/painted/horned-abyssal-fiend.webp"
+  },
+  {
+   "key": "arcane-archon",
+   "file": "portraits/painted/arcane-archon.webp"
+  },
+  {
+   "key": "titan-iron-golem",
+   "file": "portraits/painted/titan-iron-golem.webp"
+  },
+  {
+   "key": "archmage-of-eclipse",
+   "file": "portraits/painted/archmage-of-eclipse.webp"
+  },
+  {
    "key": "obsidian-dragon",
    "file": "portraits/painted/obsidian-dragon.webp"
   },
@@ -339,6 +355,22 @@
   {
    "key": "iron-king",
    "file": "portraits/manhwa/iron-king.webp"
+  },
+  {
+   "key": "horned-abyssal-fiend",
+   "file": "portraits/manhwa/horned-abyssal-fiend.webp"
+  },
+  {
+   "key": "arcane-archon",
+   "file": "portraits/manhwa/arcane-archon.webp"
+  },
+  {
+   "key": "titan-iron-golem",
+   "file": "portraits/manhwa/titan-iron-golem.webp"
+  },
+  {
+   "key": "archmage-of-eclipse",
+   "file": "portraits/manhwa/archmage-of-eclipse.webp"
   },
   {
    "key": "obsidian-dragon",

@@ -6,7 +6,9 @@ type Selection = { level: number } | { variant: string };
 const activeLevel = (s: InputSnapshot) =>
   (s.mode.kind === 'targeting' ? s.mode.choice.slotLevel : undefined) ?? s.slotLevel ?? s.upcast?.[0];
 const activeVariant = (s: InputSnapshot) =>
-  (s.mode.kind === 'targeting' ? s.mode.choice.variant : undefined) ?? s.variant ?? s.variants?.[0]?.id;
+  (s.mode.kind === 'targeting' ? s.mode.choice.variant : undefined) ??
+  s.variant ??
+  s.variants?.find((v) => !v.choice.variant)?.id;
 
 /** A repeated beginAction can commit a volley. Check live input, not just the previous frame's disabled state. */
 export function changeTargetingOption(input: GameSession['input'], shown: InputSnapshot, selection: Selection) {

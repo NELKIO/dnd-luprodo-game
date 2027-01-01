@@ -65,6 +65,7 @@ export {
   buildSurfaceArrays,
   createSurfaceGeometry,
   type SurfaceArrays,
+  stairCount,
   surfaceGeometryFromArrays,
 } from './overlay/surface';
 export {

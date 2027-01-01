@@ -91,21 +91,32 @@ describe('makeBow geometry', () => {
     '%s — вертикальная дуга (Y > X), вертикальная тетива соединяет концы дуги',
     (_name, long, halfH, depth) => {
       const bow = makeBow(long);
-      const limbs = bow.getObjectByName('bow:limbs') as THREE.Mesh;
-      const str = bow.getObjectByName('bow:string') as THREE.Mesh;
+      const frame = bow.getObjectByName('bow:frame') as THREE.Mesh;
       const arrow = bow.getObjectByName('bow:arrow') as THREE.Object3D;
-      expect(limbs).toBeInstanceOf(THREE.Mesh);
-      expect(str).toBeInstanceOf(THREE.Mesh);
+      expect(frame).toBeInstanceOf(THREE.Mesh);
       expect(arrow.visible).toBe(false);
+      let draws = 0;
+      bow.traverse((o) => {
+        if (o instanceof THREE.Mesh) draws++;
+      });
+      expect(draws).toBe(2);
 
-      bow.updateMatrixWorld(true);
-      const limbBox = new THREE.Box3().setFromObject(limbs);
+      const pos = frame.geometry.getAttribute('position');
+      const color = frame.geometry.getAttribute('color');
+      const limbBox = new THREE.Box3();
+      const strBox = new THREE.Box3();
+      const point = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) {
+        point.fromBufferAttribute(pos, i);
+        // The pale string and wooden limbs share a draw, but not a pigment.
+        if (color.getX(i) > 0.8) strBox.expandByPoint(point);
+        else if (color.getX(i) < 0.4) limbBox.expandByPoint(point);
+      }
       const limbSize = limbBox.getSize(new THREE.Vector3());
       expect(limbSize.y).toBeGreaterThan(limbSize.x);
       expect(limbSize.y).toBeGreaterThan(limbSize.z);
       expect(limbSize.y).toBeCloseTo(halfH * 2, 1);
 
-      const strBox = new THREE.Box3().setFromObject(str);
       const strSize = strBox.getSize(new THREE.Vector3());
       const strCenter = strBox.getCenter(new THREE.Vector3());
       const tipZ = -0.9 * depth;
@@ -121,10 +132,10 @@ describe('makeBow geometry', () => {
       // Концы тетивы совпадают с верхним и нижним кончиками дуги.
       expect(strBox.max.y).toBeCloseTo(halfH, 3);
       expect(strBox.min.y).toBeCloseTo(-halfH, 3);
-      const pos = limbs.geometry.getAttribute('position') as THREE.BufferAttribute;
       let hasTopTip = false;
       let hasBotTip = false;
       for (let i = 0; i < pos.count; i++) {
+        if (color.getX(i) >= 0.4) continue;
         const y = pos.getY(i);
         const z = pos.getZ(i);
         if (Math.abs(y - halfH) < 0.04 && Math.abs(z - tipZ) < 0.05) hasTopTip = true;

@@ -1,6 +1,7 @@
 import { createSession } from '@luprodo/game';
 import { describe, expect, it, vi } from 'vitest';
 import { syncAnchorNode } from '../src/slots/FloatingText';
+import { hoverDefense } from '../src/slots/HoverPreview';
 import { type FrameScheduler, SessionTicker } from '../src/store';
 
 function scheduler() {
@@ -89,6 +90,26 @@ describe('frame and HUD isolation', () => {
       }
       flush();
       expect(notify).not.toHaveBeenCalled();
+    } finally {
+      session.dispose();
+    }
+  });
+
+  it('reads target defenses without constructing a character sheet', () => {
+    const session = createSession({ checkpoint: 'combat', autoAi: false });
+    const sheet = vi.spyOn(session.vm, 'characterSheet');
+    try {
+      const target = Object.values(session.getState().entities)[0];
+      expect.assert(target);
+      target.features.push('undeadNature', 'infernalLegacy');
+      const defenses = vi.spyOn(session.vm, 'defenses');
+      const ticker = new SessionTicker(session);
+      expect(hoverDefense(ticker.vm, target.id, 'poison')).toBe('immune');
+      expect(hoverDefense(ticker.vm, target.id, 'bludgeoning')).toBe('vulnerable');
+      expect(hoverDefense(ticker.vm, target.id, 'fire')).toBe('resist');
+      expect(defenses).toHaveBeenCalledOnce();
+      expect(hoverDefense(ticker.vm, 'absent', 'cold')).toBeUndefined();
+      expect(sheet).not.toHaveBeenCalled();
     } finally {
       session.dispose();
     }

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { MaterialFactory, MaterialKind } from '../materials/palette';
 import { TAU } from '../vfx/spellGeometry';
 import type { CharacterDef, CharacterView } from './loadCharacter';
-import { type CreatureRigParts, makeBuilder, sculptDragon } from './proceduralCreatures';
+import { type CreatureRigParts, legPivot, makeBuilder, sculptDragon } from './proceduralCreatures';
 import { gem, type Mount, pivot, Relief, reliefMount, rock, sail } from './relief';
 
 function mythic(id: string, radius: number, height: number) {
@@ -234,12 +234,13 @@ function champion(parts: CreatureRigParts, mount: Mount, fiend: boolean) {
       parts.gears.push(axis);
       mount(axis, 'solar-disc', disc, true);
     }
-    const x = s * 0.29;
-    cuirass.block(x, 0.714, 0, 0.33, 0.65, 0.36, flesh);
-    cuirass.block(x, 0.389, 0.02, 0.36, 0.52, 0.405, plate);
-    cuirass.block(x, 0.145, 0.093, 0.391, 0.282, 0.56, ink);
-    cuirass.block(x, 0.237, 0.093, 0.399, 0.081, 0.57, bronze);
-    cuirass.piece(gem(0.21, 0.26, 0.145).translate(x, 0.605, 0.216), gold);
+    const leg = new Relief();
+    leg.block(0, -0.286, 0, 0.33, 0.65, 0.36, flesh);
+    leg.block(0, -0.611, 0.02, 0.36, 0.52, 0.405, plate);
+    leg.block(0, -0.855, 0.093, 0.391, 0.282, 0.56, ink);
+    leg.block(0, -0.763, 0.093, 0.399, 0.081, 0.57, bronze);
+    leg.piece(gem(0.21, 0.26, 0.145).translate(0, -0.395, 0.216), gold);
+    mount(legPivot(parts, s * 0.29, 1), `greave-${s}`, leg, false, 'metal');
     for (let j = 0; j < 3; j++) {
       const y = 1.28 + j * 0.143;
       cuirass.stroke(

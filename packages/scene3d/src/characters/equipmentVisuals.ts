@@ -6,7 +6,6 @@
 import type { Creature, GameState } from '@luprodo/rules';
 import * as THREE from 'three';
 import type { AssetLoader } from '../assets';
-import { mergeSimple } from '../buildMap';
 import type { MaterialFactory, MaterialKind } from '../materials/palette';
 import { PALETTE } from '../materials/palette';
 import { Sculpt } from '../sculpt';
@@ -235,24 +234,21 @@ export function makeBow(long: boolean): THREE.Object3D {
       return (long ? 0.036 : 0.031) * (1 - 0.48 * k);
     },
   );
-  const wood = new THREE.MeshStandardMaterial({ color: long ? '#6b4228' : PALETTE.wood, roughness: 0.72 });
-  const limbs = new THREE.Mesh(limbGeo, wood);
-  limbs.name = 'bow:limbs';
+  const bow = new Sculpt();
+  bow.add(long ? '#6b4228' : PALETTE.wood, limbGeo);
 
   // Кожаная обмотка рукояти в центре хвата (0, 0, 0).
   const gripGeo = new THREE.CylinderGeometry(0.033, 0.033, 0.19, 8);
   gripGeo.scale(0.88, 1, 1.18);
   gripGeo.translate(0, 0, 0.032 * depth);
-  const grip = new THREE.Mesh(gripGeo, new THREE.MeshStandardMaterial({ color: '#5c3120', roughness: 0.85 }));
-  grip.name = 'bow:grip';
+  bow.add('#5c3120', gripGeo);
 
   // Латунные накладки на рукояти, плечах и наконечниках тетивы.
-  const brassParts: THREE.BufferGeometry[] = [];
   for (const side of [-1, 1]) {
     const collar = new THREE.CylinderGeometry(0.037, 0.037, 0.026, 8);
     collar.scale(0.9, 1, 1.18);
     collar.translate(0, side * 0.095, 0.028 * depth);
-    brassParts.push(collar);
+    bow.add(PALETTE.brass, collar);
 
     const midS = side > 0 ? 0.25 : 0.75;
     const midP = curve.getPoint(midS);
@@ -261,29 +257,25 @@ export function makeBow(long: boolean): THREE.Object3D {
     band.scale(0.85, 1, 1.12);
     band.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), midT));
     band.translate(midP.x, midP.y, midP.z);
-    brassParts.push(band);
+    bow.add(PALETTE.brass, band);
 
     // Gold wing rising beyond the string anchor; keep the shooting string straight.
     const horn = new THREE.ConeGeometry(0.024, 0.112, 6);
     horn.rotateX(0.93).translate(0, 0.031, 0.044);
     if (side < 0) horn.rotateZ(Math.PI);
-    brassParts.push(horn.translate(0, side * halfH, tipZ));
+    bow.add(PALETTE.brass, horn, 0, side * halfH, tipZ);
     const nock = new THREE.SphereGeometry(0.021, 7, 6);
     nock.scale(0.9, 1.15, 1.15);
     nock.translate(0, side * halfH, tipZ);
-    brassParts.push(nock);
+    bow.add(PALETTE.brass, nock);
   }
-  const brass = new THREE.Mesh(
-    mergeSimple(brassParts),
-    new THREE.MeshStandardMaterial({ color: PALETTE.brass, roughness: 0.35, metalness: 0.75 }),
-  );
-  brass.name = 'bow:brass';
 
   // Идеально натянутая тетива строго между верхним (0, +halfH, tipZ) и нижним (0, -halfH, tipZ) кончиками.
   const stringGeo = new THREE.CylinderGeometry(0.007, 0.007, halfH * 2, 5);
   stringGeo.translate(0, 0, tipZ);
-  const string = new THREE.Mesh(stringGeo, new THREE.MeshStandardMaterial({ color: '#f2e7cf', roughness: 0.9 }));
-  string.name = 'bow:string';
+  bow.add('#f2e7cf', stringGeo);
+  const frame = new THREE.Mesh(bow.geometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.64 }));
+  frame.name = 'bow:frame';
 
   // Стрела на тетиве — видна только в боевой стойке (`mode === 'ranged'`), направлена вдоль +Z.
   const arrowGroup = new THREE.Group();
@@ -300,34 +292,23 @@ export function makeBow(long: boolean): THREE.Object3D {
   arrowGroup.rotation.y = Math.atan2(0.047, -tipZ);
   arrowGroup.add(new THREE.Mesh(arrow.geometry(), new THREE.MeshStandardMaterial({ vertexColors: true })));
 
-  g.add(limbs, grip, brass, string, arrowGroup);
+  g.add(frame, arrowGroup);
   g.name = long ? 'proc:longbow' : 'proc:bow';
   return g;
 }
 
 /** Булава: рукоять + гранёное навершие с латунью; рукоять вдоль +Y от начала координат. */
 function makeMace(): THREE.Object3D {
-  const g = new THREE.Group();
-  const handle = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.03, 0.035, 0.62, 6),
-    new THREE.MeshStandardMaterial({ color: PALETTE.wood, roughness: 0.8 }),
+  const mace = new Sculpt();
+  mace.drum(PALETTE.wood, 0, 0.2, 0, 0.035, 0.03, 0.62, 6);
+  mace.gem(PALETTE.iron, 0, 0.55, 0, 0.12, 0.15, 0.12);
+  mace.add(PALETTE.brass, new THREE.TorusGeometry(0.09, 0.02, 4, 8).rotateX(Math.PI / 2), 0, 0.48);
+  const mesh = new THREE.Mesh(
+    mace.geometry(),
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.51, metalness: 0.38 }),
   );
-  handle.position.y = 0.2;
-  const head = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.12, 0),
-    new THREE.MeshStandardMaterial({ color: PALETTE.iron, roughness: 0.4, metalness: 0.7 }),
-  );
-  head.scale.set(1, 1.25, 1);
-  head.position.y = 0.55;
-  const band = new THREE.Mesh(
-    new THREE.TorusGeometry(0.09, 0.02, 4, 8),
-    new THREE.MeshStandardMaterial({ color: PALETTE.brass, roughness: 0.35, metalness: 0.8 }),
-  );
-  band.rotation.x = Math.PI / 2;
-  band.position.y = 0.48;
-  g.add(handle, head, band);
-  g.name = 'proc:mace';
-  return g;
+  mesh.name = 'proc:mace';
+  return mesh;
 }
 
 /** Через фабрику материалов (режим pbr/toon/flat и хук скина); без неё — исходные материалы. */
@@ -394,7 +375,7 @@ export interface EquipmentRig {
   readonly meleeKind: VisualKey | null;
   weaponOrigin(): THREE.Vector3 | undefined;
   /** Обновить снаряжение по состоянию (надето / снято). */
-  apply(c: Creature, state: GameState): void;
+  apply(c: Creature, state: GameState): boolean;
   /** Взять дальнобойное оружие в руки (на время выстрела) или вернуть ближнее. */
   wield(mode: 'melee' | 'ranged'): void;
   /** Hand the nocked arrow or thrown weapon off to the flight system on the impact frame. */
@@ -529,7 +510,7 @@ export function createEquipmentRig(
         return inst ? visualForItem(inst.defId, c.templateId, slot, c.classes?.[0]?.classId) : null;
       };
       const next = { main: vis('mainHand'), off: vis('offHand'), ranged: vis('ranged') };
-      if (next.main === keys.main && next.off === keys.off && next.ranged === keys.ranged) return;
+      if (next.main === keys.main && next.off === keys.off && next.ranged === keys.ranged) return false;
       for (const s of ['main', 'off', 'ranged'] as const) {
         if (next[s] === keys[s]) continue;
         releaseSlot(slots[s]);
@@ -545,6 +526,7 @@ export function createEquipmentRig(
       placeRanged();
       refreshMeshes();
       opts.onChange?.();
+      return true;
     },
     release() {
       const r = slots.ranged;

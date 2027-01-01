@@ -1,4 +1,4 @@
-import type { Renderer } from '@luprodo/render-core';
+import type { Renderer, ScreenPoint } from '@luprodo/render-core';
 import type { Vec3 } from '@luprodo/rules';
 import { ArtProvider, GameUI, Glyph, useArt } from '@luprodo/ui';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -23,6 +23,13 @@ interface PlayProps {
   onNext: (() => void) | undefined;
 }
 
+export function extractionCirclePoints(projected: readonly (ScreenPoint & { z?: number })[]) {
+  // Render-core returns NaN behind the camera; depth-aware projections can also report z > 1.
+  if (projected.some(({ x, y, z }) => !Number.isFinite(x) || !Number.isFinite(y) || (z !== undefined && z > 1)))
+    return '';
+  return projected.some((p) => p.visible) ? projected.map((p) => `${p.x},${p.y}`).join(' ') : '';
+}
+
 // Project the actual ground boundary, not a screen-space badge: it follows zoom, pan and orbit.
 function ExtractionCircle({ renderer, center, radius }: { renderer: Renderer; center: Vec3; radius: number }) {
   const ring = useRef<SVGPolygonElement>(null);
@@ -33,10 +40,7 @@ function ExtractionCircle({ renderer, center, radius }: { renderer: Renderer; ce
     });
     const draw = () => {
       const projected = points.map((p) => renderer.worldToScreen(p));
-      ring.current?.setAttribute(
-        'points',
-        projected.some((p) => p.visible) ? projected.map((p) => `${p.x},${p.y}`).join(' ') : '',
-      );
+      ring.current?.setAttribute('points', extractionCirclePoints(projected));
     };
     draw();
     if (renderer.onRenderedFrame) return renderer.onRenderedFrame(draw);

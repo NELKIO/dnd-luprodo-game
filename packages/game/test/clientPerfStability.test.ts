@@ -31,17 +31,19 @@ describe('client work per hover / state revision', () => {
       (s.input as InputImpl).previewExact(ground(8.49));
       expect(s.input.snapshot().hover).toEqual(ground(8.49));
       expect(analyze).toHaveBeenCalledTimes(2);
-      s.input.pointerMove(ground(8.49));
+      s.input.pointerMove(ground(8.48));
+      expect(s.input.snapshot().hover).toEqual(ground(8.49));
+      expect(analyze).toHaveBeenCalledTimes(2);
       s.input.pointerMove(ground(8.5));
       s.input.pointerMove({ ...ground(8.51), prop: 'column' });
       s.input.pointerMove({ ...ground(8.51), entity: 'bandit1' });
       s.input.pointerMove(ground(8.99));
       s.input.pointerMove(ground(8.25));
       s.input.pointerMove(ground(8.8));
-      expect(analyze).toHaveBeenCalledTimes(6);
+      expect(analyze).toHaveBeenCalledTimes(5);
       s.input.cancel();
       s.input.pointerMove(ground(8.8));
-      expect(analyze).toHaveBeenCalledTimes(8);
+      expect(analyze).toHaveBeenCalledTimes(7);
       off();
     } finally {
       s.dispose();

@@ -392,6 +392,11 @@ describe('Domain 1C VFX, hazards, auras, stealth & onImpact sync', () => {
     const meshA = viewA.meshes[0] as THREE.Mesh;
     const meshB = viewB.meshes[0] as THREE.Mesh;
 
+    const actor = state.entities[aId] as Creature;
+    expect(chars.syncEntities(structuredClone(state))).toBe(false);
+    actor.pos.x += 1;
+    expect(chars.syncEntities(state)).toBe(true);
+    expect(chars.syncEntities(state)).toBe(false);
     // Make A hidden while B stays normal — shared material on B must remain untouched.
     (state.entities[aId] as Creature).statuses = [{ id: 's1', statusId: 'hidden', remainingRounds: 10 }] as never;
     chars.update(0.016, state);
@@ -408,14 +413,21 @@ describe('Domain 1C VFX, hazards, auras, stealth & onImpact sync', () => {
     expect((meshA.material as THREE.MeshToonMaterial).opacity).toBeLessThan(0.4);
     expect(meshA.castShadow).toBe(false);
 
+    const ghost = meshA.material as THREE.Material;
+    const dispose = vi.spyOn(ghost, 'dispose');
     // Remove stealth: original material, scale, and castShadow restored.
     (state.entities[aId] as Creature).statuses = [];
     chars.update(0.016, state);
     expect(meshA.material).toBe(sharedMat);
     expect(meshA.castShadow).toBe(true);
     expect(viewA.model.scale.y).toBeCloseTo(1, 5);
-
+    actor.statuses = [{ id: 's3', statusId: 'invisible', remainingRounds: 3 }] as never;
+    expect(chars.syncEntities(state)).toBe(true);
+    chars.update(0.016, state);
+    expect(meshA.material).toBe(ghost);
+    expect(dispose).not.toHaveBeenCalled();
     chars.dispose();
+    expect(dispose).toHaveBeenCalledTimes(1);
     auras.clear();
     ps.dispose();
     sharedMat.dispose();

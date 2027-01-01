@@ -919,9 +919,12 @@ export const subclasses: SubclassDef[] = [
         ],
       },
       { level: 6, grants: [{ feature: 'improvedCircleForms' }] },
-      { level: 9, grants: [{ action: 'massCureWounds' }] },
+      { level: 9, grants: [{ action: 'massCureWounds' }, { modifier: { m: 'tag', tags: ['moonFormCR3'] } }] },
       { level: 10, grants: [{ feature: 'moonlightStep' }] },
+      { level: 12, grants: [{ modifier: { m: 'tag', tags: ['moonFormCR4'] } }] },
       { level: 14, grants: [{ feature: 'lunarForm' }] },
+      { level: 15, grants: [{ modifier: { m: 'tag', tags: ['moonFormCR5'] } }] },
+      { level: 18, grants: [{ modifier: { m: 'tag', tags: ['moonFormCR6'] } }] },
     ],
   }),
   A.subclass('openHand', {

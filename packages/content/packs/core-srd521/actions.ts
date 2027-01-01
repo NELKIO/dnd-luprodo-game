@@ -47,8 +47,17 @@ const UNARMED_PATCHES: Record<'damage' | 'grapple' | 'shovePush' | 'shoveProne',
 const unarmedVariants = (actionId: string, ids: (keyof typeof UNARMED_PATCHES)[]) =>
   ids.map((id) => A.variant(actionId, id, UNARMED_PATCHES[id]));
 
-function wildShape(form: 'wolf' | 'direWolf' | 'polarBear'): ActionDef['outcomes'] {
-  const formAction = form === 'polarBear' ? 'polarBearClaw' : form === 'direWolf' ? 'direBite' : 'beastBite';
+const moonForms = ['ankylosaurus', 'elephant', 'giantCrocodile', 'mammoth'] as const;
+function wildShape(form: 'wolf' | 'direWolf' | 'polarBear' | (typeof moonForms)[number]): ActionDef['outcomes'] {
+  const formAction = {
+    wolf: 'beastBite',
+    direWolf: 'direBite',
+    polarBear: 'polarBearClaw',
+    ankylosaurus: 'ankylosaurusTail',
+    elephant: 'elephantGore',
+    giantCrocodile: 'giantCrocodileBite',
+    mammoth: 'mammothGore',
+  }[form];
   return {
     always: [
       {
@@ -346,7 +355,7 @@ export const baseActions: (ActionDef | ActionExtension)[] = [
   }),
   // Бросок зелья лечения: дальность 9 м, сфера 1,5 м, лечит всех живых и без сознания (поднимает с 0 хитов).
   A.action('throwPotion', {
-    icon: 'potion-of-healing',
+    icon: 'throw-potion',
     tags: ['item'],
     economy: 'action',
     targeting: { type: 'area', shape: 'sphere', size: { ft: 5 }, origin: 'point', range: { ft: 30 } },
@@ -369,6 +378,7 @@ export const classActions: ActionDef[] = [
     ...healingPoints(5),
     variants: [
       ...[1, 10, 15, 20, 25].map((n) => A.variant('layOnHands', `hp${n}`, healingPoints(n))),
+      A.variant('layOnHands', 'all', {}),
       ...(['poisoned', 'blinded', 'charmed', 'deafened', 'frightened', 'paralyzed', 'stunned'] as const).map(
         (condition) =>
           A.variant('layOnHands', condition, {
@@ -730,6 +740,12 @@ export const classActions: ActionDef[] = [
         requires: { p: 'hasFeature', who: 'self', feature: 'improvedCircleForms' },
         outcomes: wildShape('polarBear'),
       }),
+      ...moonForms.map((form, i) =>
+        A.variant('wildShape', form, {
+          requires: { p: 'hasTag', who: 'self', tag: `moonFormCR${i + 3}` },
+          outcomes: wildShape(form),
+        }),
+      ),
     ],
   }),
   A.action('revertWildShape', {
@@ -1054,6 +1070,29 @@ export const monsterActions: ActionDef[] = [
       onHit: [{ e: 'damage', amount: { sum: [{ dice: '7d6' }, { abilityMod: 'str' }] }, type: 'bludgeoning' }],
     },
   }),
+  ...(['ankylosaurusTail', 'elephantGore', 'mammothGore'] as const).map((id) =>
+    A.action(id, {
+      icon: 'melee-attack',
+      tags: ['attack', 'harmful'],
+      economy: 'action',
+      targeting: { type: 'creature', range: { ft: 10 } },
+      resolution: { kind: 'attack', attack: 'meleeWeapon' },
+      outcomes: {
+        onHit: [
+          {
+            e: 'damage',
+            type: id === 'ankylosaurusTail' ? 'bludgeoning' : 'piercing',
+            amount: {
+              sum: [
+                { dice: id === 'ankylosaurusTail' ? '4d6' : id === 'elephantGore' ? '2d8' : '4d8' },
+                { abilityMod: 'str' },
+              ],
+            },
+          },
+        ],
+      },
+    }),
+  ),
   A.action('giantCrocodileBite', {
     icon: 'bite',
     tags: ['attack', 'harmful'],

@@ -11,6 +11,7 @@ import {
   createLivePositions,
   levelOptions,
   listAvailableEnemies,
+  listBestiaryTemplates,
   PRESET_ACADEMY_HEROES,
   PRESET_CLASS_ARCHETYPES,
   validateCharacterDraft,
@@ -143,6 +144,11 @@ describe('Wave 2E-A integration: summons, Wild Shape, AI, Creator Divine Order &
   });
 
   it('listAvailableEnemies excludes spiritualWeaponToken and summon-tagged templates', () => {
+    const templates = listBestiaryTemplates(stage0);
+    expect(templates.some((t) => t.id === 'kairen')).toBe(true);
+    expect(
+      templates.filter((t) => t.tags?.includes('summon') || /Token|^echo\d+_|^poly|^primalBeastLand/.test(t.id)),
+    ).toEqual([]);
     const enemies = listAvailableEnemies(stage0);
     expect(enemies.map((e) => e.id)).not.toContain('spiritualWeaponToken');
     const wolf = must(stage0.creatures.wolf, 'wolf');
@@ -186,7 +192,6 @@ describe('Wave 2E-A integration: summons, Wild Shape, AI, Creator Divine Order &
       expect(moonWsSlot?.variants?.map((v) => [v.id, v.enabled])).toEqual([
         ['wolf', true],
         ['direWolf', true],
-        ['polarBear', false],
       ]);
 
       // Default variant for Circle of the Moon druid is direWolf
@@ -198,7 +203,7 @@ describe('Wave 2E-A integration: summons, Wild Shape, AI, Creator Divine Order &
       expect(moonSlots).toContain('direBite');
       expect(moonSlots).toContain('revertWildShape');
 
-      // On next turn, test non-Moon druid (level 2): wolf enabled, direWolf disabled
+      // On next turn, test non-Moon druid (level 2): only wolf is unlocked, so no picker
       battle.send({ t: 'endTurn', actor: 'moon' });
       advanceToActor(battle, 'base');
 
@@ -206,11 +211,8 @@ describe('Wave 2E-A integration: summons, Wild Shape, AI, Creator Divine Order &
         .hotbar('base')
         .tabs.flatMap((t) => t.slots)
         .find((s) => s.choice.action === 'wildShape');
-      expect(baseWsSlot?.variants?.map((v) => [v.id, v.enabled])).toEqual([
-        ['wolf', true],
-        ['direWolf', false],
-        ['polarBear', false],
-      ]);
+      expect(baseWsSlot).toMatchObject({ enabled: true, choice: { variant: 'wolf' } });
+      expect(baseWsSlot?.variants).toBeUndefined();
 
       battle.input.beginAction({ action: 'wildShape' }, 'base');
       expect(battle.input.snapshot().variant).toBe('wolf');

@@ -117,7 +117,6 @@ export function timedLayers(action: string, paint: SpellLayer, rate = 1, reduced
       },
       billboard,
     );
-    mat.toneMapped = true;
     mat.side = THREE.FrontSide;
     mat.blending = glow ? THREE.AdditiveBlending : THREE.NormalBlending;
     return mat;

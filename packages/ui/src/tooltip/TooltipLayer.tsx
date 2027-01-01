@@ -254,9 +254,11 @@ function TipBox(props: {
   const store = useContext(TipStoreContext);
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
-  const vm = useSessionValue((x) => x.tooltip(props.entry.ref));
-  const bond = useSessionValue((_, s) =>
-    props.entry.ref.kind === 'entity' ? summonBond(s, props.entry.ref.id) : undefined,
+  const vm = useSessionValue((x) => x.tooltip(props.entry.ref), undefined, [props.entry.ref]);
+  const bond = useSessionValue(
+    (_, s) => (props.entry.ref.kind === 'entity' ? summonBond(s, props.entry.ref.id) : undefined),
+    undefined,
+    [props.entry.ref],
   );
   const anchor = props.entry.anchor;
   // biome-ignore lint/correctness/useExhaustiveDependencies: пересчёт по смене якоря и содержимого

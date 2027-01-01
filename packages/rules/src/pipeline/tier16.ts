@@ -47,7 +47,12 @@ export function maneuverReaction(def: ReactionDef, c: Creature) {
 export function highAction(def: ActionDef, c: Creature, slot?: number): ActionDef {
   if (def.id === 'bulwarkOfForce' && !c.resources.bulwarkOfForce?.current)
     return { ...def, costs: [{ res: 'psionicDice', amount: 1 }] };
-  if (def.id === 'mistyStep' && c.resources.mistyWanderer?.current && (slot ?? 2) === 2)
+  if (
+    def.id === 'mistyStep' &&
+    c.resources.mistyWanderer?.current &&
+    (slot ?? 2) === 2 &&
+    !def.costs?.some((cost) => cost.res === 'innate_mistyStep')
+  )
     return { ...def, costs: [{ res: 'mistyWanderer', amount: 1 }] };
   if (def.id === 'rage' && c.features.includes('persistentRage'))
     return {

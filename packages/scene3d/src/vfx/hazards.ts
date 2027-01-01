@@ -10,7 +10,10 @@
  */
 import type { HazardInstance } from '@luprodo/rules';
 import * as THREE from 'three';
+import { createMaterialFactory, type MaterialFactory } from '../materials/palette';
+import { cloneSurface } from '../materials/surfaces';
 import { type SurfaceSet, safeHazard } from '../surfaces';
+import { hazardMaterials } from './hazardMaterials';
 import { HIGH_HAZARDS, highHazard, placePanel, surfaceShape } from './highHazards';
 import { stonePanel } from './signatureSpells';
 import { SpellGeometry, TAU } from './spellGeometry';
@@ -49,13 +52,18 @@ function disposeGroupResources(root: THREE.Object3D): void {
 // Unit-radius meshes; resizing never changes floor clearance or mist height.
 function web() {
   const silk = new SpellGeometry();
-  const spokes = 15;
+  // A web's radius is the half-width of its centered cube. Every eighth
+  // spoke lands exactly on a corner and the outer strands follow the sides.
+  const spokes = 24;
   const knot = (i: number, r: number) => {
     const angle = (TAU * i) / spokes;
+    const x = Math.cos(angle),
+      z = Math.sin(angle);
+    const reach = r / Math.max(Math.abs(x), Math.abs(z));
     return new THREE.Vector3(
-      Math.cos(angle) * r + 0.12 * (1 - r),
+      x * reach + 0.12 * (1 - r),
       0.045 + 0.035 * Math.sin(angle * 5 + r * 9),
-      Math.sin(angle) * r - 0.09 * (1 - r),
+      z * reach - 0.09 * (1 - r),
     );
   };
   for (let i = 0; i < spokes; i++) {
@@ -64,7 +72,10 @@ function web() {
       const r = j / 6;
       const p = knot(i, r);
       const q = knot(i + 1, r);
-      const mid = p.clone().lerp(q, 0.5).multiplyScalar(0.94);
+      const mid = p
+        .clone()
+        .lerp(q, 0.5)
+        .multiplyScalar(j === 6 ? 1 : 0.94);
       silk.stroke(last, p, 0.011, '#f1ffff');
       silk.stroke(p, mid, 0.008, '#abbdef');
       silk.stroke(mid, q, 0.008, '#dbe9ff');
@@ -492,7 +503,7 @@ function buildIcyGround(h: HazardInstance): BuiltHazard {
 }
 
 /** Black Tentacles: dark cracked earth pool + 14 animated writhing glossy obsidian-violet tentacles. */
-function buildBlackTentacles(h: HazardInstance): BuiltHazard {
+function buildBlackTentacles(h: HazardInstance, mats: MaterialFactory): BuiltHazard {
   const root = new THREE.Group();
   root.name = 'vfx:blackTentacles';
   const center = new THREE.Vector3();
@@ -550,13 +561,7 @@ function buildBlackTentacles(h: HazardInstance): BuiltHazard {
   }
   tentGeo.computeVertexNormals();
 
-  const tentMat = new THREE.MeshStandardMaterial({
-    color: '#341654',
-    emissive: '#6c24c4',
-    emissiveIntensity: 1.15,
-    roughness: 0.24,
-    metalness: 0.38,
-  });
+  const tentMat = cloneSurface(mats.get(hazardMaterials.tentacles));
   const count = 14;
   const tentacles = new THREE.InstancedMesh(tentGeo, tentMat, count);
   tentacles.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -1159,22 +1164,17 @@ function buildStoneWall(h: HazardInstance): BuiltHazard {
   };
 }
 
-function buildForceWall(h: HazardInstance): BuiltHazard {
+function buildForceWall(h: HazardInstance, mats: MaterialFactory): BuiltHazard {
   const center = new THREE.Vector3();
   const root = new THREE.Group();
-  const surface = new THREE.MeshStandardMaterial({
-    color: 0x87faff,
-    emissive: 0x338fc4,
-    transparent: true,
-    opacity: 0.31,
-    depthWrite: false,
-  });
+  const surface = cloneSurface(mats.get(hazardMaterials.force));
+  surface.depthWrite = false;
   const block = new THREE.Mesh(new THREE.BoxGeometry(0.995, 2.6, 1), surface);
   block.position.y = 1.3;
   root.add(block);
   const rim = new THREE.LineSegments(
     new THREE.EdgesGeometry(block.geometry),
-    new THREE.LineBasicMaterial({ color: 0xb7ffff }),
+    new THREE.LineBasicMaterial({ color: 0xb7ffff, fog: false, toneMapped: false }),
   );
   block.add(rim);
   const move = (next: HazardInstance) => {
@@ -1206,7 +1206,7 @@ function buildForceWall(h: HazardInstance): BuiltHazard {
 }
 
 /** Stone Barrier (Stone Shape): jutting dark granite monolith spikes placed at radius without horizontal stretching. */
-function buildStoneBarrier(h: HazardInstance): BuiltHazard {
+function buildStoneBarrier(h: HazardInstance, mats: MaterialFactory): BuiltHazard {
   const root = new THREE.Group();
   root.name = 'vfx:stoneBarrier';
   const center = new THREE.Vector3();
@@ -1224,11 +1224,7 @@ function buildStoneBarrier(h: HazardInstance): BuiltHazard {
   ring.renderOrder = 3;
 
   const spikeGeo = new THREE.ConeGeometry(0.24, 1.25, 5);
-  const spikeMat = new THREE.MeshStandardMaterial({
-    color: '#ffffff',
-    roughness: 0.88,
-    metalness: 0.1,
-  });
+  const spikeMat = cloneSurface(mats.get(hazardMaterials.spikes));
   const count = 16;
   const spikes = new THREE.InstancedMesh(spikeGeo, spikeMat, count);
   spikes.castShadow = true;
@@ -2038,7 +2034,11 @@ const SPELL_HAZARDS = new Set([
   'conjureAnimalsPack',
 ]);
 
-function buildSpellHazard(h: HazardInstance): BuiltHazard {
+function buildSpellHazard(
+  h: HazardInstance,
+  mats: MaterialFactory,
+  templates: Map<string, THREE.BufferGeometry>,
+): BuiltHazard {
   const kind = h.hazard;
   if (HIGH_HAZARDS.has(kind)) {
     return highHazard(h, disposeGroupResources);
@@ -2047,11 +2047,11 @@ function buildSpellHazard(h: HazardInstance): BuiltHazard {
     case 'wallOfStone':
       return buildStoneWall(h);
     case 'wallOfForce':
-      return buildForceWall(h);
+      return buildForceWall(h, mats);
     case 'cloudkill':
       return buildStinkingCloudHazard(h);
     case 'insectPlague':
-      return buildBlackTentacles(h);
+      return buildBlackTentacles(h, mats);
     case 'dawn':
       return buildMoonbeamHazard(h);
     case 'conjureElemental':
@@ -2077,7 +2077,7 @@ function buildSpellHazard(h: HazardInstance): BuiltHazard {
     case 'spikeGrowth':
       return buildSpikeGrowthHazard(h);
     case 'blackTentacles':
-      return buildBlackTentacles(h);
+      return buildBlackTentacles(h, mats);
     case 'whirlpool':
       return buildWaterVortex(h, false);
     case 'waterySphere':
@@ -2091,7 +2091,7 @@ function buildSpellHazard(h: HazardInstance): BuiltHazard {
     case 'privateSanctum':
       return buildPrivateSanctum(h);
     case 'stoneBarrier':
-      return buildStoneBarrier(h);
+      return buildStoneBarrier(h, mats);
     case 'conjureAnimalsPack':
       return buildConjureAnimalsPack(h);
     case 'voidHunger':
@@ -2123,8 +2123,16 @@ function buildSpellHazard(h: HazardInstance): BuiltHazard {
         depthWrite: false,
         toneMapped: false,
       });
-      const { mesh, update } =
-        kind === 'fog' ? mist(mat) : { mesh: new THREE.Mesh(kind === 'web' ? web() : briars(), mat), update: () => {} };
+      const unit = () => {
+        const key = kind === 'web' ? 'web' : 'briars';
+        let geometry = templates.get(key);
+        if (!geometry) {
+          geometry = key === 'web' ? web() : briars();
+          templates.set(key, geometry);
+        }
+        return geometry;
+      };
+      const { mesh, update } = kind === 'fog' ? mist(mat) : { mesh: new THREE.Mesh(unit(), mat), update: () => {} };
       mesh.name = `vfx:${kind}`;
       mesh.renderOrder = kind === 'fog' ? 5 : kind === 'web' ? 3 : 4;
       const center = new THREE.Vector3();
@@ -2145,7 +2153,7 @@ function buildSpellHazard(h: HazardInstance): BuiltHazard {
         dispose() {
           mesh.removeFromParent();
           if (mesh instanceof THREE.InstancedMesh) mesh.dispose();
-          mesh.geometry.dispose();
+          if (kind === 'fog') mesh.geometry.dispose();
           mat.dispose();
         },
       };
@@ -2154,8 +2162,10 @@ function buildSpellHazard(h: HazardInstance): BuiltHazard {
 }
 
 /** A single id can change kind on ignition or shape on recast. Never leave a fallback puddle under a spell. */
-export function spellSurfaces(parent: THREE.Object3D, base: SurfaceSet): SurfaceSet {
+export function spellSurfaces(parent: THREE.Object3D, base: SurfaceSet, factory?: MaterialFactory): SurfaceSet {
+  const mats = factory ?? createMaterialFactory('pbr');
   const live = new Map<string, BuiltHazard>();
+  const templates = new Map<string, THREE.BufferGeometry>();
   const sync = (h: HazardInstance) => {
     h = safeHazard(h);
     const old = live.get(h.id);
@@ -2170,7 +2180,14 @@ export function spellSurfaces(parent: THREE.Object3D, base: SurfaceSet): Surface
     }
     if (!SPELL_HAZARDS.has(h.hazard)) return base.create(h);
     if (base.has(h.id)) void base.remove(h);
-    const s = { ...buildSpellHazard(h), kind: h.hazard };
+    const s = { ...buildSpellHazard(h, mats, templates), kind: h.hazard };
+    // Unlit spell layers share the same program family as transient casts.
+    s.mesh.traverse((node) => {
+      if (node instanceof THREE.Mesh && node.material instanceof THREE.MeshBasicMaterial) {
+        node.material.fog = false;
+        node.material.toneMapped = false;
+      }
+    });
     s.update(0);
     parent.add(s.mesh);
     live.set(h.id, s);
@@ -2198,6 +2215,9 @@ export function spellSurfaces(parent: THREE.Object3D, base: SurfaceSet): Surface
     dispose() {
       for (const s of live.values()) s.dispose();
       live.clear();
+      for (const geometry of templates.values()) geometry.dispose();
+      templates.clear();
+      if (!factory) mats.dispose();
       base.dispose();
     },
   };

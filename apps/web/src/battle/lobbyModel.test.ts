@@ -52,12 +52,20 @@ const PORTRAITS_DIR = resolve(import.meta.dirname, '../../public/assets/art/port
 describe('battle lobby model', () => {
   const content = appContent();
 
-  it.each(['painted', 'manhwa'])('indexes the Obsidian Dragon portrait for %s', (style) => {
+  it.each(['painted', 'manhwa'])('indexes the boss portraits for %s', (style) => {
     const root = resolve(PORTRAITS_DIR, '../..');
     const index = JSON.parse(readFileSync(resolve(root, 'index.json'), 'utf8'));
-    const file = `portraits/${style}/obsidian-dragon.webp`;
-    expect(index[`portraits/${style}`]).toContainEqual({ key: 'obsidian-dragon', file });
-    expect(existsSync(resolve(root, file))).toBe(true);
+    for (const key of [
+      'obsidian-dragon',
+      'horned-abyssal-fiend',
+      'arcane-archon',
+      'titan-iron-golem',
+      'archmage-of-eclipse',
+    ]) {
+      const file = `portraits/${style}/${key}.webp`;
+      expect(index[`portraits/${style}`]).toContainEqual({ key, file });
+      expect(existsSync(resolve(root, file))).toBe(true);
+    }
   });
 
   it('flags wide spreads even in budget and below-Low auto matches for smaller spreads', () => {

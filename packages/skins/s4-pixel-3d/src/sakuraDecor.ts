@@ -1,6 +1,6 @@
 /** Только визуальный декор S4: не участвует в навигации и выборе целей. */
 import type { MapDef } from '@luprodo/rules';
-import type { MaterialHook } from '@luprodo/scene3d';
+import { type MaterialHook, PROP_PROXY_LAYER } from '@luprodo/scene3d';
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createPixelToonRamp } from './palette';
@@ -118,7 +118,7 @@ export function buildSakuraTrees({ w, d }: CourtSize = DEFAULT_COURT, ramp?: THR
 
   for (const [x, z, scale, turn] of GROVE) {
     const tree = new THREE.Group();
-    tree.position.set(x * w, 0, z * d);
+    tree.position.set(x * w - (x > 0.9 ? 0.6 : 0), 0, z * d);
     tree.scale.setScalar(scale);
     tree.rotation.y = turn;
     tree.userData.occluder = true;
@@ -188,8 +188,52 @@ export function buildSakuraTrees({ w, d }: CourtSize = DEFAULT_COURT, ramp?: THR
     flowers.computeBoundingSphere();
   }
 
+  // Keep the six local bounds for cutaways. Copy the opaque subset into
+  // two draws only when a tree enters/leaves a fade, never on every orbit frame.
+  const local = batches.slice();
+  const matrix = new THREE.Matrix4();
+  let previousMask = -1;
+  let branches: THREE.InstancedMesh | undefined;
+  let blossoms: THREE.InstancedMesh | undefined;
+  function syncBatches() {
+    let mask = 0;
+    for (let i = 0; i < local.length; i++) {
+      const part = local[i] as THREE.InstancedMesh;
+      if (part.material === (part.geometry === wood ? bark : material)) mask |= 1 << i;
+    }
+    if (mask === previousMask) return;
+    previousMask = mask;
+    if (!branches || !blossoms) {
+      branches = batch(wood, GROVE.length * 24, 's4:grove-wood');
+      blossoms = batch(bloom, GROVE.length * 44, 's4:grove-bloom');
+      grove.add(branches, blossoms);
+    }
+    branches.count = blossoms.count = 0;
+    for (let i = 0; i < local.length; i++) {
+      const part = local[i] as THREE.InstancedMesh;
+      const opaque = mask & (1 << i);
+      part.layers.set(opaque ? PROP_PROXY_LAYER : 0);
+      const tree = part.parent;
+      if (!tree || !opaque) continue;
+      tree.updateMatrix();
+      const draw = part.geometry === wood ? branches : blossoms;
+      for (let j = 0; j < part.count; j++) {
+        part.getMatrixAt(j, matrix);
+        part.getColorAt(j, color);
+        draw.setMatrixAt(draw.count, matrix.premultiply(tree.matrix));
+        draw.setColorAt(draw.count++, color);
+      }
+    }
+    for (const draw of [branches, blossoms]) {
+      draw.visible = draw.count > 0;
+      draw.instanceMatrix.needsUpdate = true;
+      if (draw.instanceColor) draw.instanceColor.needsUpdate = true;
+      draw.computeBoundingSphere();
+    }
+  }
   let disposed = false;
   return Object.assign(grove, {
+    syncBatches,
     dispose() {
       if (disposed) return;
       disposed = true;

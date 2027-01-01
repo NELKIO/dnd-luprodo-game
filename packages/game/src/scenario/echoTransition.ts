@@ -42,7 +42,13 @@ export function echoTransition(s: Readonly<GameState>, content: ContentBundle, t
   const scenario = content.scenarios[to];
   const map = scenario && content.maps[scenario.mapId];
   if (!scenario || !map) throw new Error('game.unknownScenario');
-  const state = createInitialState({ content, map: compileMap(map), scenario, seed: `${s.rng.seed}:${to}` });
+  const state = createInitialState({
+    content,
+    map: compileMap(map),
+    scenario,
+    seed: `${s.rng.seed}:${to}`,
+    houseRules: s.houseRules,
+  });
   for (const key of memories) if (s.flags[key] === true) state.flags[key] = true;
   return state;
 }

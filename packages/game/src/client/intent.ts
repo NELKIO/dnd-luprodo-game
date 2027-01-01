@@ -32,6 +32,7 @@ import {
   resistanceOf,
   sharedTurnGroup,
   spellCircle,
+  TARGET_CENTER_HEIGHT,
   type TargetSpec,
   toMeters,
   type Vec3,
@@ -404,6 +405,18 @@ function computeVisionCones(
   return { cones, risk: path && checkPoints[first] };
 }
 
+// A ground ray can miss the board. Never pass its extrapolated position to
+// the pathfinder or let it become a tentative (or committed) spell center.
+export function mapPick(map: CompiledMap, pick: PickResult): PickResult | undefined {
+  const p = pick.point;
+  if (p && Number.isFinite(p.y) && p.x >= 0 && p.x < map.def.size.w && p.z >= 0 && p.z < map.def.size.d) return pick;
+  if (pick.entity || pick.prop) {
+    const { point: _outside, ...target } = pick;
+    return target;
+  }
+  return undefined;
+}
+
 /** Hover only. Commits and safety checks must analyse the exact point, not a cell centre. */
 export function sameHoverCell(a: PickResult, b: PickResult): boolean {
   if (a.entity !== b.entity || a.prop !== b.prop) return false;
@@ -522,13 +535,29 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }:
     hover.targetAc = queries.ac(s, entity.id, content);
   }
   if (prop && !armedSelf) hover.title = propName(map, prop.id, content);
-  function done(cursor: CursorKind, reasons: Reason[] = []) {
+  const done = (cursor: CursorKind, reasons: Reason[] = []) => {
     hover.reasons = reasons;
     hover.valid = !reasons.length;
     out.cursor = hover.cursor = hover.valid || cursor === 'busy' ? cursor : 'invalid';
     if (!hover.valid) out.click = [];
+    if (turn && out.path) {
+      // Trace the approach and jump together, but never a partial move's dashed tail.
+      const { points, reachableUpTo } = out.path;
+      const route = reachableUpTo === points.length - 1 ? points : points.slice(0, reachableUpTo + 1);
+      const risk = knownProvocations(s, actor, route, content, map);
+      hover.oaCount = risk.length;
+      hover.oaThreatNames = risk.map(({ by }) => nameOf(s, by));
+      out.path.warnOA = risk.map(({ at }) => at);
+      if (risk.length)
+        hover.warnings.push({
+          kind: 'opportunityAttack',
+          text: { key: 'ui.warning.opportunityAttack' },
+          entities: risk.map(({ by }) => by),
+          at: out.path.warnOA,
+        });
+    }
     return out;
-  }
+  };
   if (s.pendingReaction) return done('busy', [{ code: 'reactionPending' }]);
   if (turn && turn.actorId !== actor.id) return done('busy', [{ code: 'notYourTurn' }]);
   const move = (dest: Vec3, group = false): Command => ({
@@ -550,14 +579,8 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }:
   };
   const showPath = (plan: PathPlan) => {
     const { length, cost, points } = plan;
-    const risk = turn ? knownProvocations(s, actor, points, content, map) : [];
     hover.pathLength = length;
-    if (turn) {
-      if (Number.isFinite(cost)) hover.movementAfter = budget - cost;
-      hover.oaCount = risk.length;
-      hover.oaThreatNames = risk.map(({ by }) => nameOf(s, by));
-    }
-    const warnOA = risk.map((r) => r.at);
+    if (turn && Number.isFinite(cost)) hover.movementAfter = budget - cost;
     const reachable = cost <= budget + EPS;
     let upTo = points.length - 1;
     if (!reachable) {
@@ -569,14 +592,7 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }:
         text: { key: 'ui.warning.notEnoughMovement', params: { need: round(cost), left: round(budget) } },
       });
     }
-    if (risk.length)
-      hover.warnings.push({
-        kind: 'opportunityAttack',
-        text: { key: 'ui.warning.opportunityAttack' },
-        entities: risk.map((r) => r.by),
-        at: warnOA,
-      });
-    out.path = { points, reachableUpTo: upTo, total: length, warnOA };
+    out.path = { points, reachableUpTo: upTo, total: length, warnOA: [] };
     hover.path = { length, cost, reachable, remaining: turn ? budget - cost : queries.speed(s, actor.id, content) };
     hover.preview.push({ key: 'ui.preview.walk', params: { m: round(length) } });
     const end = points.at(-1);
@@ -633,7 +649,9 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }:
       });
     }
     let spec: TargetSpec = {};
-    const point = activePick.point ?? entity?.pos ?? prop?.pos;
+    // Entity colliders can still be interpolating; resolve a blast at the
+    // same combat position whether picked on the board or via a portrait.
+    const point = (t.type === 'area' ? entity?.pos : undefined) ?? activePick.point ?? entity?.pos ?? prop?.pos;
     const centers = mode.kind === 'targeting' ? mode.points : undefined;
     if (centers) {
       const candidate = point && ground(point);
@@ -644,6 +662,8 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }:
       spec = {};
     } else if (t.type === 'creature') {
       if (entity) spec = { entities: [...picked, entity.id] };
+      else if (def.id === 'steelWindStrike' && picked.length && point && !prop)
+        spec = { entities: picked, point: ground(point) };
       else if (prop) spec = { props: [prop.id], ...(picked.length ? { entities: picked } : {}) };
       else return done('invalid', [{ code: 'noTarget' }]);
     } else if (point) spec = { point: ground(point) };
@@ -904,6 +924,11 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }:
       out.aoe = {
         shape: t.shape,
         origin: plan.origin,
+        // Self-directed beams start at chest height, not at the caster's feet.
+        // Project the same target-center cross-section onto the terrain.
+        ...(t.origin === 'self' && (t.shape === 'line' || t.shape === 'cone')
+          ? { sampleHeight: TARGET_CENTER_HEIGHT }
+          : {}),
         dir: plan.dir,
         size: plan.size ?? toMeters(t.size),
         width: t.width ? toMeters(t.width) : undefined,
@@ -920,12 +945,18 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }:
           valid: i < (centers?.length ?? 0) || overlay.valid,
         }));
       }
-      for (const eid of plan.targets) out.highlights.push({ entity: eid, kind: 'target' });
+      for (const eid of plan.targets) out.highlights.push({ entity: eid, kind });
       const allies = alliesInArea.slice(protectedCount);
       if (allies.length && def.tags.includes('harmful'))
         hover.warnings.push({ kind: 'friendlyFire', text: { key: 'ui.warning.friendlyFire' }, entities: allies });
-    } else if (t.type === 'point') out.markers.push({ at: plan.origin, kind: reasons.length ? 'invalid' : 'jumpArc' });
-    else if (!selfConfirm && entity) out.highlights.push({ entity: entity.id, kind });
+    } else if (t.type === 'point') {
+      out.markers.push({ at: plan.origin, kind: reasons.length ? 'invalid' : 'jumpArc' });
+      if (turn && !reasons.length && (def.id === 'jump' || def.id === 'jumpBonus')) {
+        const points = [...(out.path?.points ?? [from]), plan.origin];
+        const total = (out.path?.total ?? 0) + flatDistance(from, plan.origin);
+        out.path = { points, reachableUpTo: points.length - 1, total, warnOA: [] };
+      }
+    } else if (!selfConfirm && entity) out.highlights.push({ entity: entity.id, kind });
     else if (!selfConfirm && prop) out.highlights.push({ prop: prop.id, kind });
     const verb = def.spell
       ? 'cast'
@@ -936,9 +967,17 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }:
           : 'use';
     hover.preview.push({ key: `ui.preview.${verb}`, params: { action: actionName(content, def.id) } });
     remaining();
+    if (def.id === 'steelWindStrike') {
+      hover.preview.push({ key: 'ui.preview.steelLanding' });
+      if (spec.point) out.markers.push({ at: spec.point, kind: reasons.length ? 'invalid' : 'jumpArc' });
+    }
     if (centers) {
       if (reasons.length) delete out.addPoint;
-    } else if (!reasons.length && target && (needed > picked.length + 1 || hover.healing)) {
+    } else if (
+      !reasons.length &&
+      target &&
+      (needed > picked.length + 1 || hover.healing || def.id === 'steelWindStrike')
+    ) {
       out.addTarget = target.id;
       if (from !== a.pos) out.castFrom = from;
       out.click = [];
@@ -1088,7 +1127,8 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }:
         out.path.points = [...partial.plan.points, ...partial.tail];
         out.path.total = path?.length ?? partial.plan.length + flatDistance(partial.dest, goal);
       }
-      out.markers.push({ at: goal, kind: 'invalid' });
+      out.markers.push({ at: partial.dest, kind: 'moveDest' });
+      hover.preview.push({ key: 'ui.preview.partialMove' });
       remaining();
       out.click.push(move(partial.dest));
       return done('move');

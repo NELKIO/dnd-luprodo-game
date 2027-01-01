@@ -46,7 +46,11 @@ function fracture(u: number, v: number) {
   return Math.max(0, 1 - (Math.sqrt(second) - Math.sqrt(near)) * 23);
 }
 
-export function surfaceTile(kind: Surface) {
+/** Immutable CPU templates. Each WebGLRenderer owns (and releases) its own GPU handles. */
+const tiles = new Map<Surface, THREE.DataTexture>();
+export function surfaceTile(kind: Surface): THREE.DataTexture {
+  const cached = tiles.get(kind);
+  if (cached) return cached;
   const data = new Uint8ClampedArray(N * N * 4);
   const height = new Float32Array(N * N);
   for (let y = 0; y < N; ++y)
@@ -131,5 +135,7 @@ export function surfaceTile(kind: Surface) {
   texture.generateMipmaps = true;
   texture.anisotropy = 4;
   texture.needsUpdate = true;
+  texture.userData.shared = true;
+  tiles.set(kind, texture);
   return texture;
 }

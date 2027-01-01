@@ -5,10 +5,11 @@
  * — Недоступная цель: красная пилюля с иконкой предупреждения и ровно первой краткой причиной.
  */
 import type { GameSession, HoverInfoVM, UiText } from '@luprodo/game';
-import { type CSSProperties, useCallback, useLayoutEffect, useState } from 'react';
+import { type CSSProperties, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { warningText } from '../combatSafety';
 import { Glyph, type GlyphName } from '../components/Glyph';
 import { useHudValue, usePinnedHover, useScale, useSessionValue, useUi, useUiState } from '../context';
+import type { DamageType } from '../gameTypes';
 import { roman, useT } from '../i18n/useT';
 import { isHoverRenderable } from '../keyboard';
 import { LAYOUTS } from '../layout/layouts';
@@ -33,14 +34,15 @@ export function placeHover(
   size: { w: number; h: number },
   view: { w: number; h: number },
   pad = HOVER_PAD,
+  offset = HOVER_OFFSET_X,
 ): { x: number; y: number; flipLeft: boolean } {
   const maxX = Math.max(pad, view.w - size.w - pad);
   const maxY = Math.max(pad, view.h - size.h - pad);
-  let x = anchor.x + HOVER_OFFSET_X;
+  let x = anchor.x + offset;
   let flipLeft = false;
   if (x + size.w > view.w - pad) {
-    const leftX = anchor.x - HOVER_OFFSET_X - size.w;
-    if (leftX >= pad || anchor.x - HOVER_OFFSET_X - pad > view.w - pad - x) {
+    const leftX = anchor.x - offset - size.w;
+    if (leftX >= pad || leftX + size.w - pad > view.w - pad - x) {
       x = leftX;
       flipLeft = true;
     }
@@ -71,6 +73,11 @@ function anchorOf(
   const s = worldToScreen({ x: p.x, y: p.y + (id ? 2.2 : 0.25), z: p.z });
   if (!s.visible) return null;
   return { x: s.x / sScale, y: s.y / sScale };
+}
+
+/** Read just this damage type. Never build a character sheet for a pointer sample. */
+export function hoverDefense(vm: GameSession['vm'], id: string, type: DamageType) {
+  return vm.defenses(id).find((d) => d.type === type)?.level;
 }
 
 function weaponGlyph(kind?: 'melee' | 'ranged' | 'spell'): GlyphName {
@@ -120,15 +127,19 @@ export function HoverPreview(props: SlotProps) {
     !!(live.canCompareShots || live.shotAngles);
   const info = compare ? live : isHoverRenderable(rawInfo) ? rawInfo : null;
   const hoveredEntityId = info?.target.entity;
-  const liveTargetHp = useHudValue((vm) => {
-    const hp = hoveredEntityId ? vm.portrait(hoveredEntityId)?.hp : undefined;
-    return hp ? `${hp.shown}/${hp.max}` : null;
-  });
+  const liveTargetHp = useHudValue(
+    (vm) => {
+      const hp = hoveredEntityId ? vm.portrait(hoveredEntityId)?.hp : undefined;
+      return hp ? `${hp.shown}/${hp.max}` : null;
+    },
+    undefined,
+    [hoveredEntityId],
+  );
   const damageType = info?.expectedDamage?.type;
-  const defense = useHudValue((vm) =>
-    hoveredEntityId && damageType
-      ? vm.characterSheet(hoveredEntityId)?.defenses.find((d) => d.type === damageType)?.level
-      : undefined,
+  const defense = useHudValue(
+    (vm) => (hoveredEntityId && damageType ? hoverDefense(vm, hoveredEntityId, damageType) : undefined),
+    undefined,
+    [hoveredEntityId, damageType],
   );
   const hasCombat = info
     ? compare || !!info.action || info.hitChance !== undefined || !!info.save || !!info.expectedDamage || !!info.heal
@@ -180,8 +191,9 @@ export function HoverPreview(props: SlotProps) {
         initiativeBottom: initiative ? (initiative.getBoundingClientRect().bottom - pr.top) / s + HOVER_PAD : 0,
       });
     };
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
+    // The initial observer delivery already measures the new card after layout.
+    // Reading it synchronously here forces a full HUD reflow during a cast.
+    if (typeof ResizeObserver === 'undefined') return measure();
     const observer = new ResizeObserver(measure);
     observer.observe(card);
     observer.observe(parent);
@@ -194,7 +206,8 @@ export function HoverPreview(props: SlotProps) {
     (anchor: { x: number; y: number }) => {
       const view = box ? { w: box.vw, h: box.vh } : LAYOUTS[props.layout].canvas;
       const size = box ?? FALLBACK_HOVER_SIZE[mode === 'none' ? 'simple' : mode];
-      const placed = placeHover(anchor, size, view);
+      // Keep the ground reticle clear of the forecast card on either side.
+      const placed = placeHover(anchor, size, view, HOVER_PAD, targetingKind === 'area' ? 46 : HOVER_OFFSET_X);
       if (box) placed.y = Math.max(placed.y, box.initiativeBottom);
       if (
         box &&
@@ -205,14 +218,18 @@ export function HoverPreview(props: SlotProps) {
         placed.x = Math.max(placed.x, box.right);
       return placed;
     },
-    [box, props.layout, mode],
+    [box, props.layout, mode, targetingKind],
   );
   const placed = at ? position(at) : null;
+  const frame = useRef({ info, placed, position });
   useLayoutEffect(() => {
-    if (!card || !info || !onRenderedFrame || !placed) return;
-    const last = placed;
+    frame.current = { info, placed, position };
+  }, [info, placed, position]);
+  useLayoutEffect(() => {
+    if (!card || !onRenderedFrame) return;
     return onRenderedFrame(() => {
-      if (document.hidden) return;
+      const { info, placed: last, position } = frame.current;
+      if (document.hidden || !info || !last) return;
       const anchor = anchorOf(info, session, worldToScreen, scale);
       if (!anchor) return;
       const next = position(anchor);
@@ -226,7 +243,7 @@ export function HoverPreview(props: SlotProps) {
         last.flipLeft = next.flipLeft;
       }
     });
-  }, [card, info, onRenderedFrame, placed, position, session, worldToScreen, scale]);
+  }, [card, onRenderedFrame, session, worldToScreen, scale]);
 
   const strike = useHudValue((_, s) => (s.presentation.isIdle() ? s.input.snapshot().continuation : undefined));
   if (strike)
@@ -496,10 +513,11 @@ function TapPreview({ info }: { info: HoverInfoVM | null }) {
   const target = input.hover?.entity;
   const hp = target ? session.vm.portrait(target)?.hp : undefined;
   const damage = info?.expectedDamage;
-  const defense =
-    target && damage
-      ? session.vm.characterSheet(target)?.defenses.find((d) => d.type === damage.type)?.level
-      : undefined;
+  const defense = useHudValue(
+    (vm) => (target && damage ? hoverDefense(vm, target, damage.type) : undefined),
+    undefined,
+    [target, damage?.type],
+  );
   const snap = input.snapshot();
   const name = info?.title ?? info?.action?.name ?? (target ? session.vm.portrait(target)?.name : undefined);
   const cancel = () => input.clearHover?.();
@@ -654,6 +672,8 @@ function TargetingChip(props: {
       picked: mode.points?.length ?? mode.picked.length,
       points: mode.points,
       minPoints: mode.minPoints ?? slot?.minPoints,
+      aoe: slot?.aoe,
+      range: slot?.range,
       healing: snap.healing,
       needed: mode.needed,
       fillLast: mode.fillLast,
@@ -670,6 +690,14 @@ function TargetingChip(props: {
   return (
     <div className="lp-targeting lp-frame">
       {chip.name ? <span className="lp-targeting__name lp-title">{t(chip.name)}</span> : null}
+      {chip.aoe && (
+        <span className="lp-targeting__metric lp-num">
+          {t(`ui.shape.${chip.aoe.shape}`, { m: chip.aoe.size })}
+          {chip.range !== undefined &&
+            Number.isFinite(chip.range) &&
+            ` · ${t('ui.fact.range')}: ${t('ui.common.meters', { m: chip.range })}`}
+        </span>
+      )}
       {mobile && !chip.canConfirm && chip.needed === 1 && (
         <span className="lp-targeting__count">{t('ui.touch.target')}</span>
       )}

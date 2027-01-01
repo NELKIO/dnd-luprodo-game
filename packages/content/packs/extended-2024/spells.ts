@@ -464,17 +464,9 @@ export const spells: ActionDef[] = [
   ),
   cast('disguiseSelf', 1, 'illusion', 'VS', 'hide', self, auto, always(add('disguiseSelf', hour)), { duration: hour }),
   // 2
-  cast(
-    'aid',
-    2,
-    'abjuration',
-    'VSM',
-    'healing-word',
-    creature(30, friend, 3),
-    auto,
-    always(strip('aid'), add('aid', { hours: 8 }), heal({ mul: [{ sum: [slot, -1] }, 5] })),
-    { duration: { hours: 8 } },
-  ),
+  cast('aid', 2, 'abjuration', 'VSM', 'healing-word', creature(30, friend, 3), auto, always(add('aid', { hours: 8 })), {
+    duration: { hours: 8 },
+  }),
   cast('blur', 2, 'illusion', 'V', 'misty-step', self, auto, always(add('blur')), focus),
   cast('alterSelf', 2, 'transmutation', 'VS', 'polymorph', self, auto, always(add('alterSelfClaws', hour, 'self')), {
     ...focusHour,
@@ -724,7 +716,7 @@ export const spells: ActionDef[] = [
   ),
   cast('slow', 3, 'transmutation', 'VSM', 'slow', area('cube', 120, 40, enemy), save('wis'), fail(add('slow')), {
     ...focus,
-    variants: [A.variant('slow', 'select', { targeting: creature(120, enemy, 6) })],
+    variants: [A.variant('slow', 'cube', {}), A.variant('slow', 'select', { targeting: creature(120, enemy, 6) })],
   }),
   cast('fear', 3, 'illusion', 'VSM', 'frightened', cone(30), save('wis'), fail(add('irrationalFear'), push(15)), focus),
   cast(

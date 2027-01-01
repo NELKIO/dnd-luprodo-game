@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import type { AssetLoader } from './assets';
 import { type Box3Like, type KitPlacement, stairCount } from './kitMapping';
 import type { DetailMaps, MaterialFactory, MaterialKind } from './materials/palette';
-import { atlasCellUv, type RecolorRule, recolorTexture } from './materials/recolor';
+import { ATLAS_COLS, ATLAS_ROWS, atlasCellUv, type RecolorRule, recolorTexture } from './materials/recolor';
 
 /** Серый камень KayKit Dungeon → охристый известняк; остальное (дерево, металл, ткани) без изменений. */
 export const DUNGEON_RECOLOR: RecolorRule[] = [
@@ -87,6 +87,27 @@ const _m = new THREE.Matrix4();
 const _s = new THREE.Matrix4();
 const _r = new THREE.Matrix4();
 const _v = new THREE.Vector3();
+
+/** Bake a GLB instance in metres. The shipped meshopt positions are normalized
+ * int16: applying a world transform directly to those attributes clamps at ±1.
+ * Copy only the channels consumed by the static kit, never mutate the loader. */
+export function bakeKitInstance(source: THREE.BufferGeometry, matrix: THREE.Matrix4) {
+  const g = new THREE.BufferGeometry();
+  for (const name of ['position', 'normal', 'uv']) {
+    const src = source.getAttribute(name);
+    if (!src) continue;
+    const dst = new THREE.BufferAttribute(new Float32Array(src.count * src.itemSize), src.itemSize);
+    for (let i = 0; i < src.count; i++) {
+      if (src.itemSize === 2) dst.setXY(i, src.getX(i), src.getY(i));
+      else dst.setXYZ(i, src.getX(i), src.getY(i), src.getZ(i));
+    }
+    g.setAttribute(name, dst);
+  }
+  const { start, count } = source.drawRange;
+  if (source.index) g.setIndex(new THREE.BufferAttribute(source.index.array.slice(start, start + count), 1));
+  else if (Number.isFinite(count)) g.setIndex(Array.from({ length: count }, (_, i) => start + i));
+  return g.applyMatrix4(matrix);
+}
 
 /** Матрица, вписывающая бокс модели `local` (после поворота `rotY`) в целевой бокс. */
 export function fitMatrix(local: THREE.Box3, target: Box3Like, rotY: number, out = new THREE.Matrix4()): THREE.Matrix4 {
@@ -202,6 +223,35 @@ export function kitMaterial(
 
 // ─── Процедурные куски ───────────────────────────────────────────────────────
 
+/** ExtrudeGeometry is still in metres: XY is the cut profile, Z runs across the path.
+ * Project onto each face's tangent plane before the placement turn. Leave the bright
+ * atlas trim at the right of each cell out, shrinking the chart only for oversized runs. */
+function masonryUVs(g: THREE.ExtrudeGeometry) {
+  const pos = g.getAttribute('position');
+  const normal = g.getAttribute('normal');
+  const uv = g.getAttribute('uv');
+  g.computeBoundingBox();
+  const bounds = g.boundingBox as THREE.Box3;
+  const center = bounds.getCenter(new THREE.Vector3());
+  const size = bounds.getSize(new THREE.Vector3());
+  const top = atlasCellUv(1, 0);
+  const side = atlasCellUv(0, 0);
+  for (let i = 0; i < pos.count; i++) {
+    const nx = normal.getX(i);
+    const ny = normal.getY(i);
+    const cap = Math.abs(normal.getZ(i)) > 0.5;
+    const x = pos.getX(i) - center.x;
+    const y = pos.getY(i) - center.y;
+    const u = cap ? x : pos.getZ(i) - center.z;
+    const v = cap ? -y : ny * x - nx * y;
+    const width = cap ? size.x : size.z;
+    const height = cap ? size.y : Math.abs(ny) * size.x + Math.abs(nx) * size.y;
+    const [u0, v0] = ny > 0.5 ? top : side;
+    const scale = Math.min(1 / 32, 0.66 / (ATLAS_COLS * width), 0.86 / (ATLAS_ROWS * height));
+    uv.setXY(i, u0 + scale * u, v0 + scale * v);
+  }
+}
+
 /** Continuous slope, matching rampY even between cell centres.
  * Skirt sinks below floor tiles (`-0.20`), toe clears ground (`+0.012`), sides inset 1 cm and high back wall
  * tucks 2 cm into the ridge — preventing both Z-fighting and ground-seam gaps at ramp/platform edges. */
@@ -223,12 +273,10 @@ function rampGeometry(box: Box3Like, turn: number) {
     new THREE.Vector2(d / 2, -skirt),
   ]);
   const g = new THREE.ExtrudeGeometry(profile, { depth: w, bevelEnabled: false });
+  masonryUVs(g);
   g.translate(0, 0, -w / 2)
     .rotateY(Math.PI / 2 + turn)
     .translate((min.x + max.x) / 2, min.y, (min.z + max.z) / 2);
-  const uv = g.getAttribute('uv');
-  const [u, v] = atlasCellUv(1, 0);
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, u, v);
   return g;
 }
 
@@ -250,16 +298,8 @@ export function stairsGeometry(box: Box3Like, rotY: number, riser = 0.25): THREE
   }
   profile.lineTo(-L / 2, 0);
   const merged = new THREE.ExtrudeGeometry(profile, { depth: W, bevelEnabled: false });
-  merged.translate(0, 0, -W / 2).rotateY(Math.PI / 2);
-  const [u, vv] = atlasCellUv(1, 0);
-  const [u2, v2] = atlasCellUv(0, 0);
-  const uv = merged.getAttribute('uv');
-  const nrm = merged.getAttribute('normal');
-  for (let k = 0; k < uv.count; k++) {
-    const top = nrm.getY(k) > 0.5;
-    uv.setXY(k, top ? u : u2, top ? vv : v2);
-  }
-  merged.rotateY((quarter * Math.PI) / 2);
+  masonryUVs(merged);
+  merged.translate(0, 0, -W / 2).rotateY(((quarter + 1) * Math.PI) / 2);
   merged.translate((box.min.x + box.max.x) / 2, box.min.y, (box.min.z + box.max.z) / 2);
   return merged;
 }

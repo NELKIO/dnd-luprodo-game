@@ -205,6 +205,14 @@ describe('tabletop session', () => {
     expect(first.spent.sorceryPoints).toEqual([5, 6]);
     expect(shortRest(first, limits)).toEqual(first);
   });
+  it('clamps a negative temporary HP edit without changing wounds or the next damage amount', () => {
+    const { s, draft, limits } = fixture('fighter');
+    const update = vi.fn();
+    const wounded = damage(s, 3);
+    const { session } = editSheet(draft.id, limits, { ...wounded, tempHp: -5 }, { value: wounded, update });
+    expect(update).toHaveBeenCalledWith({ ...wounded, tempHp: 0 });
+    expect(damage(session, 1).currentHp).toBe(wounded.currentHp - 1);
+  });
   it('keeps wounds on level changes and bounds malformed session imports', () => {
     const { s, limits } = fixture('wizard');
     const larger = fixture('wizard', 12).limits;

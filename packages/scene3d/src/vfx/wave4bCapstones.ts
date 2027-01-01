@@ -171,7 +171,13 @@ export function oathAura(id: string, follow: THREE.Object3D, height: number) {
     grove = id === 'elderChampion';
   const ground = new THREE.Mesh(
     new THREE.RingGeometry(sun ? 8.91 : 1.12, sun ? 9 : 1.18, sun ? 96 : 36),
-    new THREE.MeshBasicMaterial({ color: angel ? crimson : grove ? jade : gold, transparent: true, depthWrite: false }),
+    new THREE.MeshBasicMaterial({
+      color: angel ? crimson : grove ? jade : gold,
+      transparent: true,
+      depthWrite: false,
+      fog: false,
+      toneMapped: false,
+    }),
   );
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = 0.075;
@@ -184,6 +190,8 @@ export function oathAura(id: string, follow: THREE.Object3D, height: number) {
       depthWrite: false,
       side: THREE.DoubleSide,
       forceSinglePass: true,
+      fog: false,
+      toneMapped: false,
     }),
   );
   crest.name = `vfx:${id}:aura`;

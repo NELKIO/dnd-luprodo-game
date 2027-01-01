@@ -1,8 +1,36 @@
-import { createMockSession, type GameSession } from '@luprodo/game';
+import { createMockSession, createSession, type GameSession } from '@luprodo/game';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import { GameUI } from '../src/App';
+
+it('keeps both legendary counters inside each mobile initiative tile and Chalk outside the list', () => {
+  const base = createMockSession('combat');
+  const real = createSession({ checkpoint: 'combat', autoAi: false });
+  vi.stubGlobal('matchMedia', () => ({ matches: true }));
+  try {
+    const init = base.vm.initiative();
+    const hero = init.entries.find((e) => e.life === 'alive');
+    expect.assert(hero);
+    const actor = base.getState().entities[hero.entityId];
+    expect.assert(actor);
+    actor.resources.legendaryResistance = { current: 2, max: 3 };
+    actor.resources.legendaryActions = { current: 1, max: 3 };
+    const entries = Array.from({ length: 12 }, (_, i) => ({ ...hero, slotKey: `slot:${i}`, current: i === 0 }));
+    const session = { ...base, content: real.content, vm: { ...base.vm, initiative: () => ({ ...init, entries }) } };
+    const html = renderToString(createElement(GameUI, { session, layout: 'bg3', hub: { onChalkMark() {} } }));
+    const tiles = html.match(/<li class="lp-init [^>]+>[\s\S]*?<\/li>/g) ?? [];
+    expect(tiles).toHaveLength(12);
+    for (const tile of tiles) {
+      expect(tile).toContain('data-legendary-resource="legendaryResistance"');
+      expect(tile).toContain('data-legendary-resource="legendaryActions"');
+    }
+    expect(html).toMatch(/<\/ol><\/div><\/div><div class="lp-battle-tools"><button[^>]+aria-label="Мел"[^>]*><svg/);
+  } finally {
+    vi.unstubAllGlobals();
+    real.dispose();
+  }
+});
 
 it('keeps the normal and Reflexes slots distinct while both target hero_0', () => {
   const base = createMockSession('combat');

@@ -85,10 +85,7 @@ export function ninthEffect(
   if (!amount || amount <= 0) return;
   interruptTimeStop(draft, source, target);
   const healed = applyHealing(draft, target, amount, content, out, source);
-  if (budget) {
-    if (!healed) return;
-    budget.remaining -= healed;
-  }
+  if (budget) budget.remaining -= healed;
   const conditions = mass ? massConditions : effect.e === 'partyRestoration' ? partyConditions : wordConditions;
   for (const id of conditions) removeStatuses(draft, target, id, content, out);
   if (effect.e === 'partyRestoration') removeStatuses(draft, target, { group: 'disease' }, content, out);

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { MaterialFactory, MaterialKind } from '../materials/palette';
 import { TAU } from '../vfx/spellGeometry';
 import type { CharacterDef, CharacterView } from './loadCharacter';
-import { type CreatureRigParts, makeBuilder } from './proceduralCreatures';
+import { type CreatureRigParts, legPivot, makeBuilder } from './proceduralCreatures';
 import { gem, type Mount, pivot, Relief, reliefMount, rock, sail } from './relief';
 
 // Height in metres and the local crown height (including the idle hover offset).
@@ -76,14 +76,17 @@ function horns(g: Relief, span: number, base: string, tip: string) {
     );
   }
 }
-function legs(g: Relief, hip: number, skin: string, boot: string, width = 0.32) {
+function legs(p: CreatureRigParts, mount: Mount, hip: number, skin: string, boot: string, width = 0.32) {
   for (const s of sides) {
+    const g = new Relief();
     const x = width * s;
     const knee = new V(x * 1.29, hip * 0.51, 0.16);
     g.curve([new V(x * 0.66, hip, 0), new V(x, hip * 0.77, 0.076), knee], [0.198, 0.241, 0.169], skin, 4);
     g.taper(knee, new V(x * 1.35, 0.11, 0), 0.186, 0.124, boot);
     g.piece(rock(0.225, 0.146, 0.3).translate(x * 1.35, 0.117, 0.1), boot);
     g.piece(gem(0.19, 0.21, 0.117).translate(knee.x, knee.y, 0.26), skin);
+    const joint = legPivot(p, x * 0.66, hip);
+    mount(joint, `leg-${s}`, g).position.copy(joint.position).negate();
   }
 }
 function hand(p: CreatureRigParts, s: number, x: number, y: number, z = 0) {
@@ -106,7 +109,7 @@ function axeBrute(p: CreatureRigParts, mount: Mount, bull: boolean) {
     face = new Relief(),
     glare = new Relief(),
     arms = new Relief();
-  legs(flesh, 0.97, skin, bull ? ink : leather);
+  legs(p, mount, 0.97, skin, bull ? ink : leather);
   flesh.taper(new V(0, 0.81, 0), new V(0, 1.69, 0), 0.34, 0.62, skin);
   flesh.taper(new V(0, 0.78, 0), new V(0, 1.02, 0), 0.44, 0.4, leather);
   flesh.piece(gem(0.23, 0.29, 0.08).translate(0, 0.88, 0.39), bronze);
@@ -394,7 +397,7 @@ function hunched(p: CreatureRigParts, mount: Mount, stone: boolean) {
     veins = new Relief(),
     glare = new Relief();
   const y = stone ? 1.05 : 1.604;
-  legs(trunk, stone ? 0.524 : 0.923, hide, dark, stone ? 0.39 : 0.31);
+  legs(p, mount, stone ? 0.524 : 0.923, hide, dark, stone ? 0.39 : 0.31);
   trunk.taper(new V(0, y * 0.47, -0.139), new V(0, y, 0.034), 0.312, 0.582, hide);
   trunk.piece(rock(0.63, 0.495, 0.513).translate(0, y, -0.05), dark);
   const head = pivot(p.body, 0, y + 0.222, 0.503);
@@ -472,13 +475,16 @@ function manticore(p: CreatureRigParts, mount: Mount) {
   eyes(gaze, sun, 0.172, 0.094, 0.514);
   for (const s of sides) {
     for (const z of [-0.714, 0.531]) {
+      const leg = new Relief();
       const knee = new V(s * 0.5, 0.499, z - 0.164);
-      body.piece(rock(0.24, 0.325, 0.264, 6).translate(s * 0.429, 0.874, z), hide);
-      body.taper(new V(s * 0.316, 0.96, z), knee, z < 0 ? 0.332 : 0.243, 0.161, hide);
-      body.taper(knee, new V(s * 0.541, 0.159, z + 0.047), 0.156, 0.121, mane);
-      body.piece(rock(0.199, 0.158, 0.26).translate(0.541 * s, 0.121, z + 0.132), hide);
+      leg.piece(rock(0.24, 0.325, 0.264, 6).translate(s * 0.429, 0.874, z), hide);
+      leg.taper(new V(s * 0.316, 0.96, z), knee, z < 0 ? 0.332 : 0.243, 0.161, hide);
+      leg.taper(knee, new V(s * 0.541, 0.159, z + 0.047), 0.156, 0.121, mane);
+      leg.piece(rock(0.199, 0.158, 0.26).translate(0.541 * s, 0.121, z + 0.132), hide);
       for (let j = -1; j <= 1; j++)
-        body.piece(gem(0.05, 0.073, 0.141).translate(0.541 * s + j * 0.092, 0.083, z + 0.312), ivory);
+        leg.piece(gem(0.05, 0.073, 0.141).translate(0.541 * s + j * 0.092, 0.083, z + 0.312), ivory);
+      const joint = legPivot(p, s * 0.316, 0.96, z, z > 0);
+      mount(joint, `leg-${s}-${z}`, leg).position.copy(joint.position).negate();
     }
     lion.piece(rock(0.174, 0.125, 0.157).translate(s * 0.137, -0.066, 0.509), '#cf7756');
     lion.taper(new V(s * 0.139, -0.119, 0.614), new V(s * 0.131, -0.35, 0.6), 0.058, 0, ivory);
@@ -602,7 +608,7 @@ function ossuary(p: CreatureRigParts, mount: Mount) {
     core = new Relief(),
     mask = new Relief(),
     light = new Relief();
-  legs(bones, 0.921, '#bf9366', ivory, 0.389);
+  legs(p, mount, 0.921, '#bf9366', ivory, 0.389);
   bones.taper(new V(0, 0.81, 0), new V(0, 2.184, -0.12), 0.212, 0.197, '#987454');
   bones.piece(rock(0.509, 0.254, 0.282).translate(0, 0.933, 0), bronze);
   core.piece(rock(0.41, 0.527, 0.339), '#8939bd');
@@ -683,7 +689,8 @@ function hydra(p: CreatureRigParts, mount: Mount) {
       i % 2 ? scale : dark,
     );
   coils.piece(rock(0.879, 0.462, 0.781, 10).translate(0, 0.537, 0), scale);
-  mount(p.body, 'coils', coils);
+  p.coils = pivot(p.body, 0, 0, 0);
+  mount(p.coils, 'coils', coils);
   p.tail = pivot(p.body, 0, 0.448, -0.73);
   const tail = new Relief();
   const lash = [new V(), new V(0.67, -0.107, -0.437), new V(1.186, -0.193, -0.252), new V(1.41, 0.138, 0.171)];
@@ -780,7 +787,7 @@ function marshal(p: CreatureRigParts, mount: Mount) {
     helm = new Relief(),
     visor = new Relief(),
     cape = new Relief();
-  legs(armor, 1.031, iron, ink);
+  legs(p, mount, 1.031, iron, ink);
   armor.taper(new V(0, 0.827, 0), new V(0, 1.816, 0), 0.331, 0.542, ink);
   for (let j = 0; j < 4; j++)
     armor.piece(

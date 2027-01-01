@@ -627,6 +627,7 @@
   "ui.mod.pinned": "Enemy nearby",
   "ui.preview.cast": "cast {action}",
   "ui.preview.climb": "climb the ladder",
+  "ui.preview.partialMove": "You can reach the marker this turn. The dashed line shows the remaining route.",
   "ui.preview.loot": "loot",
   "ui.preview.open": "open",
   "ui.preview.pickLock": "pick the lock (DC {dc}, {chance}%)",

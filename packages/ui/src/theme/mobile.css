@@ -447,6 +447,39 @@
 .lp-hand-ribbon .lp-slot-wrap {
   scroll-snap-align: start;
 }
+/* Keep whole touch targets between Expand and End Turn. The trailing gutter
+   doubles as a scroll cue, including at the final snap position. */
+.lp-hand-actions:not(.is-open) .lp-hand-ribbon {
+  flex: 1 1 0;
+  min-width: 0;
+  container: action-ribbon / inline-size;
+  scroll-snap-type: x mandatory;
+  gap: 3px;
+  scroll-padding-inline: 3px 11px;
+  padding-right: 11px;
+  mask-image: linear-gradient(to right, black calc(100% - 11px), transparent);
+}
+@container action-ribbon (min-width: 138px) and (max-width: 325px) {
+  .lp-hand-ribbon .lp-slot-wrap {
+    --hand-cols: 3;
+    --ui-slot-size: calc((100cqw + 3px) / var(--hand-cols) - 3px);
+  }
+}
+@container action-ribbon (min-width: 185px) {
+  .lp-hand-ribbon .lp-slot-wrap {
+    --hand-cols: 4;
+  }
+}
+@container action-ribbon (min-width: 232px) {
+  .lp-hand-ribbon .lp-slot-wrap {
+    --hand-cols: 5;
+  }
+}
+@container action-ribbon (min-width: 279px) {
+  .lp-hand-ribbon .lp-slot-wrap {
+    --hand-cols: 6;
+  }
+}
 .lp-hand-ribbon [data-has-drawer]::after {
   content: "";
   position: absolute;

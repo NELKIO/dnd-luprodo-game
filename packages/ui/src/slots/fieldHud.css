@@ -11,8 +11,14 @@
 .lp-mobile .lp-hand-rail .lp-initiative__list {
   flex: 1 1 0%;
 }
+.lp-mobile .lp-hand-rail > .lp-initiative-wrap,
+.lp-mobile .lp-hand-rail .lp-initiative {
+  overflow: clip;
+}
 .lp-mobile .lp-hand-rail .lp-initiative__list {
   overflow-x: auto;
+  padding-right: 14px;
+  mask-image: linear-gradient(to right, black calc(100% - 12px), transparent);
 }
 .lp-mobile .lp-hand-rail > button {
   flex-shrink: 0;

@@ -12,15 +12,15 @@ import { type BattleConfig, validateBattleConfig } from '../battle/config';
 import type { BattleSession, BattleSessionOptions } from '../battle/scenarioBuilder';
 import { matchSide, ownsCommand } from '../control';
 import { inferOutfitStyle } from '../creator/appearance';
-import { buildCreatureTemplate, relicKey, selectedRelics } from '../creator/builder';
+import { buildCreatureTemplate, MAGIC_ITEM_OPTIONS, relicKey, selectedRelics } from '../creator/builder';
 import { relicId } from '../creator/magicItems';
 import { createSession } from '../session';
 import type { GameSession } from '../types';
-import { AWAKEN, installSpireCurios, SUPERIOR, spireItems } from './spireCurios';
+import { AWAKEN, installSpireCurios, spireItems } from './spireCurios';
 import { spireScenario } from './spireGenerator';
 import { applyTowerRelics, BOON_MODIFIERS, restoreTowerHero, syncTowerConsequences } from './towerBoons';
 import { generateTowerFloor, TOWER_LAWS } from './towerFloors';
-import { POTION, type TowerRunState, towerContent } from './towerRun';
+import { POTION, type TowerRunState } from './towerRun';
 
 export function buildFloorBattleConfig(run: TowerRunState, content: ContentBundle): BattleConfig {
   if (run.phase !== 'ready') throw new Error('tower.notReady');
@@ -65,7 +65,6 @@ export function createTowerBattleSession(
   const config = configFor(run, floor);
   const { spireMap: def, healthFactor, law } = floor;
   const content: ContentBundle = {
-    ...towerContent(base),
     ...spireItems(base),
     maps: { ...base.maps, [def.id]: def },
     creatures: { ...base.creatures },
@@ -255,27 +254,23 @@ export function applyTowerPostBattle(run: TowerRunState, battle: TowerBattleResu
     // A custom character can bring charged items and single-use potions outside the ordinary bag.
     const inventory = actor.inventory.flatMap((id) => state.items[id] ?? []);
     hero.charges = {};
-    if (hero.draft.magicItems) {
-      hero.draft.magicItems = selectedRelics(hero.draft.magicItems).flatMap((relic) => {
-        const item = inventory.find((entry) => relicId(entry.defId) === relicKey(relic.id));
-        if (relic.consumable && (!item || item.charges === 0)) return [];
-        if (item?.charges !== undefined) hero.charges[relicKey(relic.id)] = item.charges;
-        return [relic.id];
-      });
+    const equipment = selectedRelics(hero.draft.magicItems).filter((item) => !item.consumable);
+    for (const relic of equipment) {
+      const item = inventory.find((entry) => relicId(entry.defId) === relicKey(relic.id));
+      if (item?.charges !== undefined) hero.charges[relicKey(relic.id)] = item.charges;
     }
-    if (
-      inventory.some((item) => item.defId === relicKey(SUPERIOR) && item.charges !== 0) &&
-      !hero.draft.magicItems?.includes(SUPERIOR)
-    ) {
-      hero.draft.magicItems ??= [];
-      hero.draft.magicItems.push(SUPERIOR);
-    }
+    // One instance per remaining potion or scroll, including loot and transfers. Never restore spent copies.
+    const consumables = inventory.flatMap((item) => {
+      if (item.charges === 0) return [];
+      const relic = MAGIC_ITEM_OPTIONS.find((r) => r.consumable && relicKey(r.id) === item.defId);
+      return relic ? [relic.id] : [];
+    });
+    if (hero.draft.magicItems || consumables.length)
+      hero.draft.magicItems = [...equipment.map((r) => r.id), ...consumables].slice(0, MAGIC_ITEM_OPTIONS.length);
     // Resolve inventory instances back to definitions, never carry arena-local item IDs.
-    hero.draft.consumables = actor.inventory
-      .flatMap((id) => {
-        const def = state.items[id]?.defId;
-        return def && (def === POTION || hero.draft.consumables.includes(def)) ? [def] : [];
-      })
+    hero.draft.consumables = inventory
+      .map((item) => item.defId)
+      .filter((id) => id === POTION || hero.draft.consumables.includes(id))
       .slice(0, 20);
   }
   next.turns += turns;

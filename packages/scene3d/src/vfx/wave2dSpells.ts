@@ -184,7 +184,6 @@ export function paintWave2dSpell(cast: HighCast, paint: Paint): void {
       },
     );
     shaft.side = THREE.FrontSide;
-    shaft.toneMapped = true;
     for (const sign of [-1, 1]) {
       const dial = new SpellGeometry();
       const radius = sign > 0 ? 1.54 : 2.13;

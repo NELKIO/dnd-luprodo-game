@@ -154,13 +154,7 @@ export function apexReasons(
   slot?: number,
 ): Reason[] {
   const blocked: Reason[] = [{ code: 'actionUnavailable', params: { action: def.id } }];
-  if (
-    (def.id === 'wish' ||
-      def.apex === 'greaterDivineIntervention' ||
-      (def.id === 'divineIntervention' && variant === 'wish')) &&
-    c.wishLost
-  )
-    return blocked;
+  if (def.id === 'wish' && c.wishLost) return blocked;
   if ((def.id === 'divineIntervention' || def.apex === 'greaterDivineIntervention') && c.divineInterventionCooldown)
     return blocked;
   if (
@@ -227,7 +221,10 @@ export function wishBacklash(s: GameState, session: Session, c: Creature, level:
   );
 }
 export function finishWish(s: GameState, c: Creature, def: ActionDef) {
-  if (def.apex === 'greaterDivineIntervention') c.divineInterventionCooldown = rollDice(s.rng, '2d4').total;
+  if (def.apex === 'greaterDivineIntervention') {
+    c.divineInterventionCooldown = rollDice(s.rng, '2d4').total;
+    return;
+  }
   // Duplicates have already switched to their own action identity.
   if (def.id !== 'wish') return;
   c.wishStress = { backlash: true, strengthDays: rollDice(s.rng, '2d4').total };
@@ -259,7 +256,7 @@ export function apexRoll(s: GameState, session: Session, roll: RollBreakdown, ou
   for (const c of Object.values(s.entities)) {
     if (!hasFeature(c, 'boonOfFate') || c.life.state !== 'alive' || c.fled || creatureDistance(c, actor) > 18) continue;
     const ally = c === actor || relationOf(c, actor) === 'ally';
-    if (ally === success() && (c.controller === 'ai' || c.reactionPolicy.boonOfFate === 'auto')) continue;
+    if (ally === success()) continue;
     const choice = use(c, 'boonOfFate', 'shortRest', ['add', 'subtract'], ally ? 'add' : 'subtract');
     if (choice) {
       roll.mods.push({

@@ -310,7 +310,7 @@ const dialogueNodeUnion = z.union([
     ability: AbilitySchema,
     skill: z.string().optional(),
     dc: DcExprSchema,
-    who: z.enum(['actor', 'leader']).optional(),
+    who: z.enum(['actor', 'leader', 'bestParty']).optional(),
     onSuccess: IdSchema,
     onFail: IdSchema,
   }),

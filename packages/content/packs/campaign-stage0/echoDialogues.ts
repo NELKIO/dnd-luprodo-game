@@ -36,6 +36,7 @@ const set = (flag: string): StoryEffect => ({ e: 'setFlag', flag: `w3.${flag}`, 
 const effect = (flag: string, next: string): DialogueNode => ({ kind: 'effect', effects: [set(flag)], next });
 const check = (dc: number, onSuccess: string, onFail: string): DialogueNode => ({
   kind: 'check',
+  who: 'bestParty',
   ability: 'int',
   skill: 'arcana',
   dc,

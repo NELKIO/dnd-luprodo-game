@@ -11,7 +11,6 @@ import type {
 } from '@luprodo/rules';
 import { abilities, authoring, type ContentPack, XPHB } from '../../src/pack';
 import { classes } from '../core-srd521/classes';
-import { spells } from '../core-srd521/spells';
 
 const A = authoring('extended-2024', XPHB);
 const turn = { until: 'endOfTurn', which: 'current', whose: 'self' } as const;
@@ -895,49 +894,8 @@ function progression(classId: string, changes: Record<number, Choice>, fifthLeve
   });
 }
 const invocation = (count: number) => choose('warlockInvocations', 'invocations', count);
-// Use variants of known spells, not new grants: the original cast still checks slots,
-// upcasting, concentration and the canonical action ID. The normal cast must come first.
-const rangedCasts = new Set([
-  'fireBolt',
-  'rayOfFrost',
-  'mindSliver',
-  'poisonSpray',
-  'chillTouch',
-  'magicMissile',
-  'scorchingRay',
-  'haste',
-  'shatter',
-  'web',
-  'fireball',
-  'eldritchBlast',
-]);
-const rangePatches: Record<string, Pick<ActionDef, 'variants'>> = {};
-for (const { id, targeting, name, description } of spells) {
-  if (!rangedCasts.has(id) || (targeting.type !== 'creature' && targeting.type !== 'area')) continue;
-  const range = targeting.range;
-  const spear = id === 'eldritchBlast';
-  if (!range || range === 'reach' || (range !== 'touch' && !('ft' in range))) continue;
-  const ft = range === 'touch' ? 30 : spear ? 270 : range.ft * 2;
-  const mode = spear ? 'eldritchSpear' : 'distantSpell';
-  rangePatches[id] = {
-    variants: [
-      { id: 'normal', name, patch: { description } },
-      {
-        id: mode,
-        name: A.key(spear ? 'feature' : 'action', mode, 'name'),
-        patch: {
-          requires: spear
-            ? { p: 'hasFeature', who: 'self', feature: 'eldritchSpear' }
-            : { p: 'hasStatus', who: 'self', status: 'distantSpellReady' },
-          targeting: { ...targeting, range: { ft } },
-          description: A.key(spear ? 'feature' : 'action', mode, 'desc'),
-        },
-      },
-    ],
-  };
-}
+// Distant Spell and Eldritch Spear are automatic range modifiers, not cast modes.
 export const classOptionPatches = {
-  actions: rangePatches,
   reactions: {
     counterspell: {
       if: {

@@ -247,6 +247,7 @@
   "content.extended-2024.action.sleetStorm.name": "Sleet Storm",
   "content.extended-2024.action.slow.desc": "Enemies in a 12 m cube make Wisdom saves. Failure halves speed, applies −2 to AC and Dexterity saves, and blocks reactions and bonus actions. Repeat at turn end, or choose up to six individual targets when casting.",
   "content.extended-2024.action.slow.name": "Slow",
+  "content.extended-2024.action.slow.variant.cube.name": "12 m cube",
   "content.extended-2024.action.slow.variant.select.name": "Choose up to six",
   "content.extended-2024.action.sorcerousBurst.desc": "Choose one of seven damage types and make a ranged spell attack within 36 m. Deal 1d8 on a hit, plus 1d8 at levels 5, 11 and 17.",
   "content.extended-2024.action.sorcerousBurst.name": "Sorcerous Burst",

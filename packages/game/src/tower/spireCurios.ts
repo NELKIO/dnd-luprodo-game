@@ -16,38 +16,16 @@ import {
 import { useFieldDevice } from '@luprodo/rules/src/combat/fieldDevices';
 import { gateDestination } from '@luprodo/rules/src/combat/hazards';
 import { reject } from '@luprodo/rules/src/context';
-import { healingFormula, relicKey } from '../creator/magicItems';
+import { registerHealingPotion, relicKey } from '../creator/magicItems';
 import { SPIRE_BIOMES, type SpireBiome } from './spireBiomes';
-import { POTION } from './towerRun';
+import { POTION, towerContent } from './towerRun';
 
 const source = { source: 'tower', license: 'project' } as const;
 export const SUPERIOR = 'potionOfSuperiorHealing';
 export function spireItems(bundle: ContentBundle) {
-  const id = relicKey(SUPERIOR),
-    base = bundle.items[POTION],
-    drink = bundle.actions.drinkPotion;
-  if (!base || !drink) throw new Error('spire.noPotion');
-  return {
-    items: {
-      ...bundle.items,
-      [id]: {
-        ...base,
-        id,
-        name: 'spire.superior',
-        use: { action: id, consume: true },
-        charges: { max: 1, recharge: 'never' as const },
-      },
-    },
-    actions: {
-      ...bundle.actions,
-      [id]: {
-        ...drink,
-        id,
-        name: 'spire.superior',
-        outcomes: { always: [{ e: 'heal' as const, amount: { dice: healingFormula(8) } }] },
-      },
-    },
-  };
+  const content = towerContent(bundle);
+  registerHealingPotion(content, SUPERIOR);
+  return content;
 }
 export const ALTAR = 'sealAltar';
 export const AWAKEN = 'spireWake';
@@ -178,7 +156,6 @@ export function installSpireCurios(content: ContentBundle, def: MapDef, biome: S
     const loc = content.loc[lang],
       i = lang === 'ru' ? 0 : 1;
     loc[def.name] = SPIRE_BIOMES[biome][lang];
-    loc['spire.superior'] = i ? 'Potion of Superior Healing' : 'Зелье высшего лечения';
     for (const [kind, text] of Object.entries(curios)) {
       loc[`spire.prop.${kind}.name`] = text[i];
       loc[`spire.prop.${kind}.desc`] = text[i + 2] ?? '';

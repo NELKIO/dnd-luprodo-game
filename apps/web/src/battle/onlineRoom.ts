@@ -29,6 +29,7 @@ import { ChalkBoard, type ChalkDraft, type ChalkMark } from './chalkMarks';
 import {
   activeOwner,
   chalkPlayer,
+  matchOffline,
   type OnlineRoomAction,
   type OnlineRoomDoc,
   playerFor,
@@ -310,9 +311,10 @@ export class OnlineRoom {
     if (a.isHost && a.state) {
       const offline = Object.entries(a.seats)
         .filter(([id, seat]) => seat !== 0 && !peers.some((p) => p.id === id))
-        .map(([, seat]) => playerFor(seat))
-        .sort();
-      if (offline.join() !== a.state.offline.join()) a.act({ t: 'presence', offline });
+        .map(([, seat]) => playerFor(seat));
+      if (matchOffline(offline, a.state.match?.released).join() !== a.state.offline.join()) {
+        a.act({ t: 'presence', offline });
+      }
     }
     const route = peer
       ? peer.paths.includes('broadcast')
@@ -332,6 +334,7 @@ export class OnlineRoom {
       this.fail('connectionFailed');
       return;
     }
+    const leftCombat = this.isHost && this.view.lobby?.status === 'playing' && lobby.status !== 'playing';
     let current = this.view.match;
     let resets = this.view.resets;
     if (current && (!match || current.matchId !== doc.matchId)) {
@@ -342,7 +345,9 @@ export class OnlineRoom {
     }
     if (match) {
       if (!current) {
-        const playerId = this.playerId;
+        // A new occupant of a released seat is a spectator until the next match.
+        // Never let the local input controller optimistically play the former guest's turn.
+        const playerId = match.released?.includes(this.playerId) ? `spectator:${this.playerId}` : this.playerId;
         const config = { ...lobby.config, localPlayerId: playerId };
         const transport: Transport = {
           playerId,
@@ -377,7 +382,13 @@ export class OnlineRoom {
     const owner = match && activeOwner(match.state);
     if (!owner || !offline.includes(owner)) this.guard = undefined;
     const turn =
-      lobby.status === 'ended' ? 'ended' : owner === this.playerId ? 'mine' : owner === 'ai' ? 'ai' : 'other';
+      lobby.status === 'ended'
+        ? 'ended'
+        : owner === 'ai'
+          ? 'ai'
+          : owner && owner === current?.config.localPlayerId
+            ? 'mine'
+            : 'other';
     this.publish({
       lobby,
       offline,
@@ -391,7 +402,8 @@ export class OnlineRoom {
         ? { countdown: undefined, canSkip: false, retryReaction: false }
         : {}),
     });
-    if (snapshot || (this.view.route === 'absent' && !offline.length)) this.presence();
+    // A replacement may have disconnected while its reused seat was pinned offline for combat.
+    if (snapshot || leftCombat || (this.view.route === 'absent' && !offline.length)) this.presence();
   }
 
   private submit(cmd: Command): CommandResult {
@@ -400,7 +412,8 @@ export class OnlineRoom {
     const session = this.view.match?.game.session;
     if (!a || !doc?.match || !session || this.view.connection !== 'online')
       return { ok: false, reasons: [{ code: 'disconnected' }] };
-    if (!validCommand(cmd, session.content)) return { ok: false, reasons: [{ code: 'invalidCommand' }] };
+    if (doc.match.released?.includes(this.playerId) || !validCommand(cmd, session.content))
+      return { ok: false, reasons: [{ code: 'invalidCommand' }] };
     // GameSession requires a synchronous result. Host acts echo synchronously; guests reconcile by step + hash.
     const result = applySessionCommand(session.getState(), cmd, session.content, session.map);
     if (!result.ok) return result;

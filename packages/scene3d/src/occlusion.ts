@@ -247,7 +247,6 @@ export function createOcclusionCutaway(root: THREE.Object3D, opts: OcclusionOpti
     const len = ray.a.distanceTo(ray.b);
     ray.end = len < TARGET_STOP_MARGIN + 0.05 ? 0 : Math.max(0.05, 1 - TARGET_STOP_MARGIN / len);
   }
-  let lastRootChildren = -1;
 
   function buildEntry(obj: THREE.Object3D, prev?: OccluderEntry): OccluderEntry | null {
     const old = new Map(prev?.slots.map((s) => [s.mesh, s]));
@@ -316,7 +315,6 @@ export function createOcclusionCutaway(root: THREE.Object3D, opts: OcclusionOpti
 
     entries.length = 0;
     for (const entry of byObject.values()) entries.push(entry);
-    lastRootChildren = root.children.length;
   }
 
   function hitsEntry(
@@ -364,7 +362,6 @@ export function createOcclusionCutaway(root: THREE.Object3D, opts: OcclusionOpti
     },
     update(dt, camera, targets, targetCount) {
       if (!Number.isFinite(dt) || dt < 0) return;
-      if (root.children.length !== lastRootChildren) refresh();
       if (!entries.length) return;
       camera.getWorldPosition(camPos);
       // Orthographic sightlines are parallel, not rays converging on the camera position.
@@ -424,7 +421,6 @@ export function createOcclusionCutaway(root: THREE.Object3D, opts: OcclusionOpti
       }
       entries.length = 0;
       byObject.clear();
-      lastRootChildren = -1;
     },
   };
 }

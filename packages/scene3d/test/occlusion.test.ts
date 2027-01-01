@@ -63,6 +63,7 @@ describe('occlusion cutaway', () => {
     const cam = new THREE.OrthographicCamera(-10, 10, 10, -10, 0.1, 30);
     cam.position.set(0, 2, 10);
     const cut = createOcclusionCutaway(root);
+    cut.refresh();
     const target = { x: 6, y: 0, z: 0, height: 1.7 };
     cut.update(0, cam, [target], 1);
     expect(wall.material).toBe(original);
@@ -146,7 +147,7 @@ describe('occlusion cutaway', () => {
     expect(sharedMat.depthWrite).toBe(true);
     expect(sharedMat.opacity).toBe(1);
 
-    // Позднее добавление кроны сакуры подхватывается автоматически.
+    // Dynamic additions never rescan static architecture. The skin explicitly refreshes after planting.
     const sakura = new THREE.Group();
     sakura.name = 's4:sakura-tree';
     sakura.userData.occluder = true;
@@ -154,7 +155,12 @@ describe('occlusion cutaway', () => {
     canopy.setMatrixAt(0, new THREE.Matrix4().makeTranslation(0, 2.6, -2));
     canopy.computeBoundingBox();
     sakura.add(canopy);
+    const rescan = vi.spyOn(root, 'updateMatrixWorld');
     root.add(sakura);
+    occlusion.update(1 / 30, cam, targets, 1);
+    expect(rescan).not.toHaveBeenCalled();
+    expect(occlusion.count).toBe(3);
+    occlusion.refresh();
 
     for (let i = 0; i < 40; i++) occlusion.update(1 / 30, cam, targets, 1);
     expect(occlusion.count).toBe(4);

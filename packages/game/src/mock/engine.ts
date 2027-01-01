@@ -39,6 +39,7 @@ import {
   collectModifiers,
   coverBetween,
   d20Test,
+  dialogueRoller,
   evaluateDc,
   evaluateValue,
   findPath,
@@ -1062,7 +1063,7 @@ function enterNode(d: Draft, start: string): void {
         d.emit({ ...base, op: 'choices', payload: { options: node.options.map((o) => o.id) } });
         return;
       case 'check': {
-        const who = node.who === 'leader' ? d.s.party.leader : dlg.actor;
+        const who = dialogueRoller(d.s, d.content, dlg.actor, node);
         const dc = dcOf(d.s, who, node.dc, d.content);
         const r = roll(d, {
           kind: 'check',

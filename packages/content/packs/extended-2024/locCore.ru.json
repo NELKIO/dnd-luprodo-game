@@ -247,6 +247,7 @@
   "content.extended-2024.action.sleetStorm.name": "Мокрый снег",
   "content.extended-2024.action.slow.desc": "Враги в кубе со стороной 12 м совершают спасброски Мудрости. Провал вдвое снижает скорость, даёт −2 к КД и спасброскам Ловкости, лишает реакций и бонусных действий. В конце хода спасбросок повторяется. При сотворении можно выбрать до шести отдельных целей.",
   "content.extended-2024.action.slow.name": "Замедление",
+  "content.extended-2024.action.slow.variant.cube.name": "Куб 12 м",
   "content.extended-2024.action.slow.variant.select.name": "Выбрать до шести целей",
   "content.extended-2024.action.sorcerousBurst.desc": "Выберите один из семи видов урона и совершите дальнобойную атаку заклинанием в пределах 36 м. Урон при попадании — 1к8, ещё по 1к8 на уровнях 5, 11 и 17.",
   "content.extended-2024.action.sorcerousBurst.name": "Чародейская вспышка",

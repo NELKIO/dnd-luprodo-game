@@ -310,22 +310,24 @@ export function computeTemplateStats(templateId: string, bundle: ContentBundle) 
   };
 }
 
+/** Playable templates for encounter pickers; internal forms stay available to the rules. */
+export function listBestiaryTemplates(bundle: ContentBundle) {
+  return Object.values(bundle.creatures).filter(
+    (t) =>
+      !t.tags?.includes('summon') && !t.id.includes('Token') && !/^echo\d+_/.test(t.id) && !t.id.startsWith('poly'),
+  );
+}
+
 export function listAvailableHeroes(bundle: ContentBundle) {
-  return Object.values(bundle.creatures)
+  return listBestiaryTemplates(bundle)
     .filter((t) => t.kind === 'character')
     .map((t) => computeTemplateStats(t.id, bundle))
     .filter((x): x is NonNullable<typeof x> => !!x);
 }
 
 export function listAvailableEnemies(bundle: ContentBundle) {
-  return Object.values(bundle.creatures)
-    .filter(
-      (t) =>
-        t.kind !== 'character' &&
-        t.id !== 'spiritualWeaponToken' &&
-        !t.tags?.includes('summon') &&
-        (t.kind === 'monster' || t.actions?.length),
-    )
+  return listBestiaryTemplates(bundle)
+    .filter((t) => t.kind !== 'character' && (t.kind === 'monster' || t.actions?.length))
     .map((t) => {
       const { state, content } = inspectTemplate(t, bundle);
       const actor = state.entities.hero;

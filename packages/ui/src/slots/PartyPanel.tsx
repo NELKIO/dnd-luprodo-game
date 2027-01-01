@@ -111,6 +111,16 @@ const PartyMember = memo(
     ]
       .filter(Boolean)
       .join(' ');
+    const selectEntity = (session.input as TurnGroupInput).selectEntity;
+    const switchTurn = canSwitchTurn && !m.isTurn && !!selectEntity;
+    const profileLabel = t('ui.party.openProfile', { name });
+    const actionLabel = switchTurn ? `${name} — ${t('ui.initiative.switchTurn')}` : profileLabel;
+    const openProfile = () => {
+      tips.closeAll();
+      setWindows((w) => ({ ...w, sheet: w.sheet === m.id ? undefined : m.id }));
+      session.input.focus?.(m.id);
+      if (session.getState().mode !== 'combat') session.input.select([m.id]);
+    };
     const pickOf = () => {
       const pos = session.live.get(m.id)?.pos ?? session.getState().entities[m.id]?.pos;
       return { entity: m.id, ...(pos ? { point: pos } : {}) };
@@ -128,8 +138,8 @@ const PartyMember = memo(
           data-lp-portrait-target="1"
           data-party-profile={m.id}
           aria-pressed={m.selected}
-          aria-label={props.targeting ? name : t('ui.party.openProfile', { name })}
-          title={props.targeting ? undefined : t('ui.party.openProfile', { name })}
+          aria-label={props.targeting ? name : actionLabel}
+          title={props.targeting ? undefined : actionLabel}
           {...tip}
           onPointerEnter={(e) => {
             tip.onPointerEnter?.(e);
@@ -150,12 +160,17 @@ const PartyMember = memo(
               session.input.select([m.id], { additive: true });
               return;
             }
-            tips.closeAll();
-            setWindows((w) => ({ ...w, sheet: w.sheet === m.id ? undefined : m.id }));
-            session.input.focus?.(m.id);
-            if (session.getState().mode !== 'combat') {
-              session.input.select([m.id]);
+            if (switchTurn) {
+              tips.closeAll();
+              return selectEntity(m.id);
             }
+            openProfile();
+          }}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            if (props.targeting) return;
+            props.onPick?.();
+            openProfile();
           }}
           onDoubleClick={() => {
             if (!props.targeting) session.input.focus?.(m.id);
@@ -209,7 +224,6 @@ const PartyMember = memo(
                 return targetPortrait(session.input, pickOf(), !!props.onPick);
               }
               const additive = e.shiftKey || e.ctrlKey || e.metaKey;
-              const selectEntity = (session.input as TurnGroupInput).selectEntity;
               if (!additive && selectEntity) {
                 selectEntity(m.id);
               } else {
@@ -234,6 +248,20 @@ const PartyMember = memo(
             <HpBar current={m.hp.current} max={m.hp.max} temp={m.hp.temp} shown={m.hp.shown} bloodied={m.bloodied} />
           </button>
           <div className="lp-member__marks">
+            {switchTurn && !props.targeting && (
+              <button
+                type="button"
+                className="lp-member__profile"
+                aria-label={profileLabel}
+                title={profileLabel}
+                onClick={() => {
+                  props.onPick?.();
+                  openProfile();
+                }}
+              >
+                <Glyph name="book" />
+              </button>
+            )}
             {m.concentration ? (
               <span
                 className="lp-conc"

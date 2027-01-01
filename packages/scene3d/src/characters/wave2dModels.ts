@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { MaterialFactory, MaterialKind } from '../materials/palette';
 import { SpellGeometry, TAU } from '../vfx/spellGeometry';
 import type { CharacterDef, CharacterView } from './loadCharacter';
-import { addRuneRing, type CreatureRigParts, makeBuilder } from './proceduralCreatures';
+import { addRuneRing, type CreatureRigParts, legPivot, makeBuilder } from './proceduralCreatures';
 import { batWing, contour, Relief, reliefMount, rock, sweep } from './relief';
 
 function epic(base: string, radius: number, height: number, plate: string, trim: string, light: string) {
@@ -71,6 +71,7 @@ export function createWave2dBossCharacter(
     ? b.mat({ kind: 'cloth', color: '#9c1f2c', emissive: '#ff3412', emissiveIntensity: 0.32 })
     : undefined;
   const regalia = new Relief(),
+    horns = new Relief(),
     ribs = new Relief();
   const glow = b.mat({ color: def.light, emissive: def.light, emissiveIntensity: 1.55 });
   const dark = b.mat({ color: '#100e20' });
@@ -82,17 +83,27 @@ export function createWave2dBossCharacter(
   };
   const gem = (x: number, y: number, z: number) => new THREE.OctahedronGeometry(1).scale(x, y, z);
   const width = balor ? 0.56 : lich ? 0.29 : 0.38;
-  regalia.piece(new THREE.CylinderGeometry(width, width * 0.63, 0.75, 14).translate(0, 1.35, 0), def.plate);
+  regalia.piece(
+    sweep(
+      [new V(0, 0.97, 0), new V(0, 1.19, 0), new V(0, 1.54, 0), new V(0, 1.73, 0)],
+      [width * 0.68, width * 0.74, width * 1.06, width * 0.8],
+      7,
+      12,
+    ).scale(1, 1, 0.87),
+    def.plate,
+  );
   regalia.piece(new THREE.CylinderGeometry(width * 0.72, width * 0.74, 0.12, 14).translate(0, 1, 0), def.trim);
   regalia.piece(new THREE.TorusGeometry(width * 0.81, 0.051, 5, 16).rotateX(1.57).translate(0, 1.728, 0), def.trim);
   b.mesh(body, 'heart', gem(0.13, 0.25, 0.1), glow, [0, 1.4, width * 0.91]);
-  b.mesh(body, 'mask', new THREE.SphereGeometry(0.27, 10, 6), lich ? trim : plate, [0, 1.95, 0]);
-  b.mesh(body, 'visor', contour(0.37, 0.13, 0.09), dark, [0, 1.96, 0.205]);
+  const head = group(body, 0, 1.95, 0);
+  parts.head = head;
+  b.mesh(head, 'mask', new THREE.SphereGeometry(0.27, 10, 6), lich ? trim : plate);
+  b.mesh(head, 'visor', contour(0.37, 0.13, 0.09), dark, [0, 0.01, 0.205]);
   if (lich) {
     b.mesh(body, 'shroud', new THREE.CylinderGeometry(0.21, 0.52, 0.86, 9), plate, [0, 0.56, 0]);
-    b.mesh(body, 'jaw', contour(0.25, 0.1, 0.19), trim, [0, 1.77, 0.12]);
+    b.mesh(head, 'jaw', contour(0.25, 0.1, 0.19), trim, [0, -0.18, 0.12]);
     for (let i = -2; i <= 2; i++)
-      b.mesh(body, `crown-${i}`, gem(0.054, 0.26 - Math.abs(i) * 0.036, 0.05), glow, [i * 0.12, 2.32, 0]);
+      b.mesh(head, `crown-${i}`, gem(0.054, 0.26 - Math.abs(i) * 0.036, 0.05), glow, [i * 0.12, 0.37, 0]);
     const choir = group(body, 0, 1.55, -0.34);
     for (let i = 0; i < 6; i++) {
       const a = (i * Math.PI) / 3;
@@ -140,7 +151,7 @@ export function createWave2dBossCharacter(
           '#f781ff',
         );
       }
-      b.mesh(body, 'imperial-crown', crown.build(), enamel, [0, 2.117, 0], undefined, false);
+      b.mesh(head, 'imperial-crown', crown.build(), enamel, [0, 0.167, 0], undefined, false);
     }
     const rays = new Relief();
     for (let i = 0; i < 12; i++)
@@ -154,10 +165,29 @@ export function createWave2dBossCharacter(
     parts.gears = [sun];
   }
   for (const s of [-1, 1] as const) {
-    b.mesh(body, `eye-${s}`, gem(0.075, 0.035, 0.035), glow, [s * 0.09, 1.96, 0.256], [0, 0, s * 0.22]);
+    b.mesh(head, `eye-${s}`, gem(0.075, 0.035, 0.035), glow, [s * 0.09, 0.01, 0.256], [0, 0, s * 0.22]);
     if (!lich) {
-      regalia.block(s * width * 0.48, 0.52, 0, width * 0.65, 0.95, 0.32, def.plate);
-      regalia.block(s * width * 0.48, 0.15, 0.06, width * 0.72, 0.3, 0.41, def.trim);
+      const leg = new Relief();
+      const calf = width * 0.37;
+      leg.curve(
+        [new V(), new V(s * 0.033, -0.22, 0.028), new V(0, -0.44, 0.07)],
+        [calf * 0.87, calf, calf * 0.72],
+        def.plate,
+        5,
+      );
+      leg.taper(new V(0, -0.42, 0.06), new V(0, -0.9, 0), calf, calf * 0.67, def.plate);
+      for (let j = 0; j < 3; j++) {
+        leg.piece(
+          rock(calf * (1.09 - j * 0.1), 0.114, 0.15)
+            .rotateX(-0.2)
+            .translate(0, -0.54 - j * 0.121, 0.072 - j * 0.018),
+          j === 1 ? def.plate : def.trim,
+        );
+      }
+      leg.piece(gem(calf * 1.18, 0.185, 0.093).translate(0, -0.43, 0.2), def.trim);
+      leg.piece(gem(calf * 0.59, 0.101, 0.052).translate(0, -0.42, 0.26), def.light);
+      leg.block(0, -0.89, 0.063, calf * 1.98, 0.22, 0.41, def.plate);
+      mount(legPivot(parts, s * width * 0.48, 1), `greave-${s}`, leg, false, 'metal');
       regalia.piece(
         rock(width * 0.48, 0.211, 0.128)
           .rotateZ(s * 0.25)
@@ -206,12 +236,12 @@ export function createWave2dBossCharacter(
         mount(wing, 'quill-9', feathers);
       } else if (membrane) {
         batWing(b, wing, s, 1.78, 1.11, trim, membrane);
-        regalia.curve(
+        horns.curve(
           [
-            new V(s * 0.152, 2.035, 0),
-            new V(s * 0.382, 2.128, -0.108),
-            new V(s * 0.469, 2.352, -0.046),
-            new V(s * 0.364, 2.553, 0.112),
+            new V(s * 0.152, 0.085, 0),
+            new V(s * 0.382, 0.178, -0.108),
+            new V(s * 0.469, 0.402, -0.046),
+            new V(s * 0.364, 0.603, 0.112),
           ],
           [0.135, 0.113, 0.079, 0],
           def.trim,
@@ -270,7 +300,10 @@ export function createWave2dBossCharacter(
     } else if (lich) b.mesh(arm, 'soul-flame', gem(0.12, 0.22, 0.12), glow, [0, -0.31, 0.42]);
   }
   mount(body, 'breastplate', regalia, false, lich ? 'cloth' : 'metal');
-  if (balor) b.mesh(body, 'rib-flames', ribs.build(), glow);
+  if (balor) {
+    mount(head, 'horns', horns, false, 'metal');
+    b.mesh(body, 'rib-flames', ribs.build(), glow);
+  }
   parts.halo = addRuneRing(b, model, width * 1.85, def.light, def.trim);
   const view = b.finalize(c.id, key, def, def.height, parts);
   // Fine details remain in the colour/ink pass, but don't cast flickering subpixel shadows.

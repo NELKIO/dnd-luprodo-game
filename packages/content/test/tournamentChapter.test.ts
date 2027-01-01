@@ -5,11 +5,13 @@ import {
   canLand,
   compileMap,
   createInitialState,
+  createRng,
   type GameEvent,
   type GameState,
   hasLineOfSight,
   isGameState,
   ownActions,
+  rollDie,
 } from '@luprodo/rules';
 import { describe, expect, it } from 'vitest';
 import { astralBridge, loadBundle, STAGE0_PACKS, validateBundle } from '../src';
@@ -153,12 +155,16 @@ describe('Trial Chapter 1: Tournament Finals (stage0-tournament)', () => {
   it('restores a charge spent to turn a failed check into a success', () => {
     let s = choose('cup', 'insight').state;
     s = run(s, { t: 'dialogueChoose', optionId: 'observe' }).state;
+    const roller = required(s.dialogue?.lastCheck).roll.who;
+    expect(roller).not.toBe(s.party.leader);
     s = run(s, { t: 'useInspiration' }).state;
-    expect(s.entities.teamA_1?.resources.heroicInspiration?.current).toBe(0);
+    expect(s.dialogue?.lastCheck?.roll.who).toBe(roller);
+    expect(s.entities[roller]?.resources.heroicInspiration?.current).toBe(0);
+    expect(s.entities.teamA_1?.resources.heroicInspiration?.current).toBe(1);
     s = run(s, { t: 'dialogueContinue' }).state;
     expect(s.flags.tournamentInsight).toBe(true);
     s = run(s, { t: 'dialogueContinue' }).state;
-    expect(s.entities.teamA_1?.resources.heroicInspiration?.current).toBe(1);
+    expect(s.entities[roller]?.resources.heroicInspiration?.current).toBe(1);
   });
 
   it.each([
@@ -175,7 +181,13 @@ describe('Trial Chapter 1: Tournament Finals (stage0-tournament)', () => {
     let r = choose(line ?? 'fight', option);
     const initialXp = r.state.xp;
     if (approach) {
-      r = run(r.state, { t: 'dialogueChoose', optionId: approach });
+      // Exercise both branches independently of which specialist now makes the check.
+      const seed = required(
+        Array.from({ length: 256 }, (_, i) => String(i)).find(
+          (seed) => rollDie(createRng(seed), 20) === (flag ? 20 : 1),
+        ),
+      );
+      r = run({ ...r.state, rng: createRng(seed) }, { t: 'dialogueChoose', optionId: approach });
       const check = r.state.dialogue?.lastCheck?.roll;
       expect(check?.skill).toBe(skill);
       expect(check?.target?.value).toBe(option === 'insight' ? 12 : 13);

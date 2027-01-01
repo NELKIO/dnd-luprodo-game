@@ -111,7 +111,7 @@ export const S4_OVERLAY_STYLE: OverlayStyle = mergeOverlayStyle(OVERLAY_STYLES.p
   softness: 0,
   glow: { strength: 0, width: 0.1 },
   path: { reachable: '#9cc2f5', unreachable: '#d46266', tickColor: '#d4dce8', width: 0.25, dash: [0.5, 0.25] },
-  aoe: { fill: '#a63342', edge: '#f5c678', edgeWidth: 0.125, fillOpacity: 0.3, pulse: 0 },
+  aoe: { fill: '#d97f34', edge: '#f5c678', invalid: '#d46266', edgeWidth: 0.125, fillOpacity: 0.3, pulse: 0 },
   rings: { move: '#9cc2f5', action: '#dfcaa0', width: 0.125, dash: [0.5, 0.25] },
   highlight: {
     width: 0.125,
@@ -130,7 +130,7 @@ export const S4_OVERLAY_STYLE: OverlayStyle = mergeOverlayStyle(OVERLAY_STYLES.p
     colors: {
       moveDest: '#9cc2f5',
       invalid: '#d46266',
-      jumpArc: '#5d7bc4',
+      jumpArc: '#9cc2f5',
       oaWarn: '#d97f34',
       reachEnd: '#d4dce8',
       coverHalf: '#9cc2f5',
@@ -144,7 +144,7 @@ export const S4_OVERLAY_STYLE: OverlayStyle = mergeOverlayStyle(OVERLAY_STYLES.p
 /** На светлой плитке цвет несёт саму линию, а не свечение вокруг неё. */
 export const S4_OVERLAY_STYLE_SAKURA: OverlayStyle = mergeOverlayStyle(S4_OVERLAY_STYLE, {
   path: { reachable: '#2d68bf', unreachable: '#c73642', tickColor: '#1e1c2e' },
-  aoe: { fill: '#f06569', edge: '#c73642', edgeWidth: 0.18, fillOpacity: 0.42 },
+  aoe: { fill: '#eb9b38', edge: '#855b3e', invalid: '#c73642', edgeWidth: 0.18, fillOpacity: 0.42 },
   rings: { move: '#2d68bf', action: '#3a3d5e', width: 0.16 },
   highlight: {
     colors: {
@@ -161,7 +161,7 @@ export const S4_OVERLAY_STYLE_SAKURA: OverlayStyle = mergeOverlayStyle(S4_OVERLA
     colors: {
       moveDest: '#2d68bf',
       invalid: '#c73642',
-      jumpArc: '#616891',
+      jumpArc: '#a2d8ff',
       oaWarn: '#c73642',
       reachEnd: '#1e1c2e',
       coverHalf: '#5ea2e6',
@@ -205,6 +205,8 @@ export function overlayFor(settings: S4Settings): OverlayStyle {
         pixelSnap: 0,
         softness: 0.035,
         glow: { strength: 0.18, width: 0.09 },
+        // Red is already used by hostile sight cones. Keep spell footprints distinct on both palettes.
+        aoe: { fill: '#ff881c', edge: '#fff2a1', invalid: '#ff414d', edgeWidth: 0.11, fillOpacity: 0.32, pulse: 0.35 },
         path: { width: 0.15 },
         rings: { width: 0.085 },
         highlight: { width: 0.09 },

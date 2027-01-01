@@ -1208,6 +1208,8 @@ function LocalPause(slot: SlotProps) {
       )
         return;
       const ui = store.get();
+      // Let GameUI dismiss even a non-modal end-turn reminder before Escape can pause presentation.
+      if (ui.confirmation) return;
       const s = session.getState();
       const actor = s.combat?.turn.actorId;
       if (
@@ -1215,7 +1217,6 @@ function LocalPause(slot: SlotProps) {
         s.mode !== 'combat' ||
         s.pendingReaction ||
         session.turnFork?.comparison ||
-        ui.confirmation ||
         ui.focusRoll ||
         ui.pinnedHover ||
         Object.values(ui.windows).some(Boolean)

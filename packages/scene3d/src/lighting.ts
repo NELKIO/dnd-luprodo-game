@@ -56,6 +56,12 @@ export function createLights(map: CompiledMap, opts: { shadows: boolean; shadowS
   fill.position.copy(center).addScaledVector(new THREE.Vector3(-dir.x, 0.6, -dir.z).normalize(), 50);
   fill.target.position.copy(center);
   group.add(sun, sun.target, hemi, fill, fill.target);
+  if (map.def.id === 'eclipseForge') {
+    // Ambient adds to the existing irradiance uniform, even under the eclipse's dim key.
+    const bounce = new THREE.AmbientLight('#ffbb87', 0.56);
+    bounce.name = 'forge:bounce';
+    group.add(bounce);
+  }
   return {
     sun,
     hemi,

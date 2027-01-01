@@ -264,7 +264,13 @@ describe('Epic powers in combat', () => {
     const { state, hero, begin } = arena();
     hero.features.push('boonOfFate');
     begin();
-    const r = applyCommand(state, { t: 'useAction', actor, action: 'meleeAttack', targets: target }, content, map);
+    const attack = { t: 'useAction', actor, action: 'meleeAttack', targets: target } as const;
+    const hit = applyCommand(state, attack, content, map);
+    if (!hit.ok) throw Error(JSON.stringify(hit.reasons));
+    expect(hit.state.pendingReaction).toBeUndefined();
+    expect(hit.events.some((e) => e.t === 'damage')).toBe(true);
+    const seed = need(Array.from({ length: 256 }, (_, i) => `fate-${i}`).find((s) => rollDie(createRng(s), 20) === 1));
+    const r = applyCommand({ ...state, rng: createRng(seed) }, attack, content, map);
     if (!r.ok) throw Error(JSON.stringify(r.reasons));
     const p = need(r.state.pendingReaction);
     expect(p).toMatchObject({ reaction: 'boonOfFate', options: ['add', 'subtract'] });

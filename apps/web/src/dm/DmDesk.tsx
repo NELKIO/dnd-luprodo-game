@@ -114,6 +114,7 @@ function Recruit({ t, add, count }: { t: Translate; add(p: Participant): void; c
         )}
         <optgroup label={t('ui.dm.bestiary')}>
           {Object.values(content.creatures)
+            .filter((c) => !c.tags?.includes('summon') && !c.summonScaling && !/^(?:echo\d+_|poly[A-Z])/.test(c.id))
             .sort((a, b) => t(a.name).localeCompare(t(b.name), t.lang))
             .map((c) => (
               <option key={c.id} value={c.id}>

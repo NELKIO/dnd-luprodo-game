@@ -132,19 +132,23 @@ export function SplitDialogueStage(props: { d: DialogueVM; prefix: DialogueClass
     setHistoryOpen(false);
   }, [historyScope]);
 
-  const partyData = useSessionValue((vm, s) => {
-    const actor = vm.portrait(d.actor);
-    const partyIds = vm.party().members.map((m) => m.id);
-    const npcId = s.getState().dialogue?.npc;
-    const npc = npcId && npcId !== d.actor ? vm.portrait(npcId) : null;
-    const speakerPortrait = d.speaker?.entity ? vm.portrait(d.speaker.entity)?.portrait : undefined;
-    return {
-      actor: actor ? { name: actor.name, portrait: actor.portrait } : null,
-      npc: npc ? { name: npc.name, portrait: npc.portrait } : null,
-      partyIds,
-      speakerPortrait,
-    };
-  });
+  const partyData = useSessionValue(
+    (vm, s) => {
+      const actor = vm.portrait(d.actor);
+      const partyIds = vm.party().members.map((m) => m.id);
+      const npcId = s.getState().dialogue?.npc;
+      const npc = npcId && npcId !== d.actor ? vm.portrait(npcId) : null;
+      const speakerPortrait = d.speaker?.entity ? vm.portrait(d.speaker.entity)?.portrait : undefined;
+      return {
+        actor: actor ? { name: actor.name, portrait: actor.portrait } : null,
+        npc: npc ? { name: npc.name, portrait: npc.portrait } : null,
+        partyIds,
+        speakerPortrait,
+      };
+    },
+    undefined,
+    [d.actor, d.speaker?.entity],
+  );
 
   const last = d.history[d.history.length - 1];
   const line: UiText | undefined = d.line ?? last?.text;

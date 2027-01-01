@@ -277,6 +277,8 @@ export type CursorKind =
   'default' | 'move' | 'attack' | 'cast' | 'talk' | 'open' | 'loot' | 'pickLock' | 'climb' | 'use' | 'invalid' | 'busy';
 
 export type AoeOverlay = {
+  /** Height of the target slice above terrain; the spell's actual origin stays unchanged. */
+  sampleHeight?: number;
   points?: Vec3[];
   shape: AoeShape;
   origin: Vec3;
@@ -327,6 +329,7 @@ export interface InputSnapshot {
   /** Активная ячейка и все доступные круги во время прицеливания заклинанием. */
   slotLevel?: number;
   upcast?: number[];
+  upcastHints?: Record<number, UiText>;
   /** Активный вариант действия и все доступные варианты во время прицеливания. */
   variant?: string;
   variants?: HotbarVariantVM[];
@@ -372,6 +375,8 @@ export interface InputController {
   toggleShotAngles?(): void;
   selectShotAngle?(id: 'A' | 'B'): void;
   pointerMove(pick: PickResult): void;
+  /** Synchronously re-evaluate a commit pick without using the hover cache. */
+  previewExact?(pick: PickResult): void;
   tap?(pick: PickResult): void;
   confirmTap?(): void;
   /** Сбросить текущее наведение по миру (уход с холста, клик по портрету, зум/вращение камеры). */
@@ -985,7 +990,7 @@ export interface DialogueOptionVM {
   id: string;
   text: UiText;
   /** Проверка за вариантом: метка «[Убеждение, Сл 15]», бонус и шанс. */
-  check?: { ability: Ability; skill?: Skill; dc: number; bonus: number; chance: number };
+  check?: { who?: EntityId; ability: Ability; skill?: Skill; dc: number; bonus: number; chance: number };
   enabled: boolean;
   reasons: Reason[];
 }
@@ -1041,6 +1046,11 @@ export interface EndScreenVM {
 }
 
 /** Чистые функции от состояния сессии (и состояния ввода/подачи); UI их только рисует. */
+export interface ReactionOptionsVM {
+  optionLabel: UiText;
+  options: { value: string; label: UiText }[];
+}
+
 export interface ViewModels {
   readonly aiHalted?: AiHaltedVM;
   party(): PartyVM;
@@ -1051,6 +1061,9 @@ export interface ViewModels {
   combatLog(): CombatLogLineVM[];
   tooltip(ref: TooltipRef): TooltipVM | null;
   hoverInfo(): HoverInfoVM | null;
+  defenses(id: EntityId): CharacterSheetVM['defenses'];
+  /** Localized labels; only the option value is sent back to the rules. */
+  reactionPrompt(prompt?: GameState['pendingReaction']): ReactionOptionsVM | null;
   characterSheet(id: EntityId): CharacterSheetVM | null;
   /** `container` — открытый сундук или тело для лута. */
   inventory(id: EntityId, container?: ContainerRef): InventoryVM | null;

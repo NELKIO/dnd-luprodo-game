@@ -476,7 +476,7 @@ export function RollView(_: SlotProps) {
   const reducedMotion = useUiState((s) => s.settings.reducedMotion);
   const t = useT();
   const r = useSessionValue((vm) => vm.pendingRoll());
-  const who = useSessionValue((vm) => (r ? vm.portrait(r.who) : null));
+  const who = useSessionValue((vm) => (r ? vm.portrait(r.who) : null), undefined, [r?.who]);
   const inspTip = useTip({ kind: 'rule', id: 'heroicInspiration' });
   const instant = reducedMotion || prefersReducedMotion() || !r;
   const [done, skip] = useRollSettled(r?.id ?? '', instant);

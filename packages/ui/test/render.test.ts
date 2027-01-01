@@ -1,4 +1,4 @@
-import { CHECKPOINT_IDS, createMockSession } from '@luprodo/game';
+import { CHECKPOINT_IDS, createMockSession, type GameSession } from '@luprodo/game';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -528,6 +528,40 @@ describe('GameUI: окна и сцены', () => {
     expect(html).not.toContain('icon-shield-spell');
   });
 
+  it.each(['ru', 'en'] as const)('provides distinct compact resource names and keeps full labels (%s)', (lang) => {
+    const base = createMockSession('combat');
+    const ids = [
+      'arcaneRecovery',
+      'heroicInspiration',
+      'legendaryResistance',
+      'legendaryActions',
+      'channelDivinity',
+      'divineIntervention',
+      'divineSense',
+    ];
+    const session: GameSession = {
+      ...base,
+      vm: {
+        ...base.vm,
+        resources: (actor) => ({
+          ...base.vm.resources(actor),
+          pools: ids.map((id) => ({
+            id,
+            name: { text: `Full ${id}` },
+            max: 3,
+            current: 2,
+            tooltip: { kind: 'feature', id },
+          })),
+        }),
+      },
+    };
+    const html = render({ session, layout: 'bg3', settings: { lang } });
+    const compact = Array.from(html.matchAll(/class="lp-pool__short">([^<]+)</g), (match) => match[1]);
+    expect(new Set(compact).size).toBe(ids.length);
+    expect(compact).toContain(lang === 'ru' ? 'Бож. канал' : 'Ch. Divinity');
+    for (const id of ids) expect(html).toContain(`title="Full ${id} · 2/3"`);
+  });
+
   it('InitiativeBar и PartyPanel показывают совместный ход (inTurnGroup / canSwitchTurn / turnDone)', () => {
     const base = createMockSession('combat');
     const init = base.vm.initiative();
@@ -567,6 +601,10 @@ describe('GameUI: окна и сцены', () => {
     expect(ruHtml).toContain('is-turn-group');
     expect(ruHtml).toContain('is-turn-switchable');
     expect(ruHtml).toContain('lp-member__turnready');
+    expect(enHtml).toContain('class="lp-member__profile" aria-label="Open profile');
+    expect(enHtml).toMatch(
+      new RegExp(`data-party-profile="${switchableId}"[^>]+aria-label="[^"]*Click to switch turn`),
+    );
     expect(ruHtml).toContain('Клик — переключить ход на этого героя');
     expect(enHtml).toContain('Click to switch turn to this hero');
     expect(ruHtml).not.toContain('ui.initiative.switchTurn');

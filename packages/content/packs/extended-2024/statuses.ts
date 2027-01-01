@@ -96,7 +96,7 @@ export const statuses: StatusDef[] = [
     },
     { m: 'conditionImmunity', conditions: ['charmed', 'frightened'] },
   ]),
-  spell('aid', 'healing-word', [{ m: 'hpMax', add: 5 }]),
+  spell('aid', 'healing-word', [], { stacking: { policy: 'refresh' } }),
   spell('spellBlind', 'blinded', [], { implies: ['blinded'], endsOn: [endSave('con')] }),
   spell('spellDeaf', 'thunderwave', [], { implies: ['deafened'], endsOn: [endSave('con')] }),
   spell('blur', 'misty-step', [ward]),

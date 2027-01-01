@@ -34,9 +34,7 @@ describe('live surface materials', () => {
       });
       expect(values.size).toBeGreaterThan(16);
     }
-    a.dispose();
-    b.dispose();
-    grain.dispose();
+    expect(a).toBe(b);
   });
 
   it('keeps terrain maps and fade clones live, and releases only library-owned textures', () => {
@@ -88,7 +86,9 @@ describe('live surface materials', () => {
     factory.dispose();
     expect(disposed).not.toHaveBeenCalled();
     surfaces.dispose();
-    expect(disposed).toHaveBeenCalledTimes(2);
+    expect(disposed).not.toHaveBeenCalled();
+    expect(surfaceTile('stone')).toBe(grain);
+    for (const t of [grain, brush]) t.removeEventListener('dispose', disposed);
     expect(foreign).not.toHaveBeenCalled();
     for (const t of [maps.albedo, maps.normal, maps.arm, ramp]) t.dispose();
   });

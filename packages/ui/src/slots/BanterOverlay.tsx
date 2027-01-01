@@ -7,6 +7,7 @@ import {
   isEchoEpisode,
 } from '@luprodo/game';
 import { useEffect, useState } from 'react';
+import { hasBlockingChoice } from '../combatSafety';
 import { PortraitImg } from '../components/Art';
 import { useUi, useUiState } from '../context';
 import { useT } from '../i18n/useT';
@@ -29,8 +30,7 @@ function preference() {
 export function BanterOverlay({ session, blocked: suppressed = false }: { session: GameSession; blocked?: boolean }) {
   const t = useT();
   const { cutInDirector } = useUi();
-  const busy =
-    useUiState((s) => !!s.focusRoll || !!s.pinnedHover || !!s.windows.logExpanded || !!s.confirmation) || suppressed;
+  const busy = useUiState((s) => hasBlockingChoice(s) || !!s.pinnedHover || !!s.windows.logExpanded) || suppressed;
   const [enabled, setEnabled] = useState(preference);
   const [visible, show] = useState<{ cue: BanterCue; reply: boolean }>();
   const echo = isEchoEpisode(session.getState().scenarioId);

@@ -30,11 +30,12 @@ import {
   isSelfConfirmAction,
   nameOf,
   slotOptions,
+  upcastHintsFor,
   upcastLevels,
   variantsForAction,
 } from './common';
 import { compareShots } from './compareShots';
-import { type Analysis, analyze, healingPlan, sameHoverCell } from './intent';
+import { type Analysis, analyze, healingPlan, mapPick, sameHoverCell } from './intent';
 
 export interface InputDeps {
   localPlayerId?: string;
@@ -223,7 +224,7 @@ export function createInputController(deps: InputDeps): InputImpl {
     if (
       def.targeting.type === 'creature' &&
       mode.picked.length >= 1 &&
-      (mode.picked.length < mode.needed || splitFor(mode))
+      (mode.picked.length < mode.needed || def.id === 'steelWindStrike' || splitFor(mode))
     ) {
       if (mode.castFrom) {
         const path = deps.ctx.adapter.planPath(s, c.id, mode.castFrom, deps.ctx);
@@ -247,7 +248,7 @@ export function createInputController(deps: InputDeps): InputImpl {
   const targetingOptions = (s: GameState) => {
     const c = mode.kind === 'targeting' ? s.entities[mode.actor] : undefined;
     const def = mode.kind === 'targeting' ? deps.ctx.content.actions[mode.choice.action] : undefined;
-    const upcast = c && def ? upcastLevels(c, def) : undefined;
+    const upcast = c && def && mode.kind === 'targeting' ? upcastLevels(c, def, mode.choice.variant) : undefined;
     const variants =
       mode.kind === 'targeting' && c && def
         ? variantsForAction(s, c, def, deps.ctx.content, deps.ctx.adapter, mode.choice, deps.ctx.map)
@@ -256,7 +257,12 @@ export function createInputController(deps: InputDeps): InputImpl {
     return {
       ...(mode.kind === 'targeting' ? { healing: splitFor(mode) } : {}),
       ...(upcast && mode.kind === 'targeting' && c && def
-        ? { upcast, slotOptions: slotOptions(c, def, upcast), slotLevel: mode.choice.slotLevel ?? upcast[0] }
+        ? {
+            upcast,
+            upcastHints: upcastHintsFor(effectiveAction(def, mode.choice, c), upcast, deps.ctx.content),
+            slotOptions: slotOptions(c, def, upcast),
+            slotLevel: mode.choice.slotLevel ?? upcast[0],
+          }
         : {}),
       ...(mode.kind === 'targeting' && mode.choice.variant ? { variant: mode.choice.variant } : {}),
       ...(variants?.length ? { variants } : {}),
@@ -297,6 +303,19 @@ export function createInputController(deps: InputDeps): InputImpl {
     for (const fn of [...listeners]) fn(value);
   };
 
+  // An area boundary can split a hover cell. Both the stationary-pointer fast
+  // path and the recent-sample cache must use the exact aim for these previews.
+  const sameSample = (a: PickResult, b: PickResult) => {
+    if (mode.kind !== 'targeting' || mode.targeting !== 'area') return sameHoverCell(a, b);
+    return (
+      a.entity === b.entity &&
+      a.prop === b.prop &&
+      a.point?.x === b.point?.x &&
+      a.point?.y === b.point?.y &&
+      a.point?.z === b.point?.z
+    );
+  };
+
   const recompute = (pointer = false) => {
     const s = S();
     const actor = currentActor();
@@ -322,7 +341,7 @@ export function createInputController(deps: InputDeps): InputImpl {
     }
     if (inspected && !s.entities[inspected]) inspected = undefined;
     const pick = hover;
-    const cached = pick && moves?.cells.find((cell) => sameHoverCell(cell.pick, pick));
+    const cached = pick && moves?.cells.find((cell) => sameSample(cell.pick, pick));
     if (cached) {
       // Report the sampled point that actually produced the displayed path / AoE.
       hover = cached.pick;
@@ -448,10 +467,28 @@ export function createInputController(deps: InputDeps): InputImpl {
     return true;
   };
 
+  // submit synchronously publishes the new state to HUD and overlay subscribers.
+  // Retire the committed pick first: it is neither a second cast nor a move to
+  // the summoned creature's occupied cell. Keep the selection on rejection.
+  const commitTarget = (cmds: Command[]): boolean => {
+    const previous = { mode, hover };
+    mode = SELECT;
+    hover = undefined;
+    const ok = run(cmds);
+    if (!ok && previous.mode.kind === 'targeting' && previous.mode.actor === currentActor()) {
+      mode = previous.mode;
+      hover = previous.hover;
+    }
+    recompute();
+    return ok;
+  };
+
   const withSlot = (choice: ActionChoice, c: Creature): ActionChoice => {
     const def = deps.ctx.content.actions[choice.action];
-    const slotLevel = choice.slotLevel ?? (def && upcastLevels(c, def)?.[0]);
-    const variant = choice.variant ?? (def && defaultVariantFor(S(), c, def, deps.ctx.content));
+    const variant = choice.variant ?? (def && defaultVariantFor(S(), c, def, deps.ctx.content, deps.ctx.map));
+    const levels = def && upcastLevels(c, def, variant);
+    // Switching from a paid cast to a fixed-level use must drop the previous circle.
+    const slotLevel = levels ? (choice.slotLevel ?? levels[0]) : def?.spell ? undefined : choice.slotLevel;
     return {
       action: choice.action,
       ...(choice.itemId ? { itemId: choice.itemId } : {}),
@@ -595,9 +632,10 @@ export function createInputController(deps: InputDeps): InputImpl {
       else restore();
     },
 
-    tap(pick) {
+    tap(raw) {
       if (mode.kind === 'dialogue' || S().pendingReaction) return;
-      if (!pick.point && !pick.entity && !pick.prop) return ctl.clearHover?.();
+      const pick = mapPick(deps.ctx.map, raw);
+      if (!pick) return ctl.clearHover?.();
       const prev = touch?.pick;
       const same = pick.entity
         ? prev?.entity === pick.entity
@@ -619,8 +657,9 @@ export function createInputController(deps: InputDeps): InputImpl {
       ctl.pointerDown(touch.pick, 'left');
       ctl.clearHover?.();
     },
-    pointerMove(pick) {
-      if (!pick.entity && !pick.prop && !pick.point) return ctl.clearHover?.();
+    pointerMove(raw) {
+      const pick = mapPick(deps.ctx.map, raw);
+      if (!pick) return ctl.clearHover?.();
       const s = S();
       if (
         hover &&
@@ -629,15 +668,17 @@ export function createInputController(deps: InputDeps): InputImpl {
         moves.seq === s.seq &&
         moves.actor === currentActor() &&
         moves.pending === deps.presentation?.queued() &&
-        sameHoverCell(hover, pick)
+        sameSample(hover, pick)
       )
         return;
       hover = pick.point ? { ...pick, point: { ...pick.point } } : { ...pick };
       recompute(true);
     },
     previewExact(pick) {
-      hover = { ...pick };
-      recompute();
+      hover = mapPick(deps.ctx.map, { ...pick });
+      // A click can arrive before the renderer delivers its queued hover.
+      moves = undefined;
+      recompute(true);
     },
 
     clearHover() {
@@ -647,7 +688,7 @@ export function createInputController(deps: InputDeps): InputImpl {
     },
 
     pointerDown(pick, button: PointerButton, mods?: KeyMods) {
-      hover = { ...pick };
+      hover = mapPick(deps.ctx.map, { ...pick });
       recompute();
       if (mode.kind === 'dialogue') return;
       if (button === 'right') {
@@ -706,8 +747,12 @@ export function createInputController(deps: InputDeps): InputImpl {
         }
       }
       if (pick.entity && S().entities[pick.entity]?.faction === 'hostile') inspected = pick.entity;
-      const wasTargeting = mode.kind !== 'select';
-      if (run(a.click) && wasTargeting) mode = SELECT;
+      if (mode.kind === 'targeting') {
+        commitTarget(a.click);
+        return;
+      }
+      const wasMoving = mode.kind === 'move';
+      if (run(a.click) && wasMoving) mode = SELECT;
       recompute();
     },
 
@@ -740,7 +785,7 @@ export function createInputController(deps: InputDeps): InputImpl {
           if (mode.kind !== 'targeting') return;
           const c = S().entities[mode.actor];
           const def = deps.ctx.content.actions[mode.choice.action];
-          const levels = c && def ? upcastLevels(c, def) : undefined;
+          const levels = c && def ? upcastLevels(c, def, mode.choice.variant) : undefined;
           if (!levels || levels.length < 2) return;
           const cur = mode.choice.slotLevel ?? levels[0];
           const idx = levels.indexOf(cur as number);
@@ -893,10 +938,7 @@ export function createInputController(deps: InputDeps): InputImpl {
       const cmds: Command[] = [];
       if (mode.castFrom) cmds.push({ t: 'moveTo', actor: mode.actor, dest: mode.castFrom });
       cmds.push({ t: 'useAction', actor: mode.actor, ...mode.choice, targets });
-      const ok = run(cmds);
-      if (ok) mode = SELECT;
-      recompute();
-      return ok;
+      return commitTarget(cmds);
     },
 
     setHealingAllocation(allocation) {

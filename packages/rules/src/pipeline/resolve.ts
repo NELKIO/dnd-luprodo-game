@@ -65,6 +65,7 @@ import { type AttackRequest, attackRequestFor, chooseWithin, fromAction, perform
 import { finishCapCast, searingVengeance, startChannel, travelParty } from './capstones14';
 import { addGroup, type DamageGroup, damageHook, dealDamage, isTargetDamage, rollGroups } from './damage';
 import {
+  actionRange,
   areaPoints,
   canUseHaste,
   canUseSurge,
@@ -81,7 +82,9 @@ import {
   steelLanding,
   targetCount,
   unarmedLineage,
+  usesChosenSlot,
   validateAction,
+  variantAction,
   type WeaponUse,
   weaponFor,
 } from './declare';
@@ -477,10 +480,12 @@ export function resolveActionIn(
   const actor = requireCreature(draft, cmd.actor);
   const targetId = cmdTargets.entities?.[0];
   const target = targetId !== undefined ? draft.entities[targetId] : undefined;
-  const usesChosenSlot = base.costs?.some((x) => x.level === 'chosenSlot') ?? false;
+  const selected = variantAction(base, cmd.variant);
   const resolvedSlot =
     cmd.slotLevel ??
-    (usesChosenSlot && (!base.spell || base.spell.level > 0) ? defaultSpellSlotLevel(actor, base, content) : undefined);
+    (usesChosenSlot(selected) && (!selected.spell || selected.spell.level > 0)
+      ? defaultSpellSlotLevel(actor, selected, content)
+      : undefined);
   const resolvedOpts = {
     ...opts,
     ...(resolvedSlot !== undefined ? { slotLevel: resolvedSlot } : {}),
@@ -684,6 +689,7 @@ export function resolveActionIn(
             target?.statuses.some(
               (s) =>
                 (s.statusId === 'smiteOpening' ||
+                  (def.id === 'eldritchSmite' && s.statusId === 'eldritchSmiteOpening') ||
                   (def.id === 'banishingSmite' && s.statusId === 'banishingSmiteOpening')) &&
                 s.sourceId === actor.id &&
                 s.params?.crit === true,
@@ -706,6 +712,7 @@ export function resolveActionIn(
   }
   const pointCtx: EffectContext = {
     ...baseCtx,
+    ...(def.targeting.type === 'point' ? { pointRange: actionRange(draft, actor, def, weapon, content) } : {}),
     ...(cmdTargets.points ? { points: cmdTargets.points } : {}),
     ...(point ? { point } : {}),
     ...(direction ? { direction } : {}),

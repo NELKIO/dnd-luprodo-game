@@ -93,6 +93,8 @@ export interface EffectContext {
   concentrationOf?: EntityId;
   /** Выбранная точка (телепорт, поверхность `at: 'point'`, центр `transform`). */
   point?: Vec3;
+  /** Effective point-target range in meters, including variant and metamagic adjustments. */
+  pointRange?: number;
   points?: Vec3[];
   /** Направление (стена/линия поверхности Wall of Fire и т.п.). */
   direction?: Vec3;

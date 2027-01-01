@@ -43,7 +43,7 @@ describe('Battle simulator', () => {
         .filter(
           (t) =>
             t.kind !== 'character' &&
-            t.id !== 'spiritualWeaponToken' &&
+            !/Token|^poly|^echo\d+_/.test(t.id) &&
             !t.tags?.includes('summon') &&
             (t.kind === 'monster' || t.actions?.length),
         )

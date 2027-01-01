@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { appContent, appT } from '../content';
 import { CONDITIONS } from '../creator/sheetSession';
-import { typeName } from '../i18n/dmLoc';
+import { dmLoc, typeName } from '../i18n/dmLoc';
 import { Projection } from './DmProjector';
 import { recordRoll, rollFormula, sanitizeDice, sides } from './dice';
 import {
@@ -314,9 +314,14 @@ describe('secret dice and public projection', () => {
     const builder = renderToStaticMarkup(createElement(EncounterPanel, { t, participants: [], load: vi.fn() }));
     for (const id of CONDITIONS) expect(reference).toContain(t(appContent().statuses[id]?.name ?? id));
     expect(reference).toContain('20d6');
-    expect(builder).toContain('CR 16');
-    expect(builder).toContain('CR 20');
-    expect(builder).toContain('CR 1/4');
+    const cr = lang === 'ru' ? 'ПО' : 'CR';
+    const xp = lang === 'ru' ? 'ОО' : 'XP';
+    expect(builder).toContain(`${cr} 16`);
+    expect(builder).toContain(`${cr} 20`);
+    expect(builder).toContain(`${cr} 1/4 · 50 ${xp}`);
+    expect(builder).toContain(`0 / 300 ${xp}`);
+    expect(dmLoc(lang, 'warning')).toContain(cr);
+    if (lang === 'ru') expect(builder).not.toMatch(/\b(?:CR|XP)\b/);
     expect(reference).toContain(lang === 'ru' ? '3 м' : '3 m');
     expect(reference + builder).not.toMatch(/\[\[|ui\.lobby\.|content\.core-/i);
   });

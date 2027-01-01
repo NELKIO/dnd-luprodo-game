@@ -35,10 +35,12 @@ export function LevelUpPreview(_: SlotProps) {
     setInvocationId('');
     setAdd({});
   }, [id]);
-  const s = useSessionValue((vm) => (id ? vm.characterSheet(id) : null));
-  const p = useSessionValue((vm) => (id ? vm.portrait(id) : null));
-  const options = useSessionValue((_, session) =>
-    id ? levelChoices(session.getState(), session.content, id) : undefined,
+  const s = useSessionValue((vm) => (id ? vm.characterSheet(id) : null), undefined, [id]);
+  const p = useSessionValue((vm) => (id ? vm.portrait(id) : null), undefined, [id]);
+  const options = useSessionValue(
+    (_, session) => (id ? levelChoices(session.getState(), session.content, id) : undefined),
+    undefined,
+    [id],
   );
   if (!id || !s || !p) return null;
   const feat = options?.feats.find((f) => f.id === featId) ?? options?.feats[0];

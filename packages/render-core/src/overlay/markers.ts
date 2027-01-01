@@ -46,8 +46,13 @@ float sdShield(vec2 p) {
 float iconSdf(vec2 p, float k) {
   if (k < 0.5) return min(abs(length(p) - 0.66) - 0.1, length(p) - 0.2);
   if (k < 1.5) return min(sdSeg(p, vec2(-0.55), vec2(0.55)), sdSeg(p, vec2(-0.55, 0.55), vec2(0.55, -0.55))) - 0.13;
-  if (k < 2.5) return min(min(sdSeg(p, vec2(-0.5, -0.15), vec2(0.0, 0.4)), sdSeg(p, vec2(0.0, 0.4), vec2(0.5, -0.15))) - 0.12,
-                          abs(length(p) - 0.82) - 0.05);
+  if (k < 2.5) {
+    // Point spells: a four-point beacon within a bright sight ring, not an arrow.
+    vec2 q = abs(p);
+    float star = min(q.x, q.y) + 0.47 * max(q.x, q.y) - 0.24;
+    float ticks = max(min(q.x, q.y) - 0.08, abs(max(q.x, q.y) - 0.77) - 0.14);
+    return min(star, min(ticks, abs(length(p) - 0.69) - 0.08));
+  }
   if (k < 3.5) {
     float dia = (abs(p.x) + abs(p.y) - 0.8) * 0.7071;
     float mark = min(sdSeg(p, vec2(0.0, 0.38), vec2(0.0, -0.02)) - 0.08, length(p - vec2(0.0, -0.28)) - 0.09);
@@ -82,9 +87,11 @@ void main() {
   float aa = uSnap > 0.0 ? 0.0 : max(fwidth(d), 1e-3);
   float fill = aa > 0.0 ? 1.0 - smoothstep(-aa, aa, d) : (d <= 0.0 ? 1.0 : 0.0);
   float rim = aa > 0.0 ? 1.0 - smoothstep(0.1 - aa, 0.1 + aa, d) : (d <= 0.1 ? 1.0 : 0.0);
-  float alpha = max(fill, rim * 0.65) * uOpacity;
+  bool beacon = abs(vKind - 2.0) < 0.5;
+  float alpha = max(fill, rim * (beacon ? 0.9 : 0.65)) * uOpacity;
   if (alpha < 0.004) discard;
-  vec3 col = mix(vec3(0.02), vColor, fill);
+  vec3 ink = beacon ? mix(vColor, vec3(1.0), 0.45 * (1.0 - smoothstep(0.08, 0.42, length(p)))) : vColor;
+  vec3 col = mix(vec3(0.02), ink, fill);
   gl_FragColor = vec4(col, alpha);
 ${FRAG_TAIL}
 }
@@ -325,7 +332,8 @@ export function createMarkersOverlay(style: OverlayStyle): MarkersOverlay {
       reticle = undefined;
       // OA, vision and reachEnd markers remain fixed on the planned route.
       for (const m of markers) {
-        if (!put(m.at, m.kind, half, 0, false)) continue;
+        const size = m.kind === 'jumpArc' ? 2 * half : half;
+        if (!put(m.at, m.kind, size, 0, false)) continue;
         if (!reticle && (m.kind === 'moveDest' || m.kind === 'invalid')) {
           const slot = glyphSlots.get(m.kind);
           reticle = slot?.mesh ?? ground;

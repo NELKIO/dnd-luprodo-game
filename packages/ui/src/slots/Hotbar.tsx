@@ -18,13 +18,14 @@ import {
   useState,
 } from 'react';
 import { summonIconFor } from '../art';
-import { allowEndTurn } from '../combatSafety';
+import { allowEndTurn, dismissEndTurn } from '../combatSafety';
 import { ArtIcon, PortraitImg } from '../components/Art';
 import { HpBar, TurnBadge } from '../components/Bits';
 import { Glyph, type GlyphName } from '../components/Glyph';
 import { useActor, useHudValue, useUi, useUiState } from '../context';
 import { roman, type Translate, useT } from '../i18n/useT';
 import { LAYOUTS } from '../layout/layouts';
+import { deepEqual } from '../store';
 import { anchorOf, TipStoreContext, useTip } from '../tooltip/useTip';
 import type { NpcSpeedMultiplier, SlotProps } from '../types';
 import { HotbarEditor } from './HotbarEditor';
@@ -140,7 +141,7 @@ const SlotButton = memo(function SlotButton(props: {
   row?: number;
   onChoose?: () => void;
 }) {
-  const { session, setPreview, mobile } = useUi();
+  const { session, setPreview, mobile, store } = useUi();
   const tips = useContext(TipStoreContext);
   const hoverRef = useRef(false);
   useEffect(
@@ -183,15 +184,18 @@ const SlotButton = memo(function SlotButton(props: {
   const eco = ECONOMY_GLYPH[s.economy];
   const upcast = s.upcast && s.upcast.length > 1 ? s.upcast : null;
   const variants = s.variants && s.variants.length > 0 ? s.variants : null;
-  const hasDrawer = Boolean(upcast || variants);
+  // Once armed, TargetingOptions owns these controls above the dock.
+  const hasDrawer = !s.active && Boolean(upcast || variants);
   const shownSpellLevel = s.spellLevel ? (s.choice.slotLevel ?? s.spellLevel) : 0;
   return (
     <div
       className={`lp-slot-wrap ${props.compact ? 'is-compact' : ''}`}
       data-has-drawer={hasDrawer ? 'true' : undefined}
       data-slot-row={props.row}
+      onClickCapture={() => dismissEndTurn(store)}
       onPointerEnter={(event) => {
         if (event.pointerType === 'touch') return;
+        session.input.clearHover?.();
         if (hasDrawer && !mobile) fitDrawer(event.currentTarget);
         hoverRef.current = true;
         setPreview(s.costs);
@@ -266,7 +270,6 @@ const SlotButton = memo(function SlotButton(props: {
                       key={lv}
                       type="button"
                       className={`lp-slot__upcast ${isCur ? 'is-active' : ''}`}
-                      disabled={s.active && isCur}
                       onClick={(e) => {
                         if (e.detail > 0) e.currentTarget.blur();
                         session.input.beginAction({ ...s.choice, slotLevel: lv }, props.actor);
@@ -281,23 +284,20 @@ const SlotButton = memo(function SlotButton(props: {
             ) : null}
             {variants ? (
               <div className="lp-slot__variants">
-                {variants.map((v) => {
-                  const isCur = s.active && (s.choice.variant ?? s.variants?.[0]?.id) === v.id;
-                  return (
-                    <button
-                      key={v.id}
-                      type="button"
-                      className={`lp-slot__variant ${isCur ? 'is-active' : ''}`}
-                      disabled={!v.enabled || isCur}
-                      onClick={(e) => {
-                        e.currentTarget.blur();
-                        session.input.beginAction(v.choice, props.actor);
-                      }}
-                    >
-                      {t(v.name)}
-                    </button>
-                  );
-                })}
+                {variants.map((v) => (
+                  <button
+                    key={v.id}
+                    type="button"
+                    className="lp-slot__variant"
+                    disabled={!v.enabled}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      session.input.beginAction(v.choice, props.actor);
+                    }}
+                  >
+                    {t(v.name)}
+                  </button>
+                ))}
               </div>
             ) : null}
           </div>
@@ -305,24 +305,28 @@ const SlotButton = memo(function SlotButton(props: {
       ) : null}
     </div>
   );
-});
+}, deepEqual);
 
 function ActorCard(props: { actor: string; compact: boolean }) {
   const t = useT();
-  const data = useHudValue((vm, s) => {
-    const p = vm.portrait(props.actor);
-    const ent = s.getState().entities[props.actor];
-    const isSummon = Boolean(
-      ent?.summon ||
-        (ent as { summonedBy?: string } | undefined)?.summonedBy ||
-        ent?.templateId === 'spiritualWeaponToken',
-    );
-    const fallbackIcon = summonIconFor(
-      ent?.templateId,
-      ent?.modelKey ?? (p?.portrait === 'spiritual-weapon' ? 'spiritual-weapon' : undefined),
-    );
-    return { p, isSummon, fallbackIcon };
-  });
+  const data = useHudValue(
+    (vm, s) => {
+      const p = vm.portrait(props.actor);
+      const ent = s.getState().entities[props.actor];
+      const isSummon = Boolean(
+        ent?.summon ||
+          (ent as { summonedBy?: string } | undefined)?.summonedBy ||
+          ent?.templateId === 'spiritualWeaponToken',
+      );
+      const fallbackIcon = summonIconFor(
+        ent?.templateId,
+        ent?.modelKey ?? (p?.portrait === 'spiritual-weapon' ? 'spiritual-weapon' : undefined),
+      );
+      return { p, isSummon, fallbackIcon };
+    },
+    undefined,
+    [props.actor],
+  );
   const tip = useTip({ kind: 'entity', id: props.actor });
   const p = data.p;
   if (!p) return null;
@@ -842,22 +846,15 @@ export function FastAiButton() {
 export function Hotbar(props: SlotProps) {
   const { mobile, session } = useUi();
   const actor = useActor();
-  const bar = useHudValue((vm) => (actor ? vm.hotbar(actor) : null));
+  const bar = useHudValue((vm) => (actor ? vm.hotbar(actor) : null), undefined, [actor]);
   const identity = useMemo(() => (actor ? barIdentity(session, actor) : null), [session, actor]);
-  const inCombat = useHudValue((_, s) => s.getState().mode === 'combat');
   if (!actor || !bar || !identity) return <FastAiButton />;
   const cfg = LAYOUTS[props.layout];
   return (
     <div className="lp-hotbar-wrap">
       <FastAiButton />
       {!mobile && cfg.actorCard ? <ActorCard actor={actor} compact={cfg.tacticalOrb} /> : null}
-      <ActionGrid
-        key={`${identity.key}:${inCombat}`}
-        identity={identity}
-        actor={actor}
-        bar={bar}
-        columns={cfg.hotbarCells}
-      />
+      <ActionGrid key={identity.key} identity={identity} actor={actor} bar={bar} columns={cfg.hotbarCells} />
       <div className="lp-dock-right">
         <EndTurn endTurn={bar.endTurn} />
         {!mobile && <DockTools />}

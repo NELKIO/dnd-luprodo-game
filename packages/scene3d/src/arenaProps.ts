@@ -239,25 +239,32 @@ function boulder(s: Sculpt) {
   crag(s, '#7d9254', -0.132, 1.274, 0.015, 0.271, 0.11, 0.52);
   crag(s, '#677d4a', 0.324, 0.743, 0.167, 0.279, 0.118, 2.2);
 }
-function tree(s: Sculpt) {
+function tree(s: Sculpt, id: string) {
+  const turn = TAU * hash01(id);
   const knee: Point = [-0.12, 0.87, 0.045],
     fork: Point = [0.093, 1.66, -0.02];
   s.rod(walnut, [0, 0, 0], knee, 0.283, 0.182);
   s.rod('#743f2c', knee, fork, 0.194, 0.154);
   s.rod(walnut, fork, [-0.06, 3, 0], 0.15, 0.087);
   for (let i = 0; i < 5; i++) {
-    const a = (i * TAU) / 5,
+    const a = turn + (i * TAU) / 5,
       x = Math.sin(a),
       z = Math.cos(a);
     s.rod(i % 2 ? walnut : oak, [-0.065, 0.51, 0.015], [x * 0.49, 0.04, z * 0.49], 0.129, 0.046);
-    const y = 1.69 + i * 0.214;
-    s.rod(walnut, i === 0 ? knee : fork, [x * 0.287, y + 0.334, z * 0.287], 0.094, 0.055);
-    crag(s, '#24473a', x * 0.225, y, z * 0.225, 0.269, 0.409, a);
-    crag(s, i % 2 ? '#3e6b47' : '#527848', x * 0.225, y + 0.182, z * 0.225, 0.275, 0.478, a + 0.35);
+    const y = 1.97 + ((i * 3) % 5) * 0.19;
+    const r = 0.4 + hash01(`${id}:${i}`) * 0.12;
+    s.rod(walnut, i === 0 ? knee : fork, [x * 0.39, y, z * 0.39], 0.094, 0.055);
+    s.add('#254735', new THREE.DodecahedronGeometry().scale(r, 0.36, r).rotateY(a), x * 0.32, y, z * 0.32);
+    s.add(
+      i % 2 ? '#456c40' : '#567c43',
+      new THREE.DodecahedronGeometry().scale(r, 0.48, r).rotateY(a + 0.48),
+      x * 0.35,
+      y + 0.19,
+      z * 0.35,
+    );
   }
-  crag(s, '#3d6946', -0.038, 2.43, 0.04, 0.441, 0.658, 0.7);
-  crag(s, '#5c8444', 0.066, 2.93, 0, 0.376, 0.545, 0.36);
-  crag(s, '#839f59', -0.053, 3.319, 0.02, 0.282, 0.471, 1.52);
+  s.add('#53793f', new THREE.DodecahedronGeometry().scale(0.65, 0.61, 0.62).rotateY(turn), 0, 2.89, 0);
+  s.add('#799650', new THREE.DodecahedronGeometry().scale(0.51, 0.53, 0.55).rotateY(turn + 0.6), 0.09, 3.28, 0);
 }
 function banner(s: Sculpt, royal: boolean) {
   const c = royal ? '#b42343' : '#27588a';
@@ -341,7 +348,7 @@ export function arenaProp(kc: KitContext, map: CompiledMap, p: MapProp) {
       wagon(s, p.id === 'wagon_w');
       break;
     case 'tree':
-      tree(s);
+      tree(s, p.id);
       break;
     case 'boulder':
       boulder(s);
@@ -362,15 +369,24 @@ export function arenaProp(kc: KitContext, map: CompiledMap, p: MapProp) {
     `carved:${p.kind}`,
     p.kind === 'wagon' ? { side: THREE.DoubleSide } : {},
   );
+  // Standalone banners also need a cutaway if no supporting wall is in the kit.
+  if (p.kind === 'banner' || p.kind === 'banner_royal') mesh.userData.occluder = true;
   const bounds = mesh.geometry.boundingBox;
   if (bounds && p.blocks) {
     const { min, max } = p.blocks;
-    mesh.scale.set(max.x - min.x, max.y - min.y, max.z - min.z).divide(bounds.getSize(new THREE.Vector3()));
+    // Only the crown overhangs the root footprint; keep the trunk centred on its blocker.
+    const size = bounds.getSize(new THREE.Vector3());
+    if (p.kind === 'tree') size.x = size.z = 1.06;
+    mesh.scale.set(max.x - min.x, max.y - min.y, max.z - min.z).divide(size);
     mesh.position
       .copy(bounds.min)
       .multiply(mesh.scale)
       .negate()
       .add(new THREE.Vector3(min.x, min.y - 0.012, min.z));
+    if (p.kind === 'tree') {
+      mesh.position.x = (min.x + max.x) / 2;
+      mesh.position.z = (min.z + max.z) / 2;
+    }
   } else if (p.kind.startsWith('banner')) {
     const floor = map.def.brushes.find(
       (b) =>

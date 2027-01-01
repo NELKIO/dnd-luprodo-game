@@ -96,7 +96,7 @@ export const summonEffect: PipelineHandler<'summon'> = (draft, e, ctx, content, 
       : undefined;
   const ability = spellcastingAbility(actor, content);
   const targeting = content.actions[sourceAction]?.targeting;
-  const range = targeting?.type === 'point' ? toMeters(targeting.range) : Number.POSITIVE_INFINITY;
+  const range = ctx.pointRange ?? (targeting?.type === 'point' ? toMeters(targeting.range) : Number.POSITIVE_INFINITY);
   for (let i = 0; i < count; i++) {
     const pos = summonLanding(
       draft,
@@ -105,7 +105,7 @@ export const summonEffect: PipelineHandler<'summon'> = (draft, e, ctx, content, 
       t.size,
       actor,
       range,
-      content.actions[sourceAction]?.spell?.level,
+      ctx.slotLevel ?? content.actions[sourceAction]?.spell?.level,
     );
     if (!pos) break;
     // Recheck placement before replacing a reinforcement: the board may have changed since declaration.

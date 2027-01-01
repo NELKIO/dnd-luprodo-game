@@ -110,8 +110,10 @@ export {
   isLightExtraAttack,
   isMagicMissileAction,
   targetCount,
+  usesChosenSlot,
   type ValidateOptions,
   validateAction,
+  variantAction,
   type WeaponUse,
   weaponFor,
   wishDuplicateVariant,
@@ -246,7 +248,7 @@ export {
 } from './statuses/concentration';
 export { durationExpires, type ResolvedDuration, resolveDuration } from './statuses/duration';
 export { endStatusesOnEvent, isPermanentBanish, type TickAt, tickStatuses } from './statuses/tick';
-export { dialogueCommand, startDialogue, triggerZone } from './story/dialogue';
+export { dialogueCommand, dialogueRoller, startDialogue, triggerZone } from './story/dialogue';
 export { applyStoryEffects, spawnEntity } from './story/storyEffects';
 export type * from './types/commands';
 export type * from './types/content';

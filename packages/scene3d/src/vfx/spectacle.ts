@@ -155,6 +155,7 @@ function decal(shape: THREE.BufferGeometry, name: string, at: THREE.Vector3, r: 
     vertexColors: true,
     depthWrite: false,
     toneMapped: false,
+    fog: false,
     blending: name === 'sigil' || name === 'frost' ? THREE.AdditiveBlending : THREE.NormalBlending,
   });
   const m = new THREE.Mesh(shape, mat);
@@ -172,6 +173,7 @@ interface Tint {
 }
 /** Scene-local, clock-driven state. No renderer hooks or timeouts. Never changes the scene's light count. */
 export class Spectacle {
+  readonly scarsGroup = new THREE.Group();
   private readonly scars: Scar[] = [];
   private readonly tints: Tint[] = [];
   private pulseTime = 0;
@@ -184,7 +186,9 @@ export class Spectacle {
   constructor(
     private readonly group: THREE.Group,
     private readonly paint: SpellLayer,
-  ) {}
+  ) {
+    this.scarsGroup.name = 'scarsGroup';
+  }
 
   /** The projectile factory already receives the scene pool. Keep at most one cancellable key light;
    * the regular flash queue remains available for the other victims, projectiles and surfaces. */
@@ -275,8 +279,8 @@ export class Spectacle {
 
   /** Decals live on the arena clock rather than the actor's action clock. */
   scar(kind: ScarKind, at: THREE.Vector3, radius: number, smoke = true) {
-    const parent = this.group.parent;
-    if (!parent || !Number.isFinite(at.lengthSq() + radius)) return;
+    const parent = this.scarsGroup;
+    if (!parent.parent || !Number.isFinite(at.lengthSq() + radius)) return;
     if (this.scars.length >= 8) this.erase(0);
     const r = clamp(radius, 1, 5);
     const mark = decal(fracture(kind), kind, at, r);

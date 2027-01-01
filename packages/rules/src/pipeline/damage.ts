@@ -16,6 +16,7 @@
 import { deathThroes } from '../combat/eighth';
 import { afterEvents } from '../combat/hazards';
 import { type EvalEvent, evaluateCondition } from '../conditions/evaluate';
+import { relationOf } from '../conditions/predicates';
 import { type DamageHook, type EffectContext, valueContext } from '../effects/context';
 import { rollDamage } from '../effects/handlers/damage';
 import { applyDamage, applyDamageBatch, applyHealing } from '../effects/life';
@@ -57,7 +58,7 @@ function redirectEnergy(
   const options = new Map<string, { type: DamageType; target: Creature }>();
   for (const target of Object.values(s.entities)) {
     if (
-      c === target ||
+      relationOf(c, target) !== 'enemy' ||
       target.life.state === 'dead' ||
       target.fled ||
       creatureDistance(c, target) > 18 ||
@@ -67,8 +68,8 @@ function redirectEnergy(
     for (const type of types) options.set(`${type}:${target.id}`, { type, target });
   }
   const reaction = 'energyRedirection';
-  const auto = [...options].find(([, x]) => x.target.faction !== c.faction && x.target.faction !== 'neutral')?.[0];
-  if (!auto && (c.controller === 'ai' || c.reactionPolicy[reaction] === 'auto')) return;
+  const auto = options.keys().next().value;
+  if (!auto) return;
   const choice = chooseFeature(
     s,
     session,

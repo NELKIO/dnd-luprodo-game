@@ -538,7 +538,7 @@ describe('armory', () => {
       expect(visualForItem(w.id, 'hero', 'mainHand'), w.id).not.toBeNull();
     const kc = makeKitContext();
     expect(visualForItem('quarterstaff', 'hero', 'mainHand', 'druid')).toBe('druidStaff');
-    for (const key of ['greatsword', 'rapier', 'whip', 'scimitar', 'spear', 'javelin', 'druidStaff'] as const) {
+    for (const key of ['mace', 'greatsword', 'rapier', 'whip', 'scimitar', 'spear', 'javelin', 'druidStaff'] as const) {
       const item = makeVisual(kc.assets, key, kc) as THREE.Mesh;
       expect(assertFiniteGeometry(item, key)).toBe(1);
       expect((item.material as THREE.MeshToonMaterial).vertexColors).toBe(true);
@@ -554,10 +554,8 @@ describe('armory', () => {
     root.updateMatrixWorld(true);
     const cape = root.getObjectByName('appearance:cape') as THREE.Mesh;
     const limit = new THREE.Box3().setFromObject(cape).min.z;
-    for (const name of ['limbs', 'string', 'brass', 'grip']) {
-      const mesh = root.getObjectByName(`bow:${name}`) as THREE.Mesh;
-      expect(new THREE.Box3().setFromObject(mesh, true).max.z).toBeLessThan(limit);
-    }
+    const frame = root.getObjectByName('bow:frame') as THREE.Mesh;
+    expect(new THREE.Box3().setFromObject(frame, true).max.z).toBeLessThan(limit);
     attachEquipmentVisuals(root, {});
     disposeAppearance(root);
   });

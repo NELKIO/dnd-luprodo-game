@@ -1,5 +1,5 @@
 /**
- * Полоса инициативы (`09_ui_ux.md` §1.4): только в бою; портреты в порядке ходов, текущий крупнее и с золотой
+ * Полоса инициативы (`09_ui_ux.md` §1.4): только в бою; портреты в порядке ходов, текущий с золотой
  * подсветкой активного хода, мини-полосы HP под портретами, двусторонняя связь с осмотром/фокусом:
  * — клик по врагу на сцене подсвечивает его портрет в полосе;
  * — клик по любому портрету в полосе (союзник ИЛИ враг) фокусирует камеру и подсвечивает существо на карте.
@@ -12,7 +12,6 @@ import { TurnBadge } from '../components/Bits';
 import { Glyph } from '../components/Glyph';
 import { useHudValue, useUi } from '../context';
 import { useT } from '../i18n/useT';
-import { deepEqual } from '../store';
 import { TipStoreContext, useTip } from '../tooltip/useTip';
 import type { SlotProps } from '../types';
 import { targetPortrait } from './portraitTarget';
@@ -148,9 +147,10 @@ export function InitiativeBar(_: SlotProps) {
   const activeEntry = data.init.entries[data.init.currentIndex];
   const current = activeEntry && initiativeKey(activeEntry, data.init.currentIndex);
   useEffect(() => {
-    if (!mobile || !current) return;
-    list.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
-  }, [mobile, current]);
+    const rail = list.current;
+    if (!current || !rail || rail.scrollWidth <= rail.clientWidth) return;
+    rail.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }, [current]);
   if (!data.init.inCombat) return null;
   const portraits = data.init.entries.map((e, i) => (
     <InitEntry
@@ -162,6 +162,7 @@ export function InitiativeBar(_: SlotProps) {
       targeting={data.targeting}
       summon={data.summons[e.entityId]}
       paired={paired.has(e.entityId)}
+      isHovered={active === e.entityId}
       onHover={setHoverId}
       onFocus={setFocusId}
       legendary={data.legendary[e.entityId]}
@@ -198,215 +199,216 @@ export function InitiativeBar(_: SlotProps) {
   );
 }
 
-const InitEntry = memo(
-  function InitEntry(props: {
-    e: InitiativeEntryVM;
-    index: number;
-    inspected: boolean;
-    targeting: boolean;
-    paired: boolean;
-    onTap(key: string): void;
-    onHover(id: string | null): void;
-    onFocus(id: string | null): void;
-    summon?: SummonMeta | undefined;
-    legendary?: LegendaryPool[] | undefined;
-  }) {
-    const { session, setWindows, mobile } = useUi();
-    const tips = useContext(TipStoreContext);
-    const t = useT();
-    const e = props.e;
-    const tg = e as InitiativeEntryVM & SharedTurnFields;
-    const inTurnGroup = tg.inTurnGroup === true;
-    const canSwitchTurn = tg.canSwitchTurn === true;
-    const turnDone = tg.turnDone === true;
-    const isSummon = Boolean(props.summon);
-    const tip = useTip(props.targeting ? undefined : { kind: 'entity', id: e.entityId });
-    const marks = useHudValue((vm) => {
+const InitEntry = memo(function InitEntry(props: {
+  e: InitiativeEntryVM;
+  index: number;
+  inspected: boolean;
+  targeting: boolean;
+  paired: boolean;
+  isHovered: boolean;
+  onTap(key: string): void;
+  onHover(id: string | null): void;
+  onFocus(id: string | null): void;
+  summon?: SummonMeta | undefined;
+  legendary?: LegendaryPool[] | undefined;
+}) {
+  const { session, setWindows, mobile } = useUi();
+  const tips = useContext(TipStoreContext);
+  const t = useT();
+  const e = props.e;
+  const tg = e as InitiativeEntryVM & SharedTurnFields;
+  const inTurnGroup = tg.inTurnGroup === true;
+  const canSwitchTurn = tg.canSwitchTurn === true;
+  const turnDone = tg.turnDone === true;
+  const isSummon = Boolean(props.summon);
+  const tip = useTip(props.targeting ? undefined : { kind: 'entity', id: e.entityId });
+  const marks = useHudValue(
+    (vm) => {
       const portrait = vm.portrait(e.entityId);
       return { concentration: portrait?.concentration?.name, statuses: portrait?.statuses.slice(0, 3) };
-    });
-    const party = e.faction === 'party';
-    const cls = [
-      'lp-init',
-      `is-${e.faction}`,
-      isSummon ? 'is-summon' : '',
-      props.paired ? 'is-bonded' : '',
-      e.current ? 'is-current' : '',
-      e.acted ? 'is-acted' : '',
-      inTurnGroup ? 'is-turn-group' : '',
-      canSwitchTurn ? 'is-turn-switchable' : '',
-      turnDone ? 'is-turn-done' : '',
-      e.life !== 'alive' ? `is-${e.life}` : '',
-      e.banished ? 'is-banished' : '',
-      e.linkedWithPrev ? 'is-linked' : '',
-      props.inspected ? 'is-inspected' : '',
-      props.targeting && e.life !== 'dead' && !e.banished ? 'is-targetable' : '',
-      e.hovered ? 'is-hovered' : '',
-    ]
-      .filter(Boolean)
-      .join(' ');
-    const name = t(e.name);
-    const bond = bondLabel(t, props.summon?.bond);
-    const initiative = t('ui.hud.initiative', { n: e.initiative });
-    const frameTitle =
-      canSwitchTurn && !e.current ? t('ui.initiative.switchTurn') : t('ui.hud.focusTarget', { who: name });
-    const hpPct = e.hp && e.hp.max > 0 ? Math.max(0, Math.min(100, (e.hp.shown / e.hp.max) * 100)) : 0;
-    const openProfile = () => {
-      tips.closeAll();
-      session.input.inspect?.(e.entityId);
-      setWindows((w) => ({ ...w, sheet: e.entityId }));
-    };
-    const pickOf = () => {
-      const pos = session.live.get(e.entityId)?.pos ?? session.getState().entities[e.entityId]?.pos;
-      return { entity: e.entityId, ...(pos ? { point: pos } : {}) };
-    };
+    },
+    undefined,
+    [e.entityId],
+  );
+  const party = e.faction === 'party';
+  const cls = [
+    'lp-init',
+    `is-${e.faction}`,
+    isSummon ? 'is-summon' : '',
+    props.paired ? 'is-bonded' : '',
+    e.current ? 'is-current' : '',
+    e.acted ? 'is-acted' : '',
+    inTurnGroup ? 'is-turn-group' : '',
+    canSwitchTurn ? 'is-turn-switchable' : '',
+    turnDone ? 'is-turn-done' : '',
+    e.life !== 'alive' ? `is-${e.life}` : '',
+    e.banished ? 'is-banished' : '',
+    e.linkedWithPrev ? 'is-linked' : '',
+    props.inspected ? 'is-inspected' : '',
+    props.targeting && e.life !== 'dead' && !e.banished ? 'is-targetable' : '',
+    props.isHovered ? 'is-hovered' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const name = t(e.name);
+  const bond = bondLabel(t, props.summon?.bond);
+  const initiative = t('ui.hud.initiative', { n: e.initiative });
+  const frameTitle =
+    canSwitchTurn && !e.current ? t('ui.initiative.switchTurn') : t('ui.hud.focusTarget', { who: name });
+  const hpPct = e.hp && e.hp.max > 0 ? Math.max(0, Math.min(100, (e.hp.shown / e.hp.max) * 100)) : 0;
+  const openProfile = () => {
+    tips.closeAll();
+    session.input.inspect?.(e.entityId);
+    setWindows((w) => ({ ...w, sheet: e.entityId }));
+  };
+  const pickOf = () => {
+    const pos = session.live.get(e.entityId)?.pos ?? session.getState().entities[e.entityId]?.pos;
+    return { entity: e.entityId, ...(pos ? { point: pos } : {}) };
+  };
 
-    return (
-      <li
-        className={cls}
-        style={{ '--i': props.index } as CSSProperties}
-        data-init-entity={e.entityId}
-        data-init-slot={initiativeKey(e, props.index)}
-        data-inspected={props.inspected ? '1' : undefined}
-        data-summon={isSummon ? '1' : undefined}
+  return (
+    <li
+      className={cls}
+      style={{ '--i': props.index } as CSSProperties}
+      data-init-entity={e.entityId}
+      data-init-slot={initiativeKey(e, props.index)}
+      data-inspected={props.inspected ? '1' : undefined}
+      data-summon={isSummon ? '1' : undefined}
+    >
+      <button
+        type="button"
+        className="lp-init__frame lp-portrait-frame"
+        data-lp-portrait-target="1"
+        aria-label={[name, initiative, bond].filter(Boolean).join(' · ')}
+        aria-current={e.current ? 'true' : undefined}
+        aria-pressed={props.inspected || undefined}
+        title={props.targeting ? undefined : bond || frameTitle}
+        {...tip}
+        onFocus={(ev) => {
+          tip.onFocus?.(ev);
+          props.onFocus(e.entityId);
+        }}
+        onBlur={() => {
+          tip.onBlur?.();
+          props.onFocus(null);
+        }}
+        onPointerEnter={(ev) => {
+          props.onHover(e.entityId);
+          tip.onPointerEnter?.(ev);
+          if (props.targeting && !mobile) session.input.pointerMove(pickOf());
+        }}
+        onPointerLeave={() => {
+          props.onHover(null);
+          tip.onPointerLeave?.();
+          if (props.targeting && !mobile) session.input.clearHover?.();
+        }}
+        onClick={(ev) => {
+          if (props.targeting) {
+            ev.currentTarget.blur();
+            return targetPortrait(session.input, pickOf(), mobile);
+          }
+          if (mobile) props.onTap(initiativeKey(e, props.index));
+          if (mobile && !party && props.inspected) return setWindows((w) => ({ ...w, sheet: e.entityId }));
+          // Switching already emits turnStarted, including restored shared turns.
+          if (!party || !canSwitchTurn) session.input.focus?.(e.entityId);
+          if (party) {
+            const selectEntity = (session.input as TurnGroupInput).selectEntity;
+            if (canSwitchTurn && selectEntity) selectEntity(e.entityId);
+            else session.input.select([e.entityId]);
+          }
+        }}
+        onDoubleClick={props.targeting ? undefined : openProfile}
+        onContextMenu={(ev) => {
+          ev.preventDefault();
+          openProfile();
+        }}
       >
+        {isSummon && (props.summon?.icon || !e.portrait || e.portrait === 'spiritual-weapon') ? (
+          <ArtIcon
+            icon={props.summon?.icon ?? props.summon?.kind}
+            kind={props.summon?.kind}
+            label={name}
+            className="lp-init__summon-art"
+          />
+        ) : (
+          <PortraitImg portrait={e.portrait} name={name} />
+        )}
+        {isSummon ? (
+          <span className="lp-init__summon" title={bond || t('ui.initiative.summon')}>
+            <Glyph name="sparkles" />
+          </span>
+        ) : null}
+        {e.life === 'dead' ? (
+          <span className="lp-init__dead">
+            <Glyph name="skull" />
+          </span>
+        ) : null}
+        {e.life !== 'dead' && (
+          <span className="lp-init__marks">
+            {marks.concentration && (
+              <span title={props.targeting ? undefined : t('ui.hud.concentration', { action: marks.concentration })}>
+                <Glyph name="concentration" />
+              </span>
+            )}
+            {!mobile &&
+              marks.statuses?.map((st) => (
+                <ArtIcon key={st.instanceId} icon={st.icon} kind={st.statusId} label={t(st.name)} />
+              ))}
+          </span>
+        )}
+        <span className="lp-init__score" title={initiative}>
+          {e.initiative}
+        </span>
+        {e.ac !== undefined && e.life !== 'dead' ? (
+          <span className="lp-init__ac lp-num" title={t('ui.hud.acValue', { n: e.ac })}>
+            <Glyph name="shield" />
+            {e.ac}
+          </span>
+        ) : null}
+      </button>
+      {e.hp && e.life !== 'dead' ? (
+        <span className="lp-init__hp" style={{ '--init-hp': `${hpPct}%` } as CSSProperties}>
+          <span className="lp-init__hpfill" />
+        </span>
+      ) : null}
+      {e.current ? <TurnBadge className="lp-init__turn" title={t('ui.hud.turnOf', { who: name })} /> : null}
+      {!party && !props.targeting ? (
         <button
           type="button"
-          className="lp-init__frame lp-portrait-frame"
-          data-lp-portrait-target="1"
-          aria-label={[name, initiative, bond].filter(Boolean).join(' · ')}
-          aria-current={e.current ? 'true' : undefined}
-          aria-pressed={props.inspected || undefined}
-          title={props.targeting ? undefined : bond || frameTitle}
-          {...tip}
-          onFocus={(ev) => {
-            tip.onFocus?.(ev);
-            props.onFocus(e.entityId);
-          }}
-          onBlur={() => {
-            tip.onBlur?.();
-            props.onFocus(null);
-          }}
-          onPointerEnter={(ev) => {
-            props.onHover(e.entityId);
-            tip.onPointerEnter?.(ev);
-            if (props.targeting && !mobile) session.input.pointerMove(pickOf());
-          }}
-          onPointerLeave={() => {
-            props.onHover(null);
-            tip.onPointerLeave?.();
-            if (props.targeting && !mobile) session.input.clearHover?.();
-          }}
+          className="lp-init__examine"
+          data-init-examine={e.entityId}
+          aria-label={t('ui.sheet.examineTarget', { who: name })}
+          title={t('ui.sheet.examineTarget', { who: name })}
           onClick={(ev) => {
-            if (props.targeting) {
-              ev.currentTarget.blur();
-              return targetPortrait(session.input, pickOf(), mobile);
-            }
-            if (mobile) props.onTap(initiativeKey(e, props.index));
-            if (mobile && !party && props.inspected) return setWindows((w) => ({ ...w, sheet: e.entityId }));
-            // Switching already emits turnStarted, including restored shared turns.
-            if (!party || !canSwitchTurn) session.input.focus?.(e.entityId);
-            if (party) {
-              const selectEntity = (session.input as TurnGroupInput).selectEntity;
-              if (canSwitchTurn && selectEntity) selectEntity(e.entityId);
-              else session.input.select([e.entityId]);
-            }
-          }}
-          onDoubleClick={props.targeting ? undefined : openProfile}
-          onContextMenu={(ev) => {
-            ev.preventDefault();
+            ev.stopPropagation();
             openProfile();
           }}
         >
-          {isSummon && (props.summon?.icon || !e.portrait || e.portrait === 'spiritual-weapon') ? (
-            <ArtIcon
-              icon={props.summon?.icon ?? props.summon?.kind}
-              kind={props.summon?.kind}
-              label={name}
-              className="lp-init__summon-art"
-            />
-          ) : (
-            <PortraitImg portrait={e.portrait} name={name} />
-          )}
-          {isSummon ? (
-            <span className="lp-init__summon" title={bond || t('ui.initiative.summon')}>
-              <Glyph name="sparkles" />
-            </span>
-          ) : null}
-          {e.life === 'dead' ? (
-            <span className="lp-init__dead">
-              <Glyph name="skull" />
-            </span>
-          ) : null}
-          {e.life !== 'dead' && (
-            <span className="lp-init__marks">
-              {marks.concentration && (
-                <span title={props.targeting ? undefined : t('ui.hud.concentration', { action: marks.concentration })}>
-                  <Glyph name="concentration" />
-                </span>
-              )}
-              {!mobile &&
-                marks.statuses?.map((st) => (
-                  <ArtIcon key={st.instanceId} icon={st.icon} kind={st.statusId} label={t(st.name)} />
-                ))}
-            </span>
-          )}
-          <span className="lp-init__score" title={initiative}>
-            {e.initiative}
-          </span>
-          {e.ac !== undefined && e.life !== 'dead' ? (
-            <span className="lp-init__ac lp-num" title={t('ui.hud.acValue', { n: e.ac })}>
-              <Glyph name="shield" />
-              {e.ac}
-            </span>
-          ) : null}
+          <Glyph name="eye" />
         </button>
-        {e.hp && e.life !== 'dead' ? (
-          <span className="lp-init__hp" style={{ '--init-hp': `${hpPct}%` } as CSSProperties}>
-            <span className="lp-init__hpfill" />
-          </span>
-        ) : null}
-        {e.current ? <TurnBadge className="lp-init__turn" title={t('ui.hud.turnOf', { who: name })} /> : null}
-        {!party && !props.targeting ? (
-          <button
-            type="button"
-            className="lp-init__examine"
-            data-init-examine={e.entityId}
-            aria-label={t('ui.sheet.examineTarget', { who: name })}
-            title={t('ui.sheet.examineTarget', { who: name })}
-            onClick={(ev) => {
-              ev.stopPropagation();
-              openProfile();
-            }}
-          >
-            <Glyph name="eye" />
-          </button>
-        ) : null}
-        {props.legendary && (
-          <span className="lp-init__legendary" data-legendary-pips>
-            {props.legendary.map(({ id, name, current, max }) => {
-              const label = `${t(name)}: ${t('ui.hud.uses', { current, max })}`;
-              return (
-                <span
-                  key={id}
-                  data-legendary-resource={id}
-                  role="img"
-                  title={props.targeting ? undefined : label}
-                  aria-label={label}
-                >
-                  <Glyph name={id === 'legendaryActions' ? 'sword' : 'shield'} />
-                  {current}/{max}
-                </span>
-              );
-            })}
-          </span>
-        )}
-        <span className="lp-init__name" title={name}>
-          {name}
+      ) : null}
+      {props.legendary && (
+        <span className="lp-init__legendary" data-legendary-pips>
+          {props.legendary.map(({ id, name, current, max }) => {
+            const label = `${t(name)}: ${t('ui.hud.uses', { current, max })}`;
+            return (
+              <span
+                key={id}
+                data-legendary-resource={id}
+                role="img"
+                title={props.targeting ? undefined : label}
+                aria-label={label}
+              >
+                <Glyph name={id === 'legendaryActions' ? 'sword' : 'shield'} />
+                {current}/{max}
+              </span>
+            );
+          })}
         </span>
-      </li>
-    );
-  },
-  // Pools and summon metadata change independently of the initiative VM.
-  deepEqual,
-);
+      )}
+      <span className="lp-init__name" title={name}>
+        {name}
+      </span>
+    </li>
+  );
+});

@@ -132,6 +132,9 @@ describe('partial combat movement', () => {
     expect(path.points.at(-1)).toEqual(point);
     const stop = path.points[path.reachableUpTo];
     expect(stop).toEqual(pos(7.625, 8.25));
+    expect(s.input.overlay.markers).toContainEqual({ kind: 'moveDest', at: stop });
+    expect(s.input.overlay.markers).not.toContainEqual({ kind: 'invalid', at: point });
+    expect(s.vm.hoverInfo()?.preview).toContainEqual({ key: 'ui.preview.partialMove' });
     expect(s.vm.hoverInfo()).toMatchObject({ valid: true, movementAfter: 0 });
     s.input.pointerDown({ point }, 'left');
     expect(s.getState().entities[hero.id]?.pos).toEqual(stop);

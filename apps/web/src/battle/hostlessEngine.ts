@@ -26,7 +26,14 @@ export interface OnlineRoomDoc {
   lobby: RoomLobbyState;
   offline: string[];
   matchId: number;
-  match?: { state: GameState; step: number; lastBatch: GameEvent[]; history?: GameEvent[] };
+  match?: {
+    state: GameState;
+    step: number;
+    lastBatch: GameEvent[];
+    history?: GameEvent[];
+    /** Hostless can reuse a released seat, but the live actors still belong to its original occupant. */
+    released?: string[];
+  };
 }
 
 export type OnlineRoomAction =
@@ -101,6 +108,15 @@ export function canLaunch({ config, members }: RoomLobbyState, offline: readonly
 
 export function canStart(lobby: RoomLobbyState, offline: readonly string[] = []) {
   return lobby.status === 'lobby' && canLaunch(lobby, offline);
+}
+
+export function matchOffline(offline: string[], released: string[] = []) {
+  return [...new Set([...offline, ...released])].sort();
+}
+
+function withoutReleased({ match, offline }: OnlineRoomDoc) {
+  const released = match?.released;
+  return released ? offline.filter((id) => !released.includes(id)) : offline;
 }
 
 const unready = (m: RoomMember) => ({ ...m, ready: false });
@@ -184,10 +200,18 @@ export function roomEngine(roomId: string): AuthorityEngine<OnlineRoomDoc, Onlin
     },
     leave(doc, seat) {
       const id = playerFor(seat);
-      const { lobby } = doc;
+      const { lobby, match } = doc;
+      const nextMatch =
+        match && lobby.status === 'playing' && controlsSlot(lobby.config, id)
+          ? { ...match, released: [...(match.released ?? []), id] }
+          : match;
       return {
         ...doc,
-        offline: doc.offline.filter((p) => p !== id),
+        offline: matchOffline(
+          doc.offline.filter((p) => p !== id),
+          nextMatch?.released,
+        ),
+        match: nextMatch,
         lobby: {
           ...lobby,
           members: lobby.members.filter((p) => p.playerId !== id).map(unready),
@@ -212,13 +236,13 @@ export function roomEngine(roomId: string): AuthorityEngine<OnlineRoomDoc, Onlin
       const host = seat === 0;
       if (action.t === 'presence') {
         if (!host || !Array.isArray(action.offline) || !action.offline.every((x) => typeof x === 'string')) return null;
-        return { ...doc, offline: action.offline };
+        return { ...doc, offline: matchOffline(action.offline, match?.released) };
       }
       if (action.t === 'lobby') {
         if (!host || !match) return null;
         return {
           matchId: doc.matchId,
-          offline: doc.offline,
+          offline: withoutReleased(doc),
           lobby: { ...lobby, status: 'lobby', members: members.map(unready) },
         };
       }
@@ -256,7 +280,7 @@ export function roomEngine(roomId: string): AuthorityEngine<OnlineRoomDoc, Onlin
         if (!validCommand(cmd, content)) return null;
         const owner = activeOwner(state);
         if (action.t === 'command') {
-          if (!ownsCommand(state, cmd, player.playerId)) return null;
+          if (match.released?.includes(player.playerId) || !ownsCommand(state, cmd, player.playerId)) return null;
         } else if (action.t === 'aiStep') {
           if (!host || owner !== 'ai') return null;
         } else if (
@@ -270,10 +294,13 @@ export function roomEngine(roomId: string): AuthorityEngine<OnlineRoomDoc, Onlin
         const result = applySessionCommand(state, cmd, content, map);
         if (!result.ok) return null;
         const prevHistory = match.history ?? match.lastBatch;
+        const playing = result.state.mode === 'combat';
         return {
           ...doc,
-          lobby: { ...lobby, status: result.state.mode === 'combat' ? 'playing' : 'ended' },
+          offline: playing ? doc.offline : withoutReleased(doc),
+          lobby: { ...lobby, status: playing ? 'playing' : 'ended' },
           match: {
+            released: playing ? match.released : undefined,
             state: result.state,
             step: match.step + 1,
             lastBatch: result.events,
@@ -351,7 +378,7 @@ export function roomEngine(roomId: string): AuthorityEngine<OnlineRoomDoc, Onlin
     },
     hash({ lobby, offline, matchId, match }) {
       // Heartbeats must not broadcast the roster (including custom drafts).
-      const text = JSON.stringify([lobby, offline, matchId, match?.step, match?.lastBatch]);
+      const text = JSON.stringify([lobby, offline, matchId, match?.step, match?.lastBatch, ...(match?.released ?? [])]);
       return `${multiplayerChecksum(text)}:${match ? stateHash(match.state) : '-'}`;
     },
   };

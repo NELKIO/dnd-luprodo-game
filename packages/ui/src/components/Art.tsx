@@ -121,6 +121,10 @@ const FALLBACK_GLYPH: Record<string, GlyphName> = {
   quickenedSpell: 'quickenedSpell',
   'empowered-spell': 'empoweredSpell',
   empoweredSpell: 'empoweredSpell',
+  'core-heightened-spell': 'crosshair',
+  'heightened-spell': 'crosshair',
+  'core-careful-spell': 'faithShield',
+  'careful-spell': 'faithShield',
   'wholeness-of-body': 'heartPlus',
   'dark-ones-own-luck': 'd20',
   'resonant-toll': 'shatter',
@@ -637,7 +641,16 @@ export function ArtIcon(props: { icon?: string | undefined; kind?: string; label
   // The pack reuses Cure Wounds, Goodberry and Shield art for these actions.
   // Prefer their own glyphs even when the shared bitmap is available.
   const action = props.kind && toKebab(props.kind);
-  const key = action === 'lay-on-hands' || action === 'eat-berry' || action === 'shield-of-faith' ? action : props.icon;
+  // Core Heightened Spell shares Empowered Spell's bitmap; distinguish the
+  // save penalty from the damage reroll in the same metamagic row.
+  const key =
+    action === 'lay-on-hands' ||
+    action === 'eat-berry' ||
+    action === 'shield-of-faith' ||
+    action === 'core-heightened-spell' ||
+    action === 'core-careful-spell'
+      ? action
+      : props.icon;
   const normalizedKey = key ? toKebab(key) : undefined;
   // Skip the cold-blue shield-spell raster so Shield reactions match the warm gold/bronze HUD.
   const url = normalizedKey === 'shield-of-faith' || normalizedKey === 'shield-spell' ? undefined : art.icon(key);

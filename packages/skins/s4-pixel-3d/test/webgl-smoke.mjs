@@ -84,14 +84,34 @@ try {
             release.call(this, obj);
           };
         }
+        // Check the actual offscreen draw, not a timing threshold that varies by driver.
+        const { three } = renderer.scene3d;
+        const render = three.renderer.render;
+        let warmedScene = false;
+        let warmedSummons = false;
+        three.renderer.render = function (scene, camera) {
+          if (scene === three.scene && this.getRenderTarget() === renderer.scene3d.composer?.inputBuffer) {
+            warmedScene = true;
+            warmedSummons ||= !!scene.getObjectByName('summon-warmup');
+          }
+          return render.call(this, scene, camera);
+        };
         await renderer.init();
-        const { loop, three, composer } = renderer.scene3d;
+        three.renderer.render = render;
+        const { loop, composer } = renderer.scene3d;
+        if (loop.running) throw Error('Manual loop started during warmup');
+        let rendered = 0;
+        renderer.onRenderedFrame(() => {
+          rendered++;
+        });
         const gl = three.renderer.getContext();
         const info = gl.getExtension('WEBGL_debug_renderer_info');
         const software = /swiftshader|llvmpipe|softpipe|mesa offscreen|microsoft basic render/i.test(
           gl.getParameter(info?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER),
         );
-        const low = profile === 'low' || (profile === 'detected' && software);
+        const limited = profile === 'detected' && software;
+        if (!warmedScene || warmedSummons !== !limited) throw Error(`Wrong shader warmup budget: ${profile}`);
+        const low = profile === 'low' || limited;
         if (renderer.scene3d.options.maxFps !== (low ? 30 : 0)) throw Error('Wrong frame limit');
         if (renderer.visualStyle !== 'realism' || renderer.scene3d.options.materialMode !== 'pbr')
           throw Error('Not PBR by default');
@@ -112,6 +132,7 @@ try {
             for (const style of styles) {
               const bindings = meshes.map((mesh) => mesh.material);
               renderer.setVisualStyle(style);
+              await renderer.whenReady();
               if (meshes.some((mesh, i) => mesh.material !== bindings[i] || !mesh.parent))
                 throw Error(`Replaced mesh or material: ${style}`);
               if (!low && style !== 'classic' && (sun.shadow.mapSize.x !== 2048 || sun.shadow.radius <= 1))
@@ -165,6 +186,7 @@ try {
           }
           cycles.push(samples);
         }
+        if (rendered !== cycles.flat().length) throw Error(`Missing live frames: ${rendered}`);
         renderer.dispose();
         if (resources.size)
           throw Error(`Unreleased WebGL handles: ${Array.from(resources, (r) => r.constructor.name)}`);

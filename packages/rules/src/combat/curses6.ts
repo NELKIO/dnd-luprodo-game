@@ -247,8 +247,8 @@ export function applyHeroesFeastHp(draft: GameState, c: Creature, inst: StatusIn
   }
 }
 
-/** Reverts the max HP bonus when `heroesFeast` expires (e.g. on a long rest). */
-export function revertHeroesFeastHp(c: Creature, inst: StatusInstance): void {
+/** Remove only the HP bonus recorded by this instance of Aid or Heroes' Feast. */
+export function revertMaxHpBonus(c: Creature, inst: StatusInstance): void {
   if (typeof inst.params?.hpBonus !== 'number') return;
   c.hp.max = Math.max(1, c.hp.max - inst.params.hpBonus);
   c.hp.current = Math.min(c.hp.current, c.hp.max);

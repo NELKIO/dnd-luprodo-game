@@ -20,7 +20,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { ArtProvider, type PortraitStyle } from './art';
-import { installCombatSafety } from './combatSafety';
+import { hasBlockingChoice, installCombatSafety } from './combatSafety';
 import { ArtIcon } from './components/Art';
 import { type UiApi, UiContext, useScale, useTickerValue } from './context';
 import { DndContext, DndStore, useDragState } from './dnd/dnd';
@@ -318,7 +318,7 @@ export function GameUI(props: GameUIProps) {
         targeting: s.input.mode.kind === 'targeting',
         reaction,
         comparing: !!s.turnFork?.comparison,
-        pinScope: `${st.mode}|${s.input.mode.kind}|${actor}|${st.combat?.round ?? 0}|${st.combat?.turn.actorId ?? ''}|${st.seq}|${reaction}`,
+        pinScope: `${st.mode}|${s.input.mode.kind}|${actor}|${st.combat?.round ?? 0}|${st.combat?.turn.actorId ?? ''}|${reaction}`,
       };
     },
     undefined,
@@ -326,7 +326,7 @@ export function GameUI(props: GameUIProps) {
   );
   const choosing = useSyncExternalStore(
     store.subscribe,
-    () => !!store.get().confirmation || !!store.get().focusRoll,
+    () => hasBlockingChoice(store.get()),
     () => false,
   );
   const endDismissed = useSyncExternalStore(
@@ -341,7 +341,7 @@ export function GameUI(props: GameUIProps) {
   const hudBusy = decision || targeting;
   const blockStroke = useCallback(() => {
     const ui = store.get();
-    return accelerated || hasModal(ui.windows) || !!ui.confirmation || !!ui.focusRoll || !!session.vm.pendingRoll();
+    return accelerated || hasModal(ui.windows) || hasBlockingChoice(ui) || !!session.vm.pendingRoll();
   }, [store, session, accelerated]);
   const strokeActive = useSyncExternalStore(cutInDirector.subscribe, cutInDirector.get, cutInDirector.get);
   const {
@@ -361,6 +361,16 @@ export function GameUI(props: GameUIProps) {
     return () => host?.removeAttribute('data-lp-block-beat');
   }, [hudBusy, accelerated, cutInMode, cutInDirector]);
 
+  // A state commit invalidates the pinned forecast, not the entire HUD. Input
+  // and presentation notifications alone must not unpin it.
+  useEffect(
+    () =>
+      session.subscribe(() => {
+        if (!store.get().pinnedHover) return;
+        store.update((s) => ({ ...s, pinnedHover: null }));
+      }),
+    [session, store],
+  );
   const pinKey = `${pinScope}|${modal ? 1 : 0}`;
   const prevPinKey = useRef(pinKey);
   useEffect(() => {

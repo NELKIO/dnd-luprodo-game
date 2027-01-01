@@ -15,6 +15,7 @@ import type { AssetLoader } from '../assets';
 import type { MaterialFactory, MaterialHook, MaterialKind } from '../materials/palette';
 import { type RecolorRule, recolorTexture } from '../materials/recolor';
 import { cloneSurface } from '../materials/surfaces';
+import { Sculpt } from '../sculpt';
 import { cloneRig, disposeSkeletons } from '../skinned';
 import { SpellGeometry, TAU } from '../vfx/spellGeometry';
 import {
@@ -27,6 +28,7 @@ import {
 } from './animator';
 import { applyCharacterAppearance, type CharacterAppearance3D, disposeAppearance, proportions } from './appearance3d';
 import { BESTIARY12_MODELS, bestiaryModelIdOf, createBestiaryCharacter } from './bestiary12Models';
+import { createCharacterCollider } from './collider';
 import { createEquipmentRig, type EquipmentRig, findNode } from './equipmentVisuals';
 import {
   createProceduralBossCharacter,
@@ -555,7 +557,7 @@ export const CHARACTER_DEFS: Record<string, CharacterDef> = {
     scale: 1.38,
     widen: 1.1,
     radius: 0.65,
-    tint: [2.4, 2.35, 3.8],
+    tint: [2.1, 2.15, 2.35],
   },
   'bandit-bruiser': cadet('Knight', 0.87, 0.44, {
     bodyType: 'athletic',
@@ -612,7 +614,7 @@ export const WILD_SHAPE_DEFS: Record<WildShapeForm, CharacterDef> = {
     scale: 1.32,
     widen: 1.08,
     radius: 0.62,
-    tint: [2.35, 2.55, 3.15],
+    tint: [2.1, 2.15, 2.35],
   },
   ...PROCEDURAL_BEAST_DEFS,
   ...TRUE_POLYMORPH_DEFS,
@@ -748,6 +750,7 @@ const CLIPS: Record<RigKind, ClipMap> = {
     cast: { clip: 'Spellcast_Shoot', impactAt: 0.5 },
     hit: { clip: ['Hit_A', 'Hit_B'] },
     dodge: { clip: ['Dodge_Backward', 'Block'], endAt: 0.85 },
+    proneLoop: { clip: 'Idle_Combat', timeScale: 0.65 },
     downed: { clip: 'Death_A' },
     death: { clip: 'Death_C_Skeletons' },
     jump: { clip: 'Running_B' },
@@ -758,7 +761,9 @@ const CLIPS: Record<RigKind, ClipMap> = {
     idle: { clip: 'idle' },
     attack_heavy: { clip: 'ATK1', impactAt: 0.45 },
     rally: { clip: 'ATK2' },
-    guard: { clip: 'rotation', endAt: 0.5 },
+    guard: { clip: 'rotation', endAt: 0.25 },
+    spawn: { clip: 'idle', endAt: 0.3, impactAt: 0.14, overlay: true },
+    interact: { clip: 'idle', endAt: 0.26, impactAt: 0.13, overlay: true },
     invoke: { clip: 'ATK2' },
     channel: { clip: 'ATK2', impactAt: 0.4, timeScale: 0.9 },
     smite_cleave: { clip: 'ATK1', impactAt: 0.45, timeScale: 1.1 },
@@ -766,20 +771,18 @@ const CLIPS: Record<RigKind, ClipMap> = {
     phase_blink: { clip: 'run', impactAt: 0.45, timeScale: 1.6, endAt: 0.65 },
     elemental_burst: { clip: 'rotation', impactAt: 0.45, timeScale: 1.35, endAt: 0.85 },
     beast_roar: { clip: 'ATK2', impactAt: 0.35, timeScale: 1.05 },
-    // У волка нет шага: бег с уменьшенной скоростью.
-    walk: { clip: 'run', timeScale: 0.55 },
+    // Ходьба и рывок идут с одной скоростью по пути; у волка один цикл галопа.
+    walk: { clip: 'run' },
     run: { clip: 'run', timeScale: 1.1 },
     attack_melee: { clip: ['ATK1', 'ATK2'], impactAt: 0.45 },
     attack_ranged: { clip: 'ATK2', impactAt: 0.45 },
     cast: { clip: 'ATK2', impactAt: 0.45 },
     hit: { clip: 'hit' },
-    dodge: { clip: 'rotation', endAt: 0.6 },
-    proneLoop: { clip: 'idle', timeScale: 1.55 },
+    dodge: { clip: 'run', endAt: 0.68, overlay: true },
+    proneLoop: { clip: 'idle', timeScale: 0.65 },
     downed: { clip: 'death' },
     death: { clip: 'death' },
-    jump: { clip: 'ATK2', impactAt: 0.5 },
-    interact: { clip: 'idle' },
-    spawn: { clip: 'idle' },
+    jump: { clip: 'run', impactAt: 0.5, overlay: true },
   },
   procedural: {},
 };
@@ -1097,11 +1100,7 @@ export class SpiritualWeaponAnimator implements CharacterAnimator {
  * золотисто-небесный клеймор (лезвие, спектральная аура, перекрестье с кристаллом, рукоять,
  * навершие-кристалл) и светящийся рунический диск у земли.
  */
-function createSpiritualWeaponCharacter(
-  mats: MaterialFactory,
-  c: Creature,
-  onMesh?: (kind: MaterialKind, mesh: THREE.Mesh) => void,
-): CharacterView {
+export function createSpiritualWeaponTemplate(mats: MaterialFactory) {
   const def = SPIRITUAL_WEAPON_DEF;
   const geometries: THREE.BufferGeometry[] = [];
   const ownedMaterials: THREE.Material[] = [];
@@ -1127,69 +1126,26 @@ function createSpiritualWeaponCharacter(
   const bladeMat = makeMat(
     {
       kind: 'character',
-      color: '#fff4c8',
-      emissive: '#ffd25a',
-      emissiveIntensity: 1.55,
+      vertexColors: true,
+      emissive: '#ffcb63',
+      emissiveIntensity: 0.62,
       roughness: 0.22,
       metalness: 0.35,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.95,
       key: 'proc:spiritual-weapon:blade',
     },
-    0.92,
-    1.55,
-  );
-  const auraMat = makeMat(
-    {
-      kind: 'character',
-      color: '#ffe07a',
-      emissive: '#ffaa28',
-      emissiveIntensity: 1.25,
-      roughness: 0.3,
-      transparent: true,
-      opacity: 0.38,
-      side: THREE.DoubleSide,
-      key: 'proc:spiritual-weapon:aura',
-    },
-    0.38,
-    1.25,
-  );
-  auraMat.depthWrite = false;
-  const goldMat = makeMat(
-    {
-      kind: 'character',
-      color: '#f2c45a',
-      emissive: '#d88c1e',
-      emissiveIntensity: 0.9,
-      roughness: 0.28,
-      metalness: 0.72,
-      transparent: true,
-      opacity: 0.96,
-      key: 'proc:spiritual-weapon:gold',
-    },
-    0.96,
-    0.9,
-  );
-  const gemMat = makeMat(
-    {
-      kind: 'character',
-      color: '#c4f2ff',
-      emissive: '#7ad8ff',
-      emissiveIntensity: 1.75,
-      roughness: 0.15,
-      transparent: true,
-      opacity: 0.95,
-      key: 'proc:spiritual-weapon:gem',
-    },
     0.95,
-    1.75,
+    0.62,
   );
+  // One RGBA draw for the moving sword, including the translucent shell and sun script.
+  bladeMat.depthWrite = false;
   const haloMat = makeMat(
     {
       kind: 'vfx',
-      color: '#ffdf70',
-      emissive: '#ffaa22',
-      emissiveIntensity: 1.35,
+      vertexColors: true,
+      emissive: '#ffb333',
+      emissiveIntensity: 0.86,
       roughness: 0.4,
       transparent: true,
       opacity: 0.62,
@@ -1197,9 +1153,10 @@ function createSpiritualWeaponCharacter(
       key: 'proc:spiritual-weapon:halo',
     },
     0.62,
-    1.35,
+    0.86,
   );
   haloMat.depthWrite = false;
+  haloMat.forceSinglePass = true;
 
   const model = new THREE.Group();
   model.name = 'model:spiritual-weapon';
@@ -1215,64 +1172,48 @@ function createSpiritualWeaponCharacter(
     m.receiveShadow = false;
     m.frustumCulled = false;
     swordPivot.add(m);
-    if (includeInOutline) {
-      meshes.push(m);
-      onMesh?.('character', m);
-    }
+    if (includeInOutline) meshes.push(m);
     return m;
   };
 
   // Клинок: верхняя заострённая часть + нижняя основа, приплюснутые в ромбический профиль клеймора.
-  const bladeUpper = trackGeo(new THREE.CylinderGeometry(0.004, 0.088, 0.88, 4));
+  const blade = new Sculpt();
+  const bladeUpper = new THREE.CylinderGeometry(0.004, 0.088, 0.88, 4);
   bladeUpper.rotateY(Math.PI / 4);
   bladeUpper.scale(1, 1, 0.28);
   bladeUpper.translate(0, 0.36, 0);
-  addSwordPart('spiritual-weapon:blade-upper', bladeUpper, bladeMat);
+  blade.add('#fff4c8', bladeUpper);
 
-  const bladeBase = trackGeo(new THREE.CylinderGeometry(0.088, 0.068, 0.22, 4));
+  const bladeBase = new THREE.CylinderGeometry(0.088, 0.068, 0.22, 4);
   bladeBase.rotateY(Math.PI / 4);
   bladeBase.scale(1, 1, 0.28);
   bladeBase.translate(0, -0.19, 0);
-  addSwordPart('spiritual-weapon:blade-base', bladeBase, bladeMat);
+  blade.add('#fff4c8', bladeBase);
 
   // Центральное сияющее ребро клинка.
-  const fuller = trackGeo(new THREE.BoxGeometry(0.028, 0.82, 0.062));
-  fuller.translate(0, 0.24, 0);
-  addSwordPart('spiritual-weapon:fuller', fuller, goldMat);
+  const gold = '#f2b945';
+  blade.box(gold, 0, 0.24, 0, 0.028, 0.82, 0.062);
 
   // Спектральная полупрозрачная оболочка-сияние вокруг лезвия.
-  const bladeAura = trackGeo(new THREE.CylinderGeometry(0.012, 0.135, 1.14, 4));
+  const bladeAura = new THREE.CylinderGeometry(0.012, 0.135, 1.14, 4);
   bladeAura.rotateY(Math.PI / 4);
   bladeAura.scale(1, 1, 0.34);
   bladeAura.translate(0, 0.26, 0);
-  addSwordPart('spiritual-weapon:blade-aura', bladeAura, auraMat, false);
 
   // Крылатое перекрестье (гарда) + небесный кристалл в центре.
-  const guardCenter = trackGeo(new THREE.BoxGeometry(0.14, 0.09, 0.09));
-  guardCenter.translate(0, -0.32, 0);
-  addSwordPart('spiritual-weapon:guard-center', guardCenter, goldMat);
+  blade.box(gold, 0, -0.32, 0, 0.14, 0.09, 0.09);
 
   for (const dir of [-1, 1] as const) {
-    const wing = trackGeo(new THREE.ConeGeometry(0.046, 0.28, 4));
-    wing.rotateZ(dir * -Math.PI * 0.42);
-    wing.translate(dir * 0.18, -0.28, 0);
-    addSwordPart(dir < 0 ? 'spiritual-weapon:guard-l' : 'spiritual-weapon:guard-r', wing, goldMat);
+    const wing = new THREE.ConeGeometry(0.046, 0.28, 4).rotateZ(dir * -Math.PI * 0.42);
+    blade.add(gold, wing, dir * 0.18, -0.28);
   }
 
-  const guardGem = trackGeo(new THREE.OctahedronGeometry(0.056, 0));
-  guardGem.scale(0.85, 1.15, 0.9);
-  guardGem.translate(0, -0.32, 0);
-  addSwordPart('spiritual-weapon:guard-gem', guardGem, gemMat);
+  const crystal = '#67deff';
+  blade.gem(crystal, 0, -0.32, 0, 0.048, 0.064, 0.064);
 
   // Рукоять и навершие-кристалл.
-  const grip = trackGeo(new THREE.CylinderGeometry(0.028, 0.024, 0.26, 8));
-  grip.translate(0, -0.49, 0);
-  addSwordPart('spiritual-weapon:grip', grip, goldMat);
-
-  const pommel = trackGeo(new THREE.OctahedronGeometry(0.072, 0));
-  pommel.scale(0.95, 1.25, 0.95);
-  pommel.translate(0, -0.66, 0);
-  addSwordPart('spiritual-weapon:pommel', pommel, gemMat);
+  blade.drum(gold, 0, -0.49, 0, 0.024, 0.028, 0.26);
+  blade.gem(crystal, 0, -0.66, 0, 0.068, 0.09, 0.068);
 
   // Мягкий светящийся рунический диск-ореол под парящим мечом.
   const runeHalo = new THREE.Group();
@@ -1280,24 +1221,12 @@ function createSpiritualWeaponCharacter(
   runeHalo.position.y = 0.08;
   model.add(runeHalo);
 
-  const outerRingGeo = trackGeo(new THREE.RingGeometry(0.32, 0.4, 24));
-  outerRingGeo.rotateX(-Math.PI / 2);
-  const outerRing = new THREE.Mesh(outerRingGeo, haloMat);
-  outerRing.name = 'spiritual-weapon:halo-outer';
-  runeHalo.add(outerRing);
-
-  const innerRingGeo = trackGeo(new THREE.RingGeometry(0.16, 0.21, 24));
-  innerRingGeo.rotateX(-Math.PI / 2);
-  const innerRing = new THREE.Mesh(innerRingGeo, haloMat);
-  innerRing.name = 'spiritual-weapon:halo-inner';
-  runeHalo.add(innerRing);
-
-  const pipGeo = trackGeo(new THREE.OctahedronGeometry(0.042, 0));
+  const halo = new SpellGeometry();
+  halo.piece(new THREE.RingGeometry(0.32, 0.4, 24).rotateX(-Math.PI / 2), '#ffdf70');
+  halo.piece(new THREE.RingGeometry(0.16, 0.21, 24).rotateX(-Math.PI / 2), '#ffdf70');
   for (let i = 0; i < 4; i++) {
     const a = (i * Math.PI) / 2;
-    const pip = new THREE.Mesh(pipGeo, gemMat);
-    pip.position.set(Math.cos(a) * 0.36, 0.05, Math.sin(a) * 0.36);
-    runeHalo.add(pip);
+    halo.piece(new THREE.OctahedronGeometry(0.042).translate(Math.cos(a) * 0.36, 0.05, Math.sin(a) * 0.36), crystal);
   }
 
   // Double-faced sun script: each diamond clears the fuller, even seen from behind.
@@ -1313,53 +1242,77 @@ function createSpiritualWeaponCharacter(
       }
     }
   }
-  const script = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, toneMapped: false });
-  ownedMaterials.push(script);
-  fadeMats.push({ mat: script, baseOpacity: 1, baseEmissiveIntensity: 0 });
-  addSwordPart('spiritual-weapon:runes', trackGeo(glyphs.build()), script, false);
-  const dust = new SpellGeometry();
+  blade.append(glyphs.build());
+  blade.add('#ffe07a', bladeAura);
+  const sword = trackGeo(blade.geometry());
+  const rgb = sword.getAttribute('color');
+  const shellStart = rgb.count - bladeAura.getAttribute('position').count;
+  const rgba = new THREE.BufferAttribute(new Float32Array(rgb.count * 4), 4);
+  for (let i = 0; i < rgb.count; i++) rgba.setXYZW(i, rgb.getX(i), rgb.getY(i), rgb.getZ(i), i < shellStart ? 1 : 0.4);
+  sword.setAttribute('color', rgba);
+  addSwordPart('spiritual-weapon:blade', sword, bladeMat);
   for (let i = 0; i < 18; i++)
-    dust.piece(
+    halo.piece(
       new THREE.OctahedronGeometry(0.032)
         .scale(1, 1.8, 1)
         .translate(0.27 + 0.12 * Math.sin(i), 0.16 + ((i * 0.61) % 1.5), 0)
         .rotateY((i * TAU) / 18),
       i % 3 ? '#ffe46a' : '#fffde0',
     );
-  const motes = new THREE.Mesh(trackGeo(dust.build()), script);
-  motes.name = 'spiritual-weapon:motes';
+  const motes = new THREE.Mesh(trackGeo(halo.build()), haloMat);
+  motes.name = 'spiritual-weapon:halo-and-motes';
   runeHalo.add(motes);
 
   const height = 1.75;
   const root = new THREE.Group();
-  root.name = `entity:${c.id}`;
   root.add(model);
 
-  const colliderGeo = trackGeo(new THREE.CylinderGeometry(def.radius, def.radius, height, 8));
-  const colliderMat = new THREE.MeshBasicMaterial({ visible: false });
-  ownedMaterials.push(colliderMat);
-  const collider = new THREE.Mesh(colliderGeo, colliderMat);
-  collider.position.y = height / 2;
-  collider.name = `collider:${c.id}`;
+  const { collider, releaseCollider } = createCharacterCollider(def.radius, height, 'collider:spiritual-weapon');
   root.add(collider);
 
-  const animator = new SpiritualWeaponAnimator(swordPivot, runeHalo, fadeMats);
-  animator.setBase('idle', { instant: true });
-  animator.update(0);
-
+  // Geometry (including the glyphs and dust) and shader references live for the scene.
+  // Poses and fade uniforms are per summon, including simultaneous allied/enemy blades.
+  const outlined = new Set(meshes.map((m) => m.name));
   return {
-    id: c.id,
-    key: 'spiritual-weapon',
-    def,
     root,
-    model,
-    animator,
-    equipment: null,
-    collider,
-    meshes,
-    height,
+    create(id: string, onMesh?: (kind: MaterialKind, mesh: THREE.Mesh) => void): CharacterView {
+      const instance = root.clone();
+      instance.name = `entity:${id}`;
+      const [body, hit] = instance.children as [THREE.Group, THREE.Mesh];
+      hit.name = `collider:${id}`;
+      const [pivot, halo] = body.children as [THREE.Group, THREE.Group];
+      const copies = new Map(fadeMats.map((entry) => [entry.mat, cloneSurface(entry.mat)]));
+      const visible: THREE.Mesh[] = [];
+      body.traverse((m) => {
+        if (!(m instanceof THREE.Mesh)) return;
+        m.material = copies.get(m.material) ?? m.material;
+        if (outlined.has(m.name)) {
+          visible.push(m);
+          onMesh?.('character', m);
+        }
+      });
+      const fades = fadeMats.map((entry) => ({ ...entry, mat: copies.get(entry.mat) ?? entry.mat }));
+      const animator = new SpiritualWeaponAnimator(pivot, halo, fades);
+      return {
+        id,
+        key: 'spiritual-weapon',
+        def,
+        root: instance,
+        model: body,
+        animator,
+        equipment: null,
+        collider: hit,
+        meshes: visible,
+        height,
+        dispose() {
+          animator.dispose();
+          for (const m of copies.values()) m.dispose();
+          copies.clear();
+        },
+      };
+    },
     dispose() {
-      animator.dispose();
+      releaseCollider();
       for (const g of geometries) g.dispose();
       geometries.length = 0;
       for (const m of ownedMaterials) m.dispose();
@@ -1414,12 +1367,7 @@ export function createWildShapeCharacter(
   root.name = `entity:${c.id}:${key}`;
   root.add(model);
 
-  const collider = new THREE.Mesh(
-    new THREE.CylinderGeometry(def.radius, def.radius, height, 8),
-    new THREE.MeshBasicMaterial({ visible: false }),
-  );
-  collider.position.y = height / 2;
-  collider.name = `collider:${c.id}:${key}`;
+  const { collider, releaseCollider } = createCharacterCollider(def.radius, height, `collider:${c.id}:${key}`);
   root.add(collider);
 
   const animator = new Animator(model, src.animations, clipMapFor('wolf'), { headScale: 1 });
@@ -1440,13 +1388,35 @@ export function createWildShapeCharacter(
     dispose() {
       animator.dispose();
       disposeSkeletons(model);
-      collider.geometry.dispose();
-      (collider.material as THREE.Material).dispose();
+      releaseCollider();
     },
   };
 }
 
 const textureCache = new Map<string, THREE.Texture>();
+
+function characterAtlas(key: string, def: CharacterDef, map: THREE.Texture) {
+  const muted = def.rig !== 'wolf';
+  if (!muted && !def.recolor?.length) return map;
+  const tk = `${key}|${def.base}|${muted ? CHARACTER_SATURATION : 1}`;
+  let t = textureCache.get(tk);
+  if (!t) {
+    t = recolorTexture(map, def.recolor ?? [], 512, muted ? { saturation: CHARACTER_SATURATION } : {});
+    t.userData.shared = true;
+    textureCache.set(tk, t);
+  }
+  return t;
+}
+
+/** Do canvas readback and palette conversion before add()/shape swaps can run in combat. */
+export function warmCharacterAtlases(assets: AssetLoader) {
+  for (const [key, def] of Object.entries(CHARACTER_DEFS)) {
+    if (def.rig === 'procedural' || !assets.has(def.base)) continue;
+    assets.get(def.base).scene.traverseVisible((m) => {
+      if (m instanceof THREE.Mesh && m.material.map) characterAtlas(key, def, m.material.map);
+    });
+  }
+}
 
 /** Hair is baked into the skinned head primitive of these KayKit bases (atlas column 1,
  * including the Mage's tied tail). Never edit the GLTF shared by other party members. */
@@ -1479,7 +1449,15 @@ export function createCharacter(
   materialHook?: MaterialHook,
 ): CharacterView {
   if (c.modelKey === 'spiritual-weapon') {
-    return createSpiritualWeaponCharacter(mats, c, onMesh);
+    // Standalone previews have no owning scene cache.
+    const template = createSpiritualWeaponTemplate(mats);
+    const view = template.create(c.id, onMesh);
+    const dispose = view.dispose;
+    view.dispose = () => {
+      dispose();
+      template.dispose();
+    };
+    return view;
   }
   // Preview templates share boss model keys; keep their palettes and regalia identical to live transformations.
   switch (c.templateId) {
@@ -1515,7 +1493,6 @@ export function createCharacter(
   if (!assets) throw new Error(`scene3d.assetsUnavailable: ${c.modelKey}`);
   const { key, def } = characterDefFor(c);
   const shape = modelScaleFor(def);
-  const muted = def.rig !== 'wolf';
   const src = assets.get(def.base);
   const model = cloneRig(src.scene);
   model.name = `model:${key}`;
@@ -1544,17 +1521,7 @@ export function createCharacter(
     // time would tint the eyes and turn gold buttons into navy ones.
     if (def.appearance && !appearance) m.userData.appearanceIgnore = true;
     const srcMat = m.material as THREE.MeshStandardMaterial;
-    let map = srcMat.map;
-    if (map && (def.recolor?.length || muted)) {
-      const tk = `${key}|${def.base}|${muted ? CHARACTER_SATURATION : 1}`;
-      let t = textureCache.get(tk);
-      if (!t) {
-        t = recolorTexture(map, def.recolor ?? [], 512, muted ? { saturation: CHARACTER_SATURATION } : {});
-        t.userData.shared = true;
-        textureCache.set(tk, t);
-      }
-      map = t;
-    }
+    const map = srcMat.map && characterAtlas(key, def, srcMat.map);
     const glow = srcMat.emissive && srcMat.emissive.r + srcMat.emissive.g > 0.4;
     m.material = mats.get({
       kind: 'character',
@@ -1604,12 +1571,7 @@ export function createCharacter(
   const root = new THREE.Group();
   root.name = `entity:${c.id}`;
   root.add(model);
-  const collider = new THREE.Mesh(
-    new THREE.CylinderGeometry(def.radius, def.radius, height, 8),
-    new THREE.MeshBasicMaterial({ visible: false }),
-  );
-  collider.position.y = height / 2;
-  collider.name = `collider:${c.id}`;
+  const { collider, releaseCollider } = createCharacterCollider(def.radius, height, `collider:${c.id}`);
   root.add(collider);
 
   const animator = new Animator(model, src.animations, clipMapFor(def.rig), {
@@ -1661,8 +1623,7 @@ export function createCharacter(
       disposeAppearance(model);
       for (const geo of extraGeometries) geo.dispose();
       extraGeometries.length = 0;
-      collider.geometry.dispose();
-      (collider.material as THREE.Material).dispose();
+      releaseCollider();
     },
   };
 }

@@ -164,7 +164,7 @@ export interface CharacterSet {
   /** Плоский список активных существ для обхода без аллокаций. */
   readonly entries: readonly { readonly id: EntityId; readonly view: CharacterView }[];
   /** Динамически синхронизировать 3D-сущности с `state.entities` (спавн призывов, деспавн, `wildShape`). */
-  syncEntities(state: GameState, initial?: boolean): void;
+  syncEntities(state: GameState, initial?: boolean): boolean;
   /** Привести набор к состоянию; `initial` — без скрытия до появления (старт, `sync`). */
   reconcile(state: GameState, initial: boolean): void;
   /** Показать/скрыть (подача появления/ухода). */
@@ -222,6 +222,17 @@ interface Entry {
   baseScale: THREE.Vector3;
   basePosY: number;
   stealthSaved: Map<THREE.Mesh, SavedMeshMat> | null;
+  stealthCache: Map<StealthVisual, Map<THREE.Material, THREE.Material>>;
+  proneRoll: number;
+  caster: {
+    pos: THREE.Vector3;
+    facing: number;
+    life: Creature['life']['state'];
+    pose: string;
+    stealth: StealthVisual;
+    absent: boolean;
+    visible: boolean;
+  };
   /** Исходный гуманоидный вид, скрытый на время действия `wildShape` / `polymorph`. */
   originalView: SavedOriginalView | null;
   /** Активный 3D-вид зверя во время `wildShape` / `polymorph`. */
@@ -353,13 +364,15 @@ function cloneStealthMaterial(mat: THREE.Material, mode: Exclude<StealthVisual, 
     if (typeof tinted.metalness === 'number') tinted.metalness = 0.02;
     if (tinted.emissive?.isColor) tinted.emissiveIntensity = 0;
   }
-  c.needsUpdate = true;
   return c;
 }
 
-function disposeMaterialOrList(mat: THREE.Material | THREE.Material[]) {
-  if (Array.isArray(mat)) for (const m of mat) m.dispose();
-  else mat.dispose();
+// One clone per original and mode *per actor*: limbs may share it, but a
+// shimmer, recolor or shape change must never affect another actor.
+function releaseStealthCache(entry: Entry) {
+  clearStealthVisual(entry);
+  for (const materials of entry.stealthCache.values()) for (const clone of materials.values()) clone.dispose();
+  entry.stealthCache.clear();
 }
 
 function clearStealthVisual(entry: Entry, restorePose = true) {
@@ -367,7 +380,6 @@ function clearStealthVisual(entry: Entry, restorePose = true) {
     for (const [mesh, saved] of entry.stealthSaved) {
       mesh.material = saved.orig;
       mesh.castShadow = saved.castShadow;
-      disposeMaterialOrList(saved.clone);
     }
     entry.stealthSaved.clear();
     entry.stealthSaved = null;
@@ -385,11 +397,19 @@ function applyStealthVisual(entry: Entry, mode: StealthVisual, jumping: boolean,
     setSkinBatch(entry.view.model, mode === 'none' || mode === 'shadowOfMoil' || mode === 'turnedToStone');
     if (mode !== 'none') {
       const saved = new Map<THREE.Mesh, SavedMeshMat>();
+      const cache = entry.stealthCache.get(mode) ?? new Map<THREE.Material, THREE.Material>();
+      entry.stealthCache.set(mode, cache);
+      const tint = (mat: THREE.Material) => {
+        let copy = cache.get(mat);
+        if (!copy) {
+          copy = cloneStealthMaterial(mat, mode);
+          cache.set(mat, copy);
+        }
+        return copy;
+      };
       for (const mesh of entry.view.meshes) {
         const orig = mesh.material;
-        const clone = Array.isArray(orig)
-          ? orig.map((m) => cloneStealthMaterial(m, mode))
-          : cloneStealthMaterial(orig, mode);
+        const clone = Array.isArray(orig) ? orig.map(tint) : tint(orig);
         saved.set(mesh, { orig, clone, castShadow: mesh.castShadow });
         mesh.material = clone;
         if (mode === 'invisible' || mode === 'greaterInvisibility') mesh.castShadow = false;
@@ -424,6 +444,24 @@ function restingPose(c: Creature) {
   if (c.life.state === 'downed' || c.life.state === 'stable' || c.statuses.some((s) => s.statusId === 'prone'))
     return 'downed';
   return 'idle';
+}
+
+/** Roll about the middle of the body, not the feet. The breathing clip
+ * remains at its authored scale; only the model moves, never the pick root. */
+function pronePose(entry: Entry, prone: boolean, dt?: number) {
+  const { model, def, height } = entry.view;
+  if (!model || (def?.rig !== 'wolf' && def?.rig !== 'skeleton')) return;
+  const wolf = def.rig === 'wolf';
+  const goal = prone ? (wolf ? 1.21 : 1.28) : 0;
+  const previous = entry.proneRoll;
+  if (!goal && !previous) return;
+  let angle = dt === undefined ? goal : THREE.MathUtils.damp(previous, goal, 12, dt);
+  if (Math.abs(angle - goal) < 0.001) angle = goal;
+  entry.proneRoll = angle;
+  model.rotation.z = angle;
+  const reach = height * (wolf ? 0.48 : 0.44);
+  model.position.x += reach * (Math.sin(angle) - Math.sin(previous));
+  model.position.y += height * (wolf ? 0.205 : 0.145) * Math.sin(angle);
 }
 
 export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
@@ -513,7 +551,8 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     c: Creature,
     state: GameState,
   ) {
-    clearStealthVisual(entry, false);
+    releaseStealthCache(entry);
+    pronePose(entry, false);
     setSkinBatch(entry.view.model, true);
     const root = entry.view.root;
     if (!entry.originalView) {
@@ -578,7 +617,8 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
       entry.wildShapeForm = null;
       return;
     }
-    clearStealthVisual(entry, false);
+    releaseStealthCache(entry);
+    pronePose(entry, false);
     const root = entry.view.root;
     if (entry.wildShapeView) {
       const prev = entry.wildShapeView;
@@ -785,6 +825,17 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
       baseScale: view.model ? view.model.scale.clone() : new THREE.Vector3(1, 1, 1),
       basePosY: view.model ? view.model.position.y : 0,
       stealthSaved: null,
+      stealthCache: new Map(),
+      proneRoll: 0,
+      caster: {
+        pos: new THREE.Vector3().copy(c.pos),
+        facing: c.facing,
+        life: c.life.state,
+        pose: restingPose(c),
+        stealth: stealthVisualOf(c, session.content, state),
+        absent: banished,
+        visible: view.root.visible,
+      },
       originalView: null,
       wildShapeView: null,
       wildShapeForm: null,
@@ -797,7 +848,9 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     picksDirty = true;
     syncWildShape(entry, c, state);
     applyStealthVisual(entry, stealthVisualOf(c, session.content, state), false, visualClock);
+    pronePose(entry, c.life.state === 'alive' && restingPose(c) === 'downed');
     if (banished) applyBanishVisual(entry, true, 0, true);
+    entry.caster.visible = view.root.visible;
     if (!initial && view.root.visible) {
       emitSpawnBurst(c, entry.view);
       entry.view.animator.play?.('spawn', { timeScale: safeNpcSpeed(deps.getNpcSpeed?.()) });
@@ -816,7 +869,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     loadingIds.delete(id);
     skippedIds.delete(id);
     if (!entry) return;
-    clearStealthVisual(entry, false);
+    releaseStealthCache(entry);
     entry.wildShapeLoading = null;
     entry.activeFeatureAuras.clear();
     if (withFx && deps.particles && entry.view.root.visible) {
@@ -861,18 +914,51 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     deps.onViewChanged?.(id);
   }
 
-  function syncEntities(state: GameState, initial = false) {
-    if (disposed) return;
+  function syncEntities(state: GameState, initial = false): boolean {
+    if (disposed) return false;
+    let dirty = false;
     for (const c of Object.values(state.entities)) {
       const e = byId.get(c.id);
       if (e) {
+        const form = e.wildShapeForm;
         syncWildShape(e, c, state);
-        if (!e.wildShapeForm) e.view.equipment?.apply(c, state);
+        if (!e.wildShapeForm && e.view.equipment?.apply(c, state)) {
+          releaseStealthCache(e);
+          dirty = true;
+        }
+        // Compare publications, not the interpolated live root: an unrelated
+        // log/HP update during movement must not invalidate the shadow atlas.
+        const last = e.caster;
+        const pose = restingPose(c),
+          stealth = stealthVisualOf(c, session.content, state),
+          absent = isBanishedCreature(state, c);
+        if (
+          form !== e.wildShapeForm ||
+          last.life !== c.life.state ||
+          last.pose !== pose ||
+          last.stealth !== stealth ||
+          last.absent !== absent ||
+          last.visible !== e.view.root.visible ||
+          last.facing !== c.facing ||
+          !last.pos.equals(c.pos)
+        ) {
+          last.life = c.life.state;
+          last.pose = pose;
+          last.stealth = stealth;
+          last.absent = absent;
+          last.visible = e.view.root.visible;
+          last.facing = c.facing;
+          last.pos.copy(c.pos);
+          dirty = true;
+        }
         continue;
       }
       if (loadingIds.has(c.id)) continue;
       if (!initial && skippedIds.has(c.id)) continue;
-      if (add(c, state, initial)) continue;
+      if (add(c, state, initial)) {
+        dirty = true;
+        continue;
+      }
       if (deps.loadModel) {
         loadingIds.add(c.id);
         deps
@@ -883,6 +969,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
             const latestC = latestState.entities[c.id];
             if (!latestC) return;
             if (!add(latestC, latestState, initial)) skippedIds.add(c.id);
+            else deps.onViewChanged?.(c.id);
           })
           .catch((err) => {
             skippedIds.add(c.id);
@@ -897,11 +984,15 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     }
     for (let i = list.length - 1; i >= 0; i--) {
       const id = (list[i] as Entry).id;
-      if (!state.entities[id]) remove(id, !initial);
+      if (!state.entities[id]) {
+        remove(id, !initial);
+        dirty = true;
+      }
     }
     for (const id of [...skippedIds]) {
       if (!state.entities[id]) skippedIds.delete(id);
     }
+    return dirty;
   }
 
   const set: CharacterSet = {
@@ -1078,10 +1169,9 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
         if (c) {
           syncFeatureAuras(c, v, entry.activeFeatureAuras);
           syncStealth(entry, c, state);
-          applyBanishVisual(entry, isBanishedCreature(state, c), dt, false, aiMult);
           const base = restingPose(c);
-          // Wolves have no fallen loop. Keep the breathing idle low to the ground instead of playing death.
-          if (base === 'downed' && c.life.state === 'alive' && v.def?.rig === 'wolf') v.model.scale.y *= 0.48;
+          pronePose(entry, base === 'downed' && c.life.state === 'alive', dt);
+          applyBanishVisual(entry, isBanishedCreature(state, c), dt, false, aiMult);
           if (base === 'idle') {
             v.animator.setBase(pose?.moving ? (pose.kind === 'walk' ? 'walk' : 'run') : 'idle');
             if (pose?.moving) v.animator.setLocomotionScale(live.speed / 4.2);
@@ -1116,6 +1206,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
         v.animator.setBase(restingPose(c), { instant: true, prone: c.life.state === 'alive' });
         restoreAuras(c, v, entry.activeFeatureAuras);
         syncStealth(entry, c, state);
+        pronePose(entry, c.life.state === 'alive' && restingPose(c) === 'downed');
         applyBanishVisual(entry, isBanishedCreature(state, c), 0, true);
       }
     },

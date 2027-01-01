@@ -69,11 +69,11 @@ function academy(root: THREE.Group, kc: KitContext, brushes: MapBrush[]) {
       arch.box(gold, x + k * 0.075, y - 0.035, z, 0.067, 0.117, 1.845);
       arch.gem('#fff5b7', x + k * 0.089, y + 0.35, z, 0.084, 0.359, 0.244);
       if (k === 1 && i < 4) {
-        const g = new THREE.PlaneGeometry(1.62, 1, 1, 1);
+        const g = new THREE.PlaneGeometry(1.62, 1, 8, 8);
         const p = g.getAttribute('position');
         for (let j = 0; j < p.count; j++) {
-          const high = p.getY(j) > 0;
-          p.setXYZ(j, x + (high ? 0.12 : 5.7), high ? y + 0.369 : 0.03, z + p.getX(j) + (high ? 0 : 1.75));
+          const t = 0.5 - p.getY(j);
+          p.setXYZ(j, x + 0.12 + 5.58 * t, 0.03 + (y + 0.339) * (1 - t), z + p.getX(j) * (1 + t * 0.42) + t * 1.75);
         }
         g.computeVertexNormals();
         shafts.add('#ffefbb', g);
@@ -82,12 +82,26 @@ function academy(root: THREE.Group, kc: KitContext, brushes: MapBrush[]) {
   }
   const rays = shafts.mesh(kc, 'vfx', 'academy:rays', {
     transparent: true,
-    opacity: 0.09,
+    opacity: 0.14,
     side: THREE.DoubleSide,
     emissive: '#ffc369',
     emissiveIntensity: 0.7,
   });
-  (rays.material as THREE.Material).depthWrite = false;
+  // Three's vertex-alpha path feathers both sides and dissolves the shaft before it hits the floor.
+  const uv = rays.geometry.getAttribute('uv'),
+    color = rays.geometry.getAttribute('color');
+  const rgba = new THREE.BufferAttribute(new Float32Array(uv.count * 4), 4);
+  for (let i = 0; i < uv.count; i++) {
+    const u = uv.getX(i),
+      v = uv.getY(i);
+    const alpha =
+      THREE.MathUtils.smoothstep(Math.min(u, 1 - u), 0, 0.5) *
+      THREE.MathUtils.smoothstep(v, 0, 0.85) *
+      THREE.MathUtils.smoothstep(1 - v, 0, 0.16);
+    rgba.setXYZW(i, color.getX(i), color.getY(i), color.getZ(i), alpha);
+  }
+  rays.geometry.setAttribute('color', rgba);
+  Object.assign(rays.material, { depthWrite: false, forceSinglePass: true });
   root.add(
     arch.mesh(kc, 'stone', 'academy:arcade'),
     glass.mesh(kc, 'vfx', 'academy:glass', { emissive: '#6388aa' }),
@@ -170,6 +184,7 @@ function roadside(root: THREE.Group, kc: KitContext, brushes: MapBrush[]) {
   const road = brushes.find((b) => b.id === 'road_main');
   if (!road) return;
   const rnd = rngFrom('roadside');
+  const tones = ['#6a6660', '#807567', '#756f6a', '#8c8478'];
   const s = new Sculpt();
   // Сплошная каменная сердцевина внутри гряд (`ridge_n`/`ridge_s`) от подложки (`-0.30`) до плит верха:
   // гарантирует, что через стыки стен, углы или трещины плит никогда не проглянет небо или фон.
@@ -198,17 +213,20 @@ function roadside(root: THREE.Group, kc: KitContext, brushes: MapBrush[]) {
   }
   for (const k of [-1, 1]) {
     const edge = k === 1 ? road.max.z : road.min.z;
-    for (let x = road.min.x + 0.33; x < road.max.x - 0.27; x += 0.52) {
+    for (let x = road.min.x + 0.33; x < road.max.x - 0.27; x += 0.44 + 0.22 * rnd()) {
       if (brushes.some((b) => b.tags?.includes('parapet') && x > b.min.x - 0.25 && x < b.max.x + 0.25)) continue;
       if (brushes.some((b) => b.id === 'road_cross' && x > b.min.x && x < b.max.x)) continue;
-      const z = edge + k * 0.19;
-      s.add(
-        rnd() > 0.5 ? '#b8a783' : '#998773',
-        new THREE.DodecahedronGeometry().scale(0.302, 0.074, 0.207),
-        x,
-        -0.025,
-        z,
-      );
+      const z = edge + k * (0.07 + 0.24 * rnd());
+      if (rnd() > 0.18) {
+        const scale = 0.65 + 0.7 * rnd();
+        s.add(
+          tones[Math.floor(rnd() * tones.length)] as string,
+          new THREE.DodecahedronGeometry().scale(0.277 * scale, 0.085 * scale, 0.17 * scale).rotateY(rnd() * Math.PI),
+          x,
+          -0.019,
+          z,
+        );
+      }
       for (let i = 0; i < 3; i++) {
         const dz = z + k * (0.31 + rnd() * 0.408);
         s.rod(
@@ -299,8 +317,27 @@ function inlays(map: CompiledMap, kc: KitContext, root: THREE.Group) {
       if (b.id === 'dial') s.append(academySeal().scale(1.84, 1, 1.84).translate(x, 0.014, z));
     }
     if (b.material === 'forge_crucible') {
-      s.box('#432d43', x, 0.35, z, w, 0.7, d);
-      for (let i = 1; i < w; i += 2) s.box('#d88b47', b.min.x + i, 0.75, z, 1.82, 0.1, d);
+      // The two quenchable pools in fieldSetDressing sit just beyond these walls.
+      // Leave a permanent recessed iron bed when either pool goes dark.
+      const side = z < map.def.size.d / 2 ? -1 : 1;
+      const trough = z + side * (d / 2 + 2.5);
+      const iron = '#342835';
+      s.box(iron, x, 0.35, z, w, 0.7, d);
+      s.box('#201a26', x, -1.57, trough, w, 0.36, 5);
+      for (const k of [-1, 1]) {
+        s.box('#653c39', x, -0.84, trough + k * 2.34, w, 1.22, 0.32);
+        s.box('#ba6843', x, -0.17, trough + k * 2.34, w, 0.16, 0.38);
+        s.box(iron, x + k * (w / 2 - 0.39), -0.81, trough, 0.78, 1.28, 4.4);
+        s.box('#b85d39', x, b.max.y + 0.025, z + k * (d / 2 - 0.14), w, 0.075, 0.24);
+      }
+      for (let i = -14; i <= 14; i++) {
+        const heavy = i % 4 === 0;
+        s.box(heavy ? '#584047' : iron, x + i * 0.725, -0.04, trough, heavy ? 0.42 : 0.18, heavy ? 0.32 : 0.2, 4.62);
+      }
+      s.box(iron, x, 0.16, trough, w, 0.36, 0.62);
+      for (let i = -3; i <= 3; i++) {
+        s.box('#6e423b', x + i * 2.9, 0.43, trough, 0.58, 0.54, 0.68);
+      }
     }
   }
   const mesh = s.mesh(kc, 'stone', `inlays:${map.def.id}`);

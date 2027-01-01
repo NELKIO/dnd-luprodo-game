@@ -86,7 +86,8 @@ export class AnimeCombat {
   private steelBeat = 0;
   private sharedSphereGeo: THREE.BufferGeometry | null = null;
   private sharedWaveGeo: THREE.BufferGeometry | null = null;
-  private warmMaterial: THREE.MeshBasicMaterial | null = null;
+  private readonly castGlyphs = new Map<string, THREE.BufferGeometry>();
+  private sight?: THREE.BufferGeometry;
   private readonly ninth: Wave4aPool = {
     wave: () => this.waveGeometry(),
     sphere: () => this.sphereGeometry(),
@@ -104,27 +105,11 @@ export class AnimeCombat {
     return this.sharedWaveGeo;
   }
 
-  /** Прогреть общие геометрии и базовую WebGL-программу до первого взрыва (убирает микрофриз первого каста). */
-  warmup(renderer?: THREE.WebGLRenderer, camera?: THREE.Camera) {
-    const sphere = this.sphereGeometry();
+  warmup() {
+    this.sphereGeometry();
     this.waveGeometry();
-    if (!renderer || !camera || typeof renderer.compile !== 'function') return;
-    if (this.warmMaterial) return;
-    const tmpScene = new THREE.Scene();
-    const mat = new THREE.MeshBasicMaterial({
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-      forceSinglePass: true,
-      toneMapped: false,
-      fog: false,
-    });
-    // Retain the program until teardown. Disposing immediately evicts it while
-    // ANGLE may still be linking it (GL_INVALID_VALUE on the first frame).
-    this.warmMaterial = mat;
-    tmpScene.add(new THREE.Mesh(sphere, mat));
-    renderer.compile(tmpScene, camera);
+    this.sight ??= trueSight();
+    for (const element of ['radiant', 'evocation', 'conjuration', 'primal', 'transmutation']) this.castGlyph(element);
   }
 
   private add(
@@ -201,8 +186,10 @@ export class AnimeCombat {
 
   dispose() {
     this.cancel();
-    this.warmMaterial?.dispose();
-    this.warmMaterial = null;
+    this.sight?.dispose();
+    this.sight = undefined;
+    for (const g of this.castGlyphs.values()) g.dispose();
+    this.castGlyphs.clear();
     this.sharedSphereGeo?.dispose();
     this.sharedSphereGeo = null;
     this.sharedWaveGeo?.dispose();
@@ -463,17 +450,42 @@ export class AnimeCombat {
 
   cast(feet: THREE.Vector3, element = 'radiant', speed = 1) {
     this.steelBeat = element === 'force' && Number.isFinite(speed) && speed > 0 ? 0.09 / speed : 0;
-    const color = COLORS[element] ?? '#ffe478';
     // Weapon and radiant True Strike variants arrive as school and damage type respectively.
     if (element === 'divination' || element === 'radiant') {
-      this.add(feet, trueSight(), 0.42 / speed, (m, t, e) => {
-        m.name = 'vfx:cast:sight';
-        m.position.y = feet.y + 0.12 + e * 1.14;
-        m.rotation.set(-Math.PI * 0.5 * (1 - e), t * 0.5, 0);
-        m.scale.setScalar(1.05 - 0.42 * e);
-        m.material.opacity = 0.74 * (1 - t * t);
-      });
+      this.sight ??= trueSight();
+      this.add(
+        feet,
+        this.sight,
+        0.42 / speed,
+        (m, t, e) => {
+          m.name = 'vfx:cast:sight';
+          m.position.y = feet.y + 0.12 + e * 1.14;
+          m.rotation.set(-Math.PI * 0.5 * (1 - e), t * 0.5, 0);
+          m.scale.setScalar(1.05 - 0.42 * e);
+          m.material.opacity = 0.74 * (1 - t * t);
+        },
+        false,
+        true,
+      );
     }
+    this.add(
+      feet,
+      this.castGlyph(element),
+      0.42 / speed,
+      (m, t, e) => {
+        m.position.y = feet.y + 0.045;
+        m.rotation.z = t * 0.9;
+        m.scale.setScalar(0.45 + e * 0.65);
+      },
+      false,
+      true,
+    );
+  }
+
+  private castGlyph(element: string) {
+    const color = COLORS[element] ?? '#ffe478';
+    const cached = this.castGlyphs.get(element);
+    if (cached) return cached;
     const glyph = new Glyph();
     glyph.strip(64, color, '#ffffff', () => [0.96, 1]);
     glyph.strip(48, color, color, () => [0.75, 0.78]);
@@ -493,11 +505,9 @@ export class AnimeCombat {
     } else if (element === 'radiant' || element === 'healing') {
       glyph.strip(24, '#fffced', color, (u) => [0.36, Math.round(u * 24) % 2 ? 0.44 : 0.73]);
     } else for (const angle of [0, Math.PI]) glyph.strip(3, color, color, () => [0.65, 0.73], angle);
-    this.add(feet, glyph.geometry(), 0.42 / speed, (m, t, e) => {
-      m.position.y = feet.y + 0.045;
-      m.rotation.z = t * 0.9;
-      m.scale.setScalar(0.45 + e * 0.65);
-    });
+    const geometry = glyph.geometry();
+    this.castGlyphs.set(element, geometry);
+    return geometry;
   }
 
   fireball(at: THREE.Vector3, radius: number, speed = 1) {

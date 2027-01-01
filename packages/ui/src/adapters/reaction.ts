@@ -27,6 +27,7 @@ export interface ReactionPromptVM {
   changes: UiText[];
   /** Исход атаки, если реакцию применить (только когда его можно вывести из открытых данных). */
   outcome?: 'miss' | 'hit';
+  optionHeading?: UiText;
   options: { id: string; label: UiText; changes: UiText[]; effect?: ReactionEffectPreview }[];
   policy: ReactionPolicy;
   /** «Авто, если спасёт» доступно, когда реакция полезна только при смене исхода. */
@@ -43,6 +44,50 @@ function parseSlotLevel(optionId: string): number | undefined {
   if (!m) return undefined;
   const lv = Number(m[1]);
   return Number.isFinite(lv) && lv > 0 ? lv : undefined;
+}
+
+const choiceHeadings: Record<string, string> = {
+  openHandTechnique: 'ui.reaction.technique',
+  cunningStrike: 'ui.reaction.effect',
+  boonOfFate: 'ui.reaction.modifier',
+  deflectRedirect: 'ui.reaction.target',
+  energyRedirection: 'ui.reaction.damageTarget',
+};
+
+function choiceLabel(
+  reaction: string,
+  id: string,
+  index: number,
+  state: Readonly<GameState>,
+  content: GameSession['content'],
+): UiText {
+  const fallback = { key: 'ui.reaction.option', params: { n: index + 1 } };
+  const localized = (key?: string) => (key && (content.loc.ru[key] || content.loc.en[key]) ? { key } : undefined);
+  const targetName = (target: string) => {
+    const name = state.entities[target]?.name;
+    return (typeof name === 'string' ? localized(name) : name) ?? fallback;
+  };
+  switch (reaction) {
+    case 'openHandTechnique':
+      if (['addle', 'push', 'topple'].includes(id)) return { key: `ui.reaction.option.${id}` };
+      break;
+    case 'boonOfFate':
+      if (id === 'add' || id === 'subtract') return { key: `ui.reaction.option.${id}` };
+      break;
+    case 'cunningStrike':
+      return localized(content.actions[id]?.name) ?? fallback;
+    case 'deflectRedirect':
+      return targetName(id);
+    case 'energyRedirection': {
+      // Only the first colon separates damage type from the (possibly namespaced) entity ID.
+      const split = id.indexOf(':');
+      if (split < 1) return fallback;
+      const type = localized(`rules.glossary.damage.${id.slice(0, split)}.name`);
+      if (!type) return fallback;
+      return { key: 'ui.reaction.option.damageTarget', params: { type, target: targetName(id.slice(split + 1)) } };
+    }
+  }
+  return fallback;
 }
 
 function lookupScaleTable(content: GameSession['content'], tableId: string, at: number): string | undefined {
@@ -390,12 +435,15 @@ export function reactionPromptVM(
     return out;
   };
 
-  // Portent options are stored die faces, not spell circles (including 10–20).
-  const slotFor = (id: string) => (p.reaction === 'portent' ? undefined : parseSlotLevel(id));
+  // Stored die faces and even entity IDs may be numeric without being slot levels.
+  const choiceHeading = choiceHeadings[p.reaction];
+  const optionHeading: UiText =
+    p.reaction === 'portent' ? { text: 'd20' } : { key: choiceHeading ?? 'ui.reaction.slot' };
+  const slotFor = (id: string) => (p.reaction === 'portent' || choiceHeading ? undefined : parseSlotLevel(id));
   const optionLevels = (p.options ?? []).map(slotFor).filter((lv): lv is number => lv !== undefined);
   const defaultSlotLevel =
     optionLevels.length > 0 ? Math.min(...optionLevels) : def.id === 'hellishRebuke' ? 2 : (def.minSlotLevel ?? 1);
-  const options = (p.options ?? []).map((o) => {
+  const options = (p.options ?? []).map((o, index) => {
     const lv = slotFor(o);
     const optEffect =
       p.reaction === 'portent'
@@ -405,7 +453,12 @@ export function reactionPromptVM(
           : undefined;
     return {
       id: o,
-      label: lv !== undefined ? { text: roman(lv) } : { text: o },
+      label:
+        lv !== undefined
+          ? { text: roman(lv) }
+          : p.reaction === 'portent'
+            ? { text: o }
+            : choiceLabel(p.reaction, o, index, state, session.content),
       changes: [...base, ...costChanges(lv)],
       ...(optEffect ? { effect: optEffect } : {}),
     };
@@ -436,6 +489,7 @@ export function reactionPromptVM(
     ...(effect ? { effect } : {}),
     changes,
     ...(outcome ? { outcome } : {}),
+    optionHeading: choiceHeading || options.length > 1 ? optionHeading : undefined,
     options,
     policy: creature?.reactionPolicy[p.reaction] ?? def.prompt,
     canAuto: def.usefulness === 'changesOutcome',

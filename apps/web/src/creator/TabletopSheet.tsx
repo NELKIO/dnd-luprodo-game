@@ -141,7 +141,7 @@ function Health({
           inputMode="numeric"
           value={s.tempHp}
           onFocus={(e) => e.target.select()}
-          onChange={(e) => set({ ...s, tempHp: Number(e.target.value) })}
+          onChange={(e) => set({ ...s, tempHp: Math.max(0, Number(e.target.value)) })}
         />
       </label>
       <h3>{t('ui.sheet.death')}</h3>

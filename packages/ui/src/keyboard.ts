@@ -8,7 +8,7 @@
  * - Цифры в диалоге выбирают реплику; остальные горячие клавиши уходят в `session.input.key`.
  */
 import type { GameSession, HoverInfoVM } from '@luprodo/game';
-import { allowEndTurn, clearConfirmation } from './combatSafety';
+import { allowEndTurn, clearConfirmation, dismissEndTurn, hasBlockingChoice } from './combatSafety';
 import type { Command } from './gameTypes';
 import { HOTKEYS } from './slots/hotbarLayout';
 import type { UiStore } from './store';
@@ -151,8 +151,7 @@ export function handleGameKey(e: KeyLike, d: KeyDeps): void {
     if (
       !e.repeat &&
       !hasModal(st.windows) &&
-      !st.confirmation &&
-      !st.focusRoll &&
+      !hasBlockingChoice(st) &&
       !session.vm.pendingRoll() &&
       !session.vm.dialogue() &&
       !session.getState?.()?.pendingReaction &&
@@ -248,7 +247,9 @@ export function handleGameKey(e: KeyLike, d: KeyDeps): void {
   }
   if (session.getState?.()?.mode === 'ended') return;
   if (hasModal(st.windows)) return;
-  if (ui.hotbar && /^Digit\d$/.test(code)) {
+  const digit = /^Digit\d$/.test(code);
+  if (digit && !e.repeat) dismissEndTurn(ui);
+  if (ui.hotbar && digit) {
     // Empty cells consume their key too: never fall through to the VM's original quick order.
     const { actor, cells } = ui.hotbar;
     const slot = cells[HOTKEYS.indexOf(code.slice(-1))]?.slot;

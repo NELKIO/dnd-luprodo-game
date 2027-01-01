@@ -96,9 +96,12 @@ export function attunementCount(ids: readonly string[] = []) {
 }
 export function magicItemError(ids: unknown) {
   if (ids === undefined) return;
-  if (!Array.isArray(ids) || ids.length > items.size || ids.some((id) => !items.has(id))) return 'invalid';
+  if (!Array.isArray(ids) || ids.length > items.size) return 'invalid';
+  const relics = selectedRelics(ids);
+  if (relics.length !== ids.length) return 'invalid';
   if (attunementCount(ids) > ATTUNEMENT_LIMIT) return 'attunementLimit';
-  if (new Set(selectedRelics(ids).map((item) => item.family ?? item.id)).size !== ids.length) return 'conflict';
+  const equipment = relics.filter((item) => !item.consumable);
+  if (new Set(equipment.map((item) => item.family ?? item.id)).size !== equipment.length) return 'conflict';
 }
 
 export const relicKey = (id: string) => `relic:${id}`;
@@ -108,6 +111,12 @@ export function relicId(defId: string) {
 }
 
 const relicText: Record<string, [string, string, string, string]> = {
+  spellScroll: [
+    'Spell Scroll',
+    'Свиток заклинания',
+    'Cast Magic Missile at level 1 without spending a spell slot. The scroll is consumed.',
+    'Сотворите «Волшебную стрелу» I круга без ячейки. Свиток расходуется.',
+  ],
   pearlOfPower: [
     'Pearl of Power',
     'Жемчужина силы',
@@ -174,19 +183,65 @@ function modifiers(item: MagicItem): Modifier[] {
 }
 
 const source = { source: 'original', license: 'project' } as const;
+const potionNames: Record<string, [string, string]> = {
+  potionOfHealing: ['Potion of Healing', 'Зелье лечения'],
+  potionOfGreaterHealing: ['Potion of Greater Healing', 'Большое зелье лечения'],
+  potionOfSuperiorHealing: ['Potion of Superior Healing', 'Превосходное зелье лечения'],
+  potionOfSupremeHealing: ['Potion of Supreme Healing', 'Высшее зелье лечения'],
+};
+
+/** A chest and the Forge can grant the same item. Both actions must use the same tier's dice. */
+export function registerHealingPotion(content: ContentBundle, itemId: string) {
+  const item = items.get(itemId);
+  const names = potionNames[itemId];
+  const { drinkPotion, throwPotion } = content.actions;
+  if (!item?.healing || !names || !drinkPotion || !throwPotion) throw new Error('creator.noPotion');
+  const id = relicKey(itemId);
+  const thrown = `${id}:throwPotion`;
+  const dice = healingFormula(item.healing);
+  const outcomes: ActionDef['outcomes'] = { always: [{ e: 'heal', amount: { dice } }] };
+  const name = `${id}.name`,
+    description = `${id}.description`;
+  const throwName = `${thrown}.name`,
+    throwDescription = `${thrown}.description`;
+  const { en, ru } = content.loc;
+  [en[name], ru[name]] = names;
+  en[description] = `As a bonus action, restore ${dice} HP to yourself or an adjacent ally.`;
+  ru[description] = `Бонусным действием восстановите ${dice} ОЗ себе или союзнику рядом.`;
+  en[throwName] = `Throw ${names[0]}`;
+  ru[throwName] = `Бросить зелье · ${dice}`;
+  en[throwDescription] =
+    `As an action, throw the potion up to 9 m. All creatures within 1.5 m of impact, including downed creatures, regain ${dice} HP.`;
+  ru[throwDescription] =
+    `Действием метните зелье на расстояние до 9 м. Все существа в радиусе 1,5 м, включая павших, восстанавливают ${dice} ОЗ.`;
+  content.actions[id] ??= { ...drinkPotion, id, name, description, outcomes };
+  content.actions[thrown] ??= { ...throwPotion, id: thrown, name: throwName, description: throwDescription, outcomes };
+  content.items[id] ??= {
+    ...source,
+    id,
+    name,
+    description,
+    icon: drinkPotion.icon,
+    kind: 'wondrous',
+    rarity: item.rarity,
+    use: { action: id, altActions: [thrown], consume: true },
+    charges: { max: 1, recharge: 'never' },
+  };
+  return id;
+}
+
 // The only mutable definitions are added under stable, namespaced IDs. Battle scenarios
 // shallow-copy the bundle before building each party member; never replace pack records.
 function grantUse(item: MagicItem, content: ContentBundle, template: CreatureTemplate) {
   const charges = item.charges;
   if (!charges) return;
   let id = relicKey(item.id);
-  const potion = content.actions.drinkPotion;
-  const missile = content.actions.magicMissile;
-  if (!potion || !missile) return;
-  let action: ActionDef;
   if (item.healing) {
-    action = { ...potion, id, outcomes: { always: [{ e: 'heal', amount: { dice: healingFormula(item.healing) } }] } };
-  } else if (item.id === 'pearlOfPower') {
+    template.inventory?.push(registerHealingPotion(content, item.id));
+    return;
+  }
+  let action: ActionDef;
+  if (item.id === 'pearlOfPower') {
     // Restore the highest expended circle up to III. Distinct layouts can coexist in one battle.
     const slots = template.resources?.spellSlot?.byLevelMax?.slice(0, 3) ?? [];
     id += `:${slots.join('-')}`;
@@ -213,6 +268,8 @@ function grantUse(item: MagicItem, content: ContentBundle, template: CreatureTem
       outcomes: { always: effects },
     };
   } else {
+    const missile = content.actions.magicMissile;
+    if (!missile) return;
     // Academy scrolls and the preloaded ring store first-circle Magic Missiles, without spending caster slots.
     action = {
       ...source,

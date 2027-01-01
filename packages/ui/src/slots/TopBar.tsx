@@ -130,7 +130,7 @@ function AiPaused() {
 }
 
 function BattleTools() {
-  const { hub, session } = useUi();
+  const { hub, session, mobile } = useUi();
   const t = useT();
   const [open, setOpen] = useState(false);
   const ghost = useHudValue((_, s) => s.turnFork?.ghostVisible);
@@ -139,8 +139,15 @@ function BattleTools() {
   return (
     <div className="lp-battle-tools">
       {ghost !== undefined && (
-        <button type="button" className="lp-btn" aria-pressed={ghost} onClick={() => session.turnFork?.toggleGhost()}>
-          {t('ui.fork.ghost')}
+        <button
+          type="button"
+          className="lp-btn"
+          aria-pressed={ghost}
+          aria-label={t('ui.fork.ghost')}
+          title={t('ui.fork.ghost')}
+          onClick={() => session.turnFork?.toggleGhost()}
+        >
+          {mobile ? <Glyph name="ghost" /> : t('ui.fork.ghost')}
         </button>
       )}
       {hub.onChalkMark && (
@@ -149,12 +156,14 @@ function BattleTools() {
             type="button"
             className="lp-btn"
             aria-expanded={open}
+            aria-label={t('ui.chalk.title')}
+            title={t('ui.chalk.title')}
             onClick={() => {
               setOpen(!open);
               if (open) hub.onChalkMark?.(null);
             }}
           >
-            {t('ui.chalk.title')}
+            {mobile ? <Glyph name="palette" /> : t('ui.chalk.title')}
           </button>
           {open && (
             <div className="lp-chalk lp-frame">
@@ -186,7 +195,12 @@ function BattleTools() {
                 </>
               )}
               <label>
-                <input type="checkbox" checked={!!hub.chalkHidden} onChange={hub.onToggleChalk} />
+                <input
+                  type="checkbox"
+                  checked={!!hub.chalkHidden}
+                  disabled={!hub.onToggleChalk}
+                  onChange={hub.onToggleChalk}
+                />
                 {t('ui.chalk.hide')}
               </label>
               <button

@@ -137,7 +137,7 @@ export function EncounterPanel({
           </div>
           <div className="dm-row dm-heading dm-total">
             <strong aria-live="polite">
-              {xp} / {target === 'deadly' ? `> ${budget.high}` : budget[target]} XP{' '}
+              {xp} / {target === 'deadly' ? `> ${budget.high}` : budget[target]} {l('xp')}
             </strong>
             <span>{xp ? l(tier) : `${l('target')} · ${l(target)}`}</span>
           </div>
@@ -159,7 +159,9 @@ export function EncounterPanel({
                 }}
               >
                 <span>{l(id)}</span>
-                <b>{id === 'deadly' ? `> ${budget.high}` : budget[id]} XP</b>
+                <b>
+                  {id === 'deadly' ? `> ${budget.high}` : budget[id]} {l('xp')}
+                </b>
               </button>
             ))}
           </div>
@@ -260,7 +262,9 @@ export function EncounterPanel({
                   {enemy.portrait && <img alt="" src={portraitUrl(enemy.portrait)} />}
                   <span>
                     {count} × {t(enemy.name)}
-                    <small>{count * enemy.xp} XP</small>
+                    <small>
+                      {count * enemy.xp} {l('xp')}
+                    </small>
                   </span>
                   <button
                     type="button"
@@ -345,7 +349,7 @@ export function EncounterPanel({
             />
           </label>
           <Options label={l('type')} value={type} change={setType} options={types} format={typeLabel} />
-          <Options label="CR" value={cr} change={setCr} options={crs} format={(id) => id || l('all')} />
+          <Options label={t('ui.lobby.cr')} value={cr} change={setCr} options={crs} format={(id) => id || l('all')} />
           <Options label={l('role')} value={role} change={setRole} options={roles} format={roleLabel} />
         </div>
         {!results.length && <small>{l('none')}</small>}
@@ -363,7 +367,7 @@ export function EncounterPanel({
               <span>
                 <b>{t(e.name)}</b>
                 <small>
-                  CR {crLabel(e.cr)} · {e.xp} XP
+                  {t('ui.lobby.cr')} {crLabel(e.cr)} · {e.xp} {l('xp')}
                 </small>
                 <small>
                   {typeLabel(e.type)} · {roleLabel(e.role)}

@@ -3,8 +3,9 @@
  * цифры в диалоге, защита ввода текста и правило фокуса — Space/Tab/Enter считаются игровыми, только когда фокус
  * на body или на мире; на кнопках, вкладках, ссылках и ключевых словах они работают как обычно.
  */
-import type { DialogueVM, GameSession, HoverInfoVM } from '@luprodo/game';
+import { createMockSession, type DialogueVM, type GameSession, type HoverInfoVM } from '@luprodo/game';
 import { describe, expect, it, vi } from 'vitest';
+import { hasBlockingChoice } from '../src/combatSafety';
 import type { Command } from '../src/gameTypes';
 import {
   handleGameKey,
@@ -168,6 +169,63 @@ it('releases all held camera keys, marks captured downs without stealing Space a
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+describe('passive end-turn reminder', () => {
+  const reminder = { kind: 'endTurn', key: 'pim', unused: { action: false, attacks: 1 } } as const;
+
+  it('does not lock camera or Shift vision; Escape only dismisses, even with a focused HUD button', () => {
+    const k = setup();
+    k.ui.update((s) => ({ ...s, confirmation: reminder }));
+    expect(hasBlockingChoice(k.ui.get())).toBe(false);
+    for (const code of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'KeyF', 'PageUp', 'PageDown']) {
+      expect(k.press(key(code)).defaultPrevented).toBe(false);
+    }
+    k.press(key('ShiftLeft'));
+    k.release(key('ShiftLeft'));
+    expect(k.visionCalls).toEqual([true, false]);
+    expect(k.ui.get().confirmation).toBe(reminder);
+    expect(k.press(key('Escape', BUTTON)).defaultPrevented).toBe(true);
+    expect(k.ui.get().confirmation).toBeUndefined();
+    expect(k.closeTop).not.toHaveBeenCalled();
+    expect(k.keys).toEqual([]);
+    k.ui.update((s) => ({ ...s, focusRoll: 'roll' }));
+    expect(hasBlockingChoice(k.ui.get())).toBe(true);
+    k.press(key('ShiftLeft'));
+    expect(k.visionCalls).toEqual([true, false]);
+  });
+
+  it('dismisses before a mounted hotbar action runs, including with focus on the HUD', () => {
+    const k = setup();
+    const session = createMockSession('combat');
+    const slot = session.vm
+      .hotbar('pim')
+      .tabs.flatMap((tab) => tab.slots)
+      .find((s) => s.choice.action === 'fireBolt');
+    expect.assert(slot);
+    const begin = vi.fn<GameSession['input']['beginAction']>(() => expect(k.ui.get().confirmation).toBeUndefined());
+    k.session.input.beginAction = begin;
+    for (let digit = 1; digit <= 9; digit++) {
+      k.ui.update((s) => ({ ...s, confirmation: reminder }));
+      k.ui.hotbar = { actor: 'pim', cells: Array.from({ length: digit }, (_, i) => (i === digit - 1 ? { slot } : {})) };
+      k.press(key(`Digit${digit}`, BUTTON));
+      expect(begin).toHaveBeenLastCalledWith(slot.choice, 'pim');
+      expect(begin).toHaveBeenCalledTimes(digit);
+    }
+    expect(k.keys).toEqual([]);
+  });
+
+  it('also dismisses for fallback digit bindings, but not repeats, text entry or modified keys', () => {
+    const k = setup();
+    k.ui.update((s) => ({ ...s, confirmation: reminder }));
+    k.press(key('Digit1', INPUT));
+    k.press(key('Digit1', BODY, { repeat: true }));
+    k.press(key('Digit1', BODY, { ctrlKey: true }));
+    expect(k.ui.get().confirmation).toBe(reminder);
+    k.press(key('Digit1'));
+    expect(k.keys).toEqual(['Digit1']);
+    expect(k.ui.get().confirmation).toBeUndefined();
+  });
 });
 
 describe('roll reveal and continue', () => {

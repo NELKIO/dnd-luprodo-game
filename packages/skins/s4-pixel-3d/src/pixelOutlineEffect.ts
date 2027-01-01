@@ -52,11 +52,14 @@ uniform mat4 uProjInv;
 
 ${S4_SANITIZE_COLOR_GLSL}
 
-vec3 s4ViewPos( const in vec2 uv ) {
-  float d = readDepth( uv );
-  vec4 p = uProjInv * vec4( uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0 );
-  return abs( p.w ) > 1e-6 ? p.xyz / p.w : vec3( 0.0 );
+// Sparse inverse projection, including the offset of an asymmetric frustum.
+vec3 s4Position( vec2 uv, float depth ) {
+  float z = depth * 2.0 - 1.0;
+  vec2 xy = (uv * 2.0 - 1.0) * vec2(uProjInv[0].x, uProjInv[1].y);
+  vec4 p = uProjInv[2] * z + uProjInv[3];
+  return vec3(xy + p.xy, p.z) / max(p.w, 1e-6);
 }
+vec3 s4ViewPos( vec2 uv ) { return s4Position(uv, readDepth(uv)); }
 
 vec3 s4SafeNorm( const in vec3 v ) {
   float l = length( v );
@@ -72,15 +75,11 @@ void mainImage( const in vec4 inputColor, const in vec2 uv, const in float depth
   }
 
   vec2 t = texelSize;
-  vec3 p00 = s4ViewPos( uv + vec2( -t.x, -t.y ) );
-  vec3 p10 = s4ViewPos( uv + vec2(  0.0, -t.y ) );
-  vec3 p20 = s4ViewPos( uv + vec2(  t.x, -t.y ) );
-  vec3 p01 = s4ViewPos( uv + vec2( -t.x,  0.0 ) );
-  vec3 p11 = s4ViewPos( uv );
-  vec3 p21 = s4ViewPos( uv + vec2(  t.x,  0.0 ) );
-  vec3 p02 = s4ViewPos( uv + vec2( -t.x,  t.y ) );
-  vec3 p12 = s4ViewPos( uv + vec2(  0.0,  t.y ) );
-  vec3 p22 = s4ViewPos( uv + vec2(  t.x,  t.y ) );
+  vec3 p10 = s4ViewPos( uv - vec2( 0.0, t.y ) );
+  vec3 p01 = s4ViewPos( uv - vec2( t.x, 0.0 ) );
+  vec3 p11 = s4Position( uv, depth );
+  vec3 p21 = s4ViewPos( uv + vec2( t.x, 0.0 ) );
+  vec3 p12 = s4ViewPos( uv + vec2( 0.0, t.y ) );
 
   // Внешний силуэт (1 px со стороны ближнего объекта): убираем наклон плоскости по противоположному соседу.
   float dropL = ( p11.z - p01.z ) - max( 0.0, p21.z - p11.z );

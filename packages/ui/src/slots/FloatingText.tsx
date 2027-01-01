@@ -5,10 +5,11 @@
  * — Всплывающие числа урона цветом типа, «Крит!», «Промах», лечение; клик по числу урона раскрывает бросок в журнале.
  */
 import type { StatusChipVM } from '@luprodo/game';
-import type { CSSProperties } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { damageRollInBatch } from '../adapters/rolls';
 import { ArtIcon } from '../components/Art';
+import { Glyph } from '../components/Glyph';
 import { useHudValue, useScale, useSessionValue, useUi } from '../context';
 import type { ContentBundle, EntityId, GameEvent, Vec3 } from '../gameTypes';
 import { useT } from '../i18n/useT';
@@ -214,20 +215,117 @@ export function syncAnchorNode(
   return changed;
 }
 
+type AnchorMap = Map<HTMLElement, AnchorNode>;
+
+// Register once per mounted anchor. The frame loop exclusively owns position
+// and visibility, including the dirty-check state across content changes.
+function Anchor({
+  nodes,
+  entity,
+  yOff,
+  clampTop,
+  children,
+}: {
+  nodes: AnchorMap;
+  entity: EntityId;
+  yOff: number;
+  clampTop?: number;
+  children: ReactNode;
+}) {
+  const { session, worldToScreen } = useUi();
+  const scale = useScale();
+  const bind = useCallback(
+    (el: HTMLSpanElement | null) => {
+      if (!el || !worldToScreen) return;
+      const node: AnchorNode = { el, entity, yOff, translate3d: true, ...(clampTop !== undefined ? { clampTop } : {}) };
+      nodes.set(el, node);
+      const p = session.live.get(entity)?.pos ?? session.getState().entities[entity]?.pos;
+      syncAnchorNode(node, p ? worldToScreen({ x: p.x, y: p.y + yOff, z: p.z }) : null, scale);
+      return () => {
+        nodes.delete(el);
+      };
+    },
+    [nodes, entity, yOff, clampTop, session, scale, worldToScreen],
+  );
+  return (
+    <span
+      className={clampTop === undefined ? 'lp-floats__anchor lp-floats__anchor--pass' : 'lp-floats__anchor'}
+      ref={bind}
+    >
+      {children}
+    </span>
+  );
+}
+
+const WorldBar = memo(function WorldBar({
+  b,
+  nodes,
+  isFocused,
+}: {
+  b: WorldBarVM;
+  nodes: AnchorMap;
+  isFocused: boolean;
+}) {
+  const t = useT();
+  const isHovered = useSessionValue((_, s) => s.input.hover?.entity === b.id, undefined, [b.id]);
+  if (b.hoverOnly && !isHovered) return null;
+  const pct = b.max > 0 ? Math.max(0, Math.min(100, (b.shown / b.max) * 100)) : 0;
+  const tempPct = b.max > 0 && b.temp > 0 ? Math.max(0, Math.min(100, (b.temp / b.max) * 100)) : 0;
+  const showNums = b.inspected || isHovered || isFocused || b.shown < b.max;
+  const cls = [
+    'lp-worldbar',
+    `is-${b.faction}`,
+    b.bloodied ? 'is-bloodied' : '',
+    b.downed ? 'is-downed' : '',
+    b.inspected ? 'is-inspected' : '',
+    isHovered ? 'is-hovered' : '',
+    isFocused ? 'is-focused' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  return (
+    <Anchor nodes={nodes} entity={b.id} yOff={b.height}>
+      <span
+        className={cls}
+        data-world-hp={b.id}
+        style={{ '--wb-pct': `${pct}%`, '--wb-temp': `${tempPct}%` } as CSSProperties}
+      >
+        {(b.concentrating || b.statuses.length > 0) && (
+          <span className="lp-worldbar__marks">
+            {b.concentrating && <Glyph name="concentration" />}
+            {b.statuses.map((st) => (
+              <ArtIcon key={st.instanceId} icon={st.icon} kind={st.statusId} label={t(st.name)} />
+            ))}
+          </span>
+        )}
+        <span className="lp-worldbar__track">
+          <span className="lp-worldbar__trail" />
+          <span className="lp-worldbar__fill" />
+          {b.temp > 0 ? <span className="lp-worldbar__temp" /> : null}
+        </span>
+        {showNums ? (
+          <span className="lp-worldbar__num lp-num">
+            {b.shown}/{b.max}
+          </span>
+        ) : null}
+      </span>
+    </Anchor>
+  );
+});
+
 export function FloatingText(_: SlotProps) {
   const { session, worldToScreen, onRenderedFrame, setFocusRoll, setWindows } = useUi();
   const scale = useScale();
   const t = useT();
   const [items, setItems] = useState<FloatItem[]>([]);
   const [pulseFocus, setPulseFocus] = useState<{ entity: EntityId; seq: number } | null>(null);
-  const nodes = useRef(new Map<string, AnchorNode>());
+  const [nodes] = useState<AnchorMap>(() => new Map());
   const tRef = useRef(t);
   tRef.current = t;
   const seq = useRef(0);
   const pulseSeq = useRef(0);
 
   // Живой список полос HP (все враги + союзники в бою или при ранении/осмотре).
-  const hovered = useSessionValue((_, s) => s.input.hover?.entity);
   const worldState = useHudValue((vm, s) => {
     const st = s.getState();
     const inCombat = st.mode === 'combat';
@@ -345,9 +443,9 @@ export function FloatingText(_: SlotProps) {
       raf = 0;
       if (!active) return;
       if (typeof document !== 'undefined' && document.hidden) return;
-      if (nodes.current.size > 0) {
+      if (nodes.size > 0) {
         poses.clear();
-        for (const entry of nodes.current.values()) {
+        for (const entry of nodes.values()) {
           if (!poses.has(entry.entity)) poses.set(entry.entity, pos(entry.entity));
           const p = poses.get(entry.entity);
           if (!p) {
@@ -391,27 +489,9 @@ export function FloatingText(_: SlotProps) {
       if (raf !== 0) cancelAnimationFrame(raf);
       if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisChange);
     };
-  }, [worldToScreen, onRenderedFrame, scale, session]);
+  }, [worldToScreen, onRenderedFrame, scale, session, nodes]);
 
   if (!worldToScreen) return null;
-
-  const initialPos = (entity: EntityId, yOff: number, clampTop?: number): CSSProperties | undefined => {
-    const p = session.live.get(entity)?.pos ?? session.getState().entities[entity]?.pos;
-    if (!p) return undefined;
-    const s = worldToScreen({ x: p.x, y: p.y + yOff, z: p.z });
-    const rawY = roundHalf(s.y / scale);
-    const y = clampTop !== undefined ? Math.max(clampTop, rawY) : rawY;
-    return {
-      transform: `translate3d(${roundHalf(s.x / scale)}px, ${y}px, 0)`,
-      visibility: s.visible ? 'visible' : 'hidden',
-    };
-  };
-
-  const bind = (key: string, entity: EntityId, yOff: number, clampTop?: number) => (el: HTMLElement | null) => {
-    if (el)
-      nodes.current.set(key, { el, entity, yOff, translate3d: true, ...(clampTop !== undefined ? { clampTop } : {}) });
-    else nodes.current.delete(key);
-  };
 
   const beaconEntity = pulseFocus?.entity ?? worldState.inspected;
   const beaconPulsing = !!pulseFocus && pulseFocus.entity === beaconEntity;
@@ -420,79 +500,25 @@ export function FloatingText(_: SlotProps) {
   return (
     <div className="lp-floats" aria-hidden>
       {beaconEntity && beaconLife !== 'dead' ? (
-        <span
+        <Anchor
           key={`beacon-${beaconEntity}-${beaconPulsing ? pulseFocus.seq : 'steady'}`}
-          className="lp-floats__anchor lp-floats__anchor--pass"
-          style={initialPos(beaconEntity, FEET_HEIGHT)}
-          ref={bind(`beacon|${beaconEntity}`, beaconEntity, FEET_HEIGHT)}
+          nodes={nodes}
+          entity={beaconEntity}
+          yOff={FEET_HEIGHT}
         >
           <span
             className={`lp-focus-beacon ${beaconPulsing ? 'is-pulsing' : 'is-steady'}`}
             data-focus-beacon={beaconEntity}
           />
-        </span>
+        </Anchor>
       ) : null}
 
-      {worldState.bars.map((b) => {
-        const isHovered = b.id === hovered;
-        if (b.hoverOnly && !isHovered) return null;
-        const pct = b.max > 0 ? Math.max(0, Math.min(100, (b.shown / b.max) * 100)) : 0;
-        const tempPct = b.max > 0 && b.temp > 0 ? Math.max(0, Math.min(100, (b.temp / b.max) * 100)) : 0;
-        const isFocused = pulseFocus?.entity === b.id;
-        const showNums = b.inspected || isHovered || isFocused || b.shown < b.max;
-        const cls = [
-          'lp-worldbar',
-          `is-${b.faction}`,
-          b.bloodied ? 'is-bloodied' : '',
-          b.downed ? 'is-downed' : '',
-          b.inspected ? 'is-inspected' : '',
-          isHovered ? 'is-hovered' : '',
-          isFocused ? 'is-focused' : '',
-        ]
-          .filter(Boolean)
-          .join(' ');
-        return (
-          <span
-            key={`bar-${b.id}`}
-            className="lp-floats__anchor lp-floats__anchor--pass"
-            style={initialPos(b.id, b.height)}
-            ref={bind(`bar|${b.id}`, b.id, b.height)}
-          >
-            <span
-              className={cls}
-              data-world-hp={b.id}
-              style={{ '--wb-pct': `${pct}%`, '--wb-temp': `${tempPct}%` } as CSSProperties}
-            >
-              {(b.concentrating || b.statuses.length > 0) && (
-                <span className="lp-worldbar__marks">
-                  {b.concentrating && '◆'}
-                  {b.statuses.map((st) => (
-                    <ArtIcon key={st.instanceId} icon={st.icon} kind={st.statusId} label={t(st.name)} />
-                  ))}
-                </span>
-              )}
-              <span className="lp-worldbar__track">
-                <span className="lp-worldbar__trail" />
-                <span className="lp-worldbar__fill" />
-                {b.temp > 0 ? <span className="lp-worldbar__temp" /> : null}
-              </span>
-              {showNums ? (
-                <span className="lp-worldbar__num lp-num">
-                  {b.shown}/{b.max}
-                </span>
-              ) : null}
-            </span>
-          </span>
-        );
-      })}
+      {worldState.bars.map((b) => (
+        <WorldBar key={b.id} b={b} nodes={nodes} isFocused={pulseFocus?.entity === b.id} />
+      ))}
 
       {items.map((it) => (
-        <span
-          key={it.id}
-          className="lp-floats__anchor"
-          style={initialPos(it.entity, FLOAT_HEIGHT, 64)}
-          ref={bind(`float${it.id}|${it.entity}`, it.entity, FLOAT_HEIGHT, 64)}
-        >
+        <Anchor key={it.id} nodes={nodes} entity={it.entity} yOff={FLOAT_HEIGHT} clampTop={64}>
           <button
             type="button"
             tabIndex={-1}
@@ -513,7 +539,7 @@ export function FloatingText(_: SlotProps) {
             {it.note ? <span className="lp-float__note">{it.note}</span> : null}
             <span className="lp-float__text">{it.text}</span>
           </button>
-        </span>
+        </Anchor>
       ))}
     </div>
   );

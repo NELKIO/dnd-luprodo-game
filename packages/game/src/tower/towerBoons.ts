@@ -9,7 +9,7 @@ import {
   nextU32,
   rest,
 } from '@luprodo/rules';
-import { buildCreatureTemplate } from '../creator/builder';
+import { buildCreatureTemplate, MAGIC_ITEM_OPTIONS } from '../creator/builder';
 import { advanceTowerHero, ascentLevel, POTION, type TowerHero, type TowerRunState, towerContent } from './towerRun';
 
 export const TOWER_BOONS = {
@@ -65,6 +65,10 @@ function restoreSlots(resources: Creature['resources'], count: number) {
     count -= gain;
   }
 }
+function canGrantPanacea(hero: TowerHero) {
+  const items = hero.draft.magicItems ?? [];
+  return !items.includes('potionOfSuperiorHealing') && items.length < MAGIC_ITEM_OPTIONS.length;
+}
 function brew(hero: TowerHero, amount: number) {
   for (let i = 0; i < amount && hero.draft.consumables.length < 20; i++) hero.draft.consumables.push(POTION);
 }
@@ -75,7 +79,7 @@ export function towerBoonChoices(run: TowerRunState): TowerBoonId[] {
   const rng = createRng(`${run.seed}:boons:${run.floor}`);
   const casters = run.party.some((h) => h.resources.spellSlot);
   const candidates = (Object.keys(TOWER_BOONS) as TowerBoonId[]).filter((id) => {
-    if (id === 'panacea') return run.party.some((h) => !h.draft.magicItems?.includes('potionOfSuperiorHealing'));
+    if (id === 'panacea') return run.party.some(canGrantPanacea);
     if (id === 'elixir') return run.party.some((h) => h.draft.consumables.length < 20);
     if (id === 'heart' || id === 'ward' || id === 'valor') return true;
     if (id === 'phoenix') return run.party.some((h) => h.hp < h.maxHp || h.hitDiceSpent > 0);
@@ -107,9 +111,10 @@ export function chooseTowerBoon(run: TowerRunState, id: TowerBoonId, content: Co
         hero.hp += 8;
         break;
       case 'panacea':
-        hero.draft.magicItems ??= [];
-        if (!hero.draft.magicItems.includes('potionOfSuperiorHealing'))
+        if (canGrantPanacea(hero)) {
+          hero.draft.magicItems ??= [];
           hero.draft.magicItems.push('potionOfSuperiorHealing');
+        }
         break;
       case 'elixir':
         brew(hero, 3);
@@ -212,6 +217,11 @@ export function chooseTowerShrine(run: TowerRunState, choice: ShrineChoice, cont
   const next = structuredClone(run);
   if (choice === 'rest') shortRest(next, content);
   for (const hero of next.party) {
+    // Each new seven-floor cycle clears temporary consequences, never permanent Wish loss.
+    if (next.floor % 7 === 0) {
+      delete hero.wishStress;
+      delete hero.divineInterventionCooldown;
+    }
     if (choice === 'brew') brew(hero, 2);
     if (choice === 'ritual') restoreSlots(hero.resources, 2);
     if (next.startLevel === 'ascending') {

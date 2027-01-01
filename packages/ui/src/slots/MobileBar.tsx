@@ -26,18 +26,22 @@ export function MobileBar({ tools, ...props }: SlotProps & { tools?: ReactNode }
   const open = !!useUiState((s) => s.windows.mobileParty);
   const setOpen = (mobileParty: boolean) => setWindows((w) => ({ ...w, mobileParty }));
   useEffect(() => () => setWindows((w) => (w.mobileParty ? { ...w, mobileParty: false } : w)), [setWindows]);
-  const { combat, member, vision, objects, linked, level } = useHudValue((vm, s) => {
-    const snap = s.input.snapshot();
-    const party = vm.party();
-    return {
-      combat: s.getState().mode === 'combat',
-      member: actor ? vm.portrait(actor) : null,
-      vision: !!snap.visionOverlay,
-      objects: snap.showInteractables,
-      linked: !!actor && party.groups.some((g) => g.includes(actor) && g.length > 1),
-      level: party.members.some((m) => m.levelUp),
-    };
-  });
+  const { combat, member, vision, objects, linked, level } = useHudValue(
+    (vm, s) => {
+      const snap = s.input.snapshot();
+      const party = vm.party();
+      return {
+        combat: s.getState().mode === 'combat',
+        member: actor ? vm.portrait(actor) : null,
+        vision: !!snap.visionOverlay,
+        objects: snap.showInteractables,
+        linked: !!actor && party.groups.some((g) => g.includes(actor) && g.length > 1),
+        level: party.members.some((m) => m.levelUp),
+      };
+    },
+    undefined,
+    [actor],
+  );
   const close = () => setOpen(false);
   const sight = (
     <Tool icon="eye" label={t('ui.touch.vision')} active={vision} onClick={() => input.setVisionOverlay?.(!vision)} />

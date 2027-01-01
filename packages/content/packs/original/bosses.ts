@@ -206,7 +206,7 @@ export const bosses: CreatureTemplate[] = [
     actions: ['infernalFlurry', 'abyssalFork', 'barbedTail', 'hurlFlame', 'harm', 'summonFiend', ...common],
     reactions: ['opportunityAttack'],
     modelKey: 'proc:hornedAbyssalFiend',
-    portrait: 'iron-king',
+    portrait: 'horned-abyssal-fiend',
   }),
   A.creature('arcaneArchon', {
     ...basic,
@@ -224,7 +224,7 @@ export const bosses: CreatureTemplate[] = [
     actions: ['twinLances', 'radiantLance', 'heal', 'sunbeam', 'bladeBarrier', 'flameStrike', ...common],
     reactions: ['opportunityAttack', 'counterspell'],
     modelKey: 'proc:arcaneArchon',
-    portrait: 'arch-cleric',
+    portrait: 'arcane-archon',
   }),
   A.creature('archmageOfEclipse', {
     ...basic,
@@ -253,7 +253,7 @@ export const bosses: CreatureTemplate[] = [
     ],
     reactions: ['shield', 'counterspell'],
     modelKey: 'proc:archmageOfEclipse',
-    portrait: 'dark-archmage',
+    portrait: 'archmage-of-eclipse',
   }),
   A.creature('titanIronGolem', {
     ...basic,
@@ -272,6 +272,6 @@ export const bosses: CreatureTemplate[] = [
     actions: ['titanBarrage', 'titanSlam', 'titanHurl', 'poisonBreath', ...common],
     reactions: ['opportunityAttack'],
     modelKey: 'proc:titanIronGolem',
-    portrait: 'spellbreaker-knight',
+    portrait: 'titan-iron-golem',
   }),
 ];

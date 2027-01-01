@@ -500,7 +500,14 @@ describe('Wave 4B • Stage 2 feature contracts', () => {
     });
     foe.actions.push(burn.id);
     giveTurn(state, foe.id, content);
-    const ev = act(state, content, { actor: foe.id, action: burn.id, targets: { entities: [actor] } });
+    const ask = structuredClone(state);
+    ask.entities.ally = fighter('ally', 'duel.fighter', v(0, 0, 2));
+    ask.entities.bystander = { ...ask.entities.ally, id: 'bystander', faction: 'neutral' };
+    need(ask.entities[actor]).reactionPolicy.energyRedirection = 'ask';
+    const cmdBurn = { actor: foe.id, action: burn.id, targets: { entities: [actor] } };
+    act(ask, content, cmdBurn);
+    expect(ask.pendingReaction?.options).toEqual([`fire:${foe.id}`]);
+    const ev = act(state, content, cmdBurn);
     expect(eventsOf(ev, 'reactionUsed')).toMatchObject([{ reaction: 'energyRedirection', who: actor, target: foe.id }]);
     expect(eventsOf(ev, 'damage').map((x) => [x.target, x.type, x.amount])).toEqual([
       [actor, 'fire', 10],
@@ -564,7 +571,7 @@ describe('Wave 4B • Stage 2 feature contracts', () => {
     const s = step(exploration(state), { t: 'rest', kind: 'long' });
     expect(at(s).resources.spellSlot?.byLevelMax?.[3]).toBe(3);
   });
-  it('casts Divine Intervention Wish without a slot, applying stress and a separate 2d4 rest cooldown', () => {
+  it('casts Divine Intervention Wish without a slot or stress, applying a 2d4 rest cooldown', () => {
     const { hero, foe, state, content, step } = fixture('cleric', 20);
     hero.resources.divineIntervention = { current: 1, max: 1 };
     hero.hp.current = 20;
@@ -574,7 +581,7 @@ describe('Wave 4B • Stage 2 feature contracts', () => {
     act(state, content, { actor, action: 'divineIntervention', variant: 'wish' });
     expect(hero.hp.current).toBe(200);
     expect(hero.divineInterventionCooldown).toBe(8);
-    expect(hero.wishStress?.strengthDays).toBe(8);
+    expect(hero.wishStress).toBeUndefined();
     expect(hero.resources.divineIntervention.current).toBe(0);
     const s = step(exploration(state), { t: 'rest', kind: 'long' });
     expect(at(s).divineInterventionCooldown).toBe(7);

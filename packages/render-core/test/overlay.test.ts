@@ -1,5 +1,4 @@
-import type { OverlayState } from '@luprodo/game';
-import { createMockSession } from '@luprodo/game';
+import { createMockSession, createSession, type InputMode, type OverlayState } from '@luprodo/game';
 import type { AoeShape, Vec3 } from '@luprodo/rules';
 import { groundHeightAt, inArea } from '@luprodo/rules';
 import * as THREE from 'three';
@@ -9,7 +8,7 @@ import { highlightSlots } from '../src/overlay/highlights';
 import { createOverlayLayer } from '../src/overlay/layer';
 import { buildRibbon, createPathSamples, pointAtDistance, samplePath, splitDistance } from '../src/overlay/path';
 import { DEFAULT_OVERLAY_STYLE, mergeOverlayStyle, OVERLAY_STYLES } from '../src/overlay/style';
-import { buildSurfaceArrays } from '../src/overlay/surface';
+import { buildSurfaceArrays, createSurfaceGeometry } from '../src/overlay/surface';
 import { MINI, rng } from './fixtures';
 
 const v = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
@@ -77,6 +76,25 @@ describe('путь: ресемплинг, драпировка, граница �
 });
 
 describe('поверхность декалей', () => {
+  it('fits the decal to every rendered tread rather than clipping into the staircase slope', () => {
+    const g = createSurfaceGeometry(MINI);
+    const p = g.getAttribute('position');
+    const index = g.getIndex() as THREE.BufferAttribute;
+    const heights = new Set<number>();
+    let area = 0;
+    for (let i = 0; i < index.count; i += 6) {
+      const a = index.getX(i),
+        b = index.getX(i + 2);
+      if (p.getX(a) >= 1 || p.getZ(a) < 2 || p.getZ(a) >= 6) continue;
+      expect(p.getY(a)).toEqual(p.getY(b));
+      heights.add(p.getY(a));
+      area += (p.getX(b) - p.getX(a)) * (p.getZ(b) - p.getZ(a));
+    }
+    expect([...heights]).toEqual(Array.from({ length: 12 }, (_, i) => (i + 1) / 4));
+    expect(area).toBeCloseTo(4);
+    g.dispose();
+  });
+
   it('квады по верху клеток: высоты = groundHeightAt, верх колонны — не «пол», клетка бочки — пол', () => {
     const a = buildSurfaceArrays(MINI);
     expect(a.positions.length).toBe(MINI.cols * MINI.rows * 12);
@@ -103,7 +121,49 @@ describe('поверхность декалей', () => {
   });
 });
 
-describe('AoE: шейдерная формула совпадает с `inArea` из правил', () => {
+describe('AoE: terrain projection and rules footprints', () => {
+  it('wraps Moonbeam over a lower landing without ignoring its upper limit or projecting down a storey', () => {
+    const u = aoeUniforms({ shape: 'cylinder', origin: v(3, 1.5, 3), size: 1.5, width: 12, valid: true, affected: [] });
+    expect(aoeMeasure(u, v(4, 0, 3))).toBeCloseTo(0.5);
+    expect(aoeMeasure(u, v(4, -1, 3))).toBeLessThan(0);
+    expect(aoeMeasure(u, v(4, 14, 3))).toBeLessThan(0);
+  });
+
+  it.each(['line', 'cone'] as const)(
+    'projects a tilted %s continuously from the caster to the upper landing',
+    (shape) => {
+      const u = aoeUniforms({
+        shape,
+        origin: v(0.5, 1, 1),
+        sampleHeight: 1,
+        dir: v(0, 3, 6),
+        size: 9,
+        valid: true,
+        affected: [],
+      });
+      for (let z = 1.25; z <= 7; z += 0.25) {
+        expect(aoeMeasure(u, v(0.5, groundHeightAt(MINI, 0.5, z), z))).toBeGreaterThan(0);
+        expect(aoeMeasure(u, v(0.5, 0, z))).toBeGreaterThan(0);
+      }
+      expect(aoeMeasure(u, v(2, 0, 2))).toBeLessThan(0);
+    },
+  );
+
+  it('projects a chest-height Lightning Bolt onto the floor without coloring a higher ledge', () => {
+    const u = aoeUniforms({
+      shape: 'line',
+      origin: v(0, 0.9, 0),
+      sampleHeight: 0.9,
+      dir: v(0, 0, 1),
+      size: 30,
+      width: 1.5,
+      valid: true,
+      affected: [],
+    });
+    expect(aoeMeasure(u, v(0, 0, 12))).toBeCloseTo(0.75);
+    expect(aoeMeasure(u, v(0.8, 0, 12))).toBeLessThan(0);
+    expect(aoeMeasure(u, v(0, 2, 12))).toBeLessThan(0);
+  });
   const cases: { shape: AoeShape; dir?: Vec3; size: number; width?: number }[] = [
     { shape: 'sphere', size: 6 },
     { shape: 'emanation', size: 3 },
@@ -123,16 +183,17 @@ describe('AoE: шейдерная формула совпадает с `inArea` 
       const rand = rng(c.size * 31 + c.shape.length);
       let inside = 0;
       for (let k = 0; k < 4000; k++) {
-        const dy = [-1, 0, 0.5, 2, 4][k % 5] as number;
+        const dy = (c.shape === 'line' || c.shape === 'cone' ? [-1, 0, 0.5, 1, 1.5] : [-1, 0, 0.5, 2, 4])[
+          k % 5
+        ] as number;
         const p = v(origin.x + (rand() * 2 - 1) * 14, origin.y + dy, origin.z + (rand() * 2 - 1) * 14);
         const m = aoeMeasure(u, p);
         if (Math.abs(m) < 0.03) continue; // полоса края — неоднозначна для сравнения
-        if (c.shape === 'line') {
-          // Вертикальное ограничение сечения шейдер режет с допуском 2 см — полосу допуска пропускаем.
-          const up = (p.x - origin.x) * u.u.x + (p.y - origin.y) * u.u.y + (p.z - origin.z) * u.u.z;
-          if (Math.abs(Math.abs(up) - u.width / 2) < 0.03) continue;
-        }
-        const ref = inArea(c.shape, origin, c.dir, c.size, c.width, p);
+        // Ground decals preserve the horizontal footprint of the rules volume.
+        const beam = c.shape === 'line' || c.shape === 'cone';
+        const direction = beam && c.dir ? { ...c.dir, y: 0 } : c.dir;
+        const point = beam || (c.shape === 'cylinder' && dy < 0) ? { ...p, y: origin.y } : p;
+        const ref = inArea(c.shape, origin, direction, c.size, c.width, point);
         expect(m > 0, `${JSON.stringify(p)} m=${m}`).toBe(ref);
         if (ref) inside++;
       }
@@ -142,6 +203,163 @@ describe('AoE: шейдерная формула совпадает с `inArea` 
 
   it('нет направления у конуса — пустая область (как в правилах)', () => {
     expect(aoeUniforms({ shape: 'cone', origin: v(0, 0, 0), size: 5, valid: true, affected: [] }).size).toBe(-1);
+  });
+});
+
+describe('spell previews from the current input choice', () => {
+  // Use the shipped definitions: the small mock bundle predates point-targeted Spiritual Weapon.
+  const session = createSession({ autoAi: false });
+  const content = session.content;
+  session.dispose();
+  const from = v(1, 0, 1);
+  const at = v(6, 1, 1);
+  const base: OverlayState = { selection: [], markers: [], highlights: [], rangeRings: [] };
+  const marker = { at, kind: 'jumpArc' as const };
+  function setup() {
+    const input: { mode: InputMode } = { mode: { kind: 'select' } };
+    const live = {
+      get: (id: string) => (id === 'caster' ? { pos: from, facing: 0, moving: false, progress: 1 } : undefined),
+    };
+    let reduced = false;
+    const layer = createOverlayLayer(
+      { scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera() },
+      MINI,
+      mergeOverlayStyle(DEFAULT_OVERLAY_STYLE, { aoe: { pulse: 0.35 } }),
+      {
+        targeting: { content, input, live },
+        reducedMotion: () => reduced,
+      },
+    );
+    const mesh = (name: string) =>
+      layer.group.getObjectByName(`overlay.${name}`) as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+    const instances = (name: string) =>
+      layer.group.getObjectByName(`overlay.${name}`) as THREE.InstancedMesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+    function aim(action: string, targeting: 'point' | 'area', variant?: string) {
+      input.mode = {
+        kind: 'targeting',
+        choice: { action, variant },
+        actor: 'caster',
+        picked: [],
+        needed: 1,
+        targeting,
+      };
+    }
+    return {
+      layer,
+      aim,
+      mesh,
+      instances,
+      reduce: () => {
+        reduced = true;
+      },
+      input,
+    };
+  }
+
+  it('distinguishes spell tones, keeps invalid colors separate and restores the active skin on a neutral action', () => {
+    const { layer, aim, mesh, reduce } = setup();
+    const area = mesh('aoe').material.uniforms;
+    const aoe = { shape: 'sphere' as const, size: 2, valid: true, origin: at, affected: [] };
+    const color = (action: string) => {
+      aim(action, 'area');
+      layer.set({ ...base, aoe });
+      return area.uFill?.value.getHexString();
+    };
+    const tones = ['fireball', 'coneOfCold', 'lightningBolt', 'moonbeam', 'web', 'throwPotion'].map(color);
+    expect(tones).toEqual(['ff711e', '52defc', '6e92ff', 'ffd652', 'b175fa', '5cedb3']);
+    expect(color('iceStorm')).toBe(tones[1]);
+    aim('breathWeapon', 'area', 'lightning');
+    layer.set({ ...base, aoe });
+    expect(area.uFill?.value.getHexString()).toBe(tones[2]);
+    expect(color('meteorSwarm')).toBe(tones[0]);
+    layer.set({ ...base, aoes: [aoe, { ...aoe, origin: from, valid: false }] });
+    expect(area.uPlacedCount?.value).toBe(1);
+    expect(area.uValid?.value).toBe(0);
+    expect(area.uInvalid?.value.getHexString()).toBe('9a9a9a');
+    expect(area.uPulse?.value).toBe(0.35);
+    layer.update(0.25);
+    reduce();
+    layer.update(0.5);
+    expect(area.uTime?.value).toBe(0.25);
+    layer.setStyle(mergeOverlayStyle(OVERLAY_STYLES.pixel, { aoe: { edge: '#855b3e' } }));
+    expect(area.uPulse?.value).toBe(0);
+    expect(area.uFill?.value.getHexString()).toBe(tones[0]);
+    expect(area.uEdge?.value.getHexString()).toBe('88411e');
+    expect(color('shatter')).toBe('ff9933');
+    expect(area.uEdge?.value.getHexString()).toBe('855b3e');
+    layer.dispose();
+  });
+
+  it('arcs from the live caster or walk destination, retains warning markers and hides invalid or cancelled previews', () => {
+    const { layer, aim, mesh, instances, input } = setup();
+    const arc = instances('teleportArc');
+    const markers = instances('markers');
+    const sigil = mesh('sigil');
+    const uniforms = sigil.material.uniforms;
+    const original = { ...base, markers: [marker, { kind: 'invalid' as const, at: from }] };
+    aim('mistyStep', 'point');
+    layer.set(original);
+    layer.setHints({ highGround: { at: from } });
+    expect(original.markers).toHaveLength(2);
+    expect(markers.count).toBe(1);
+    expect(sigil.visible && arc.visible).toBe(true);
+    expect(uniforms.uSummon?.value).toBe(false);
+    expect(uniforms.uInk?.value.getHexString()).toBe('7df2ff');
+    expect(uniforms.uTarget?.value.toArray()).toEqual([6, 1, 1, 0.62]);
+    const dot = (i: number) => {
+      const m = new THREE.Matrix4();
+      arc.getMatrixAt(i, m);
+      return new THREE.Vector3().setFromMatrixPosition(m);
+    };
+    expect(arc.count).toBeGreaterThan(10);
+    expect(dot(0).x).toBeCloseTo(from.x + (at.x - from.x) / (arc.count + 1));
+    expect(dot(Math.floor(arc.count / 2)).y).toBeGreaterThan(at.y);
+    expect(dot(arc.count - 1).x).toBeLessThan(at.x);
+    aim('dimensionDoor', 'point');
+    layer.set({ ...original, path: { points: [from, v(4, 0, 1)], total: 3, reachableUpTo: 1, warnOA: [] } });
+    expect(dot(0).x).toBeGreaterThan(4);
+    layer.set({ ...base, markers: [{ kind: 'invalid', at }] });
+    expect([arc.visible, sigil.visible, markers.count]).toEqual([false, false, 1]);
+    aim('jump', 'point');
+    layer.set({ ...base, markers: [marker] });
+    expect([arc.visible, sigil.visible, markers.count]).toEqual([false, false, 1]);
+    input.mode = { kind: 'select' };
+    layer.set(base);
+    expect([arc.visible, sigil.visible, markers.count]).toEqual([false, false, 0]);
+    let released = 0;
+    for (const resource of [sigil.material, arc.geometry, arc.material])
+      resource.addEventListener('dispose', () => released++);
+    layer.dispose();
+    expect(released).toBe(3);
+    expect([arc.parent, sigil.parent]).toEqual([null, null]);
+  });
+
+  it('sizes golden summon runes by the creature footprint or the aimed Blade variant without drawing a trajectory', () => {
+    const { layer, aim, mesh, instances } = setup();
+    const sigil = mesh('sigil');
+    const uniforms = sigil.material.uniforms;
+    expect(sigil.geometry).toBe(mesh('aoe').geometry);
+    for (const [action, radius, variant] of [
+      ['spiritualWeapon', 0.5],
+      ['summonElemental', 0.5],
+      ['guardianOfFaith', 1],
+      ['bladeOfDisaster', 1.5, 'aim'],
+    ] as const) {
+      aim(action, 'point', variant);
+      layer.set({ ...base, markers: [marker] });
+      expect(sigil.visible, action).toBe(true);
+      expect(uniforms.uTarget?.value.w).toBe(radius);
+      expect(uniforms.uSummon?.value).toBe(true);
+      expect(uniforms.uInk?.value.getHexString()).toBe('ffd86b');
+      expect(mesh('teleportArc').visible).toBe(false);
+      expect(instances('markers').count).toBe(0);
+    }
+    expect(uniforms.uPulse?.value).toBe(0.35);
+    layer.setStyle(OVERLAY_STYLES.pixel);
+    expect(uniforms.uPulse?.value).toBe(0);
+    layer.set(base);
+    expect(sigil.visible).toBe(false);
+    layer.dispose();
   });
 });
 
@@ -220,6 +438,47 @@ describe('слой оверлеев на данных MockSession (без WebGL)
 });
 
 describe('set() и подсказки', () => {
+  it('keeps four independent meteor footprints and all four caster rings, then clears prior impacts', () => {
+    const layer = createOverlayLayer(
+      { scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera() },
+      MINI,
+      DEFAULT_OVERLAY_STYLE,
+    );
+    const aoes = [1, 2, 3, 4].map((x) => ({
+      shape: 'sphere' as const,
+      size: 12,
+      origin: v(x, 0, 1),
+      valid: x !== 4,
+      affected: [],
+    }));
+    const rangeRings = [3, 6, 9, 12].map((radius) => ({ kind: 'action' as const, radius, center: v(4, 0, 4) }));
+    const base: OverlayState = { selection: [], markers: [], highlights: [], rangeRings };
+    const material = (name: string) =>
+      (layer.group.getObjectByName(`overlay.${name}`) as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>)
+        .material;
+    const area = material('aoe').uniforms,
+      rings = material('rings').uniforms;
+    layer.set({ ...base, aoe: aoes.at(-1), aoes });
+    expect(area.uPlacedCount?.value).toBe(3);
+    expect(area.uPlaced?.value.map((p: THREE.Vector4) => p.toArray())).toEqual([
+      [1, 0, 1, 12],
+      [2, 0, 1, 12],
+      [3, 0, 1, 12],
+    ]);
+    expect(area.uOrigin?.value.toArray()).toEqual([4, 0, 1]);
+    expect(area.uValid?.value).toBe(0);
+    expect(rings.uRingCount?.value).toBe(4);
+    expect(rings.uRings?.value.map((r: THREE.Vector4) => r.toArray())).toEqual(
+      rangeRings.map(({ radius }) => [4, 0, 4, radius]),
+    );
+    layer.set({ ...base, aoes: aoes.slice(0, 2) });
+    expect(area.uPlacedCount?.value).toBe(1);
+    expect(area.uOrigin?.value.x).toBe(2);
+    layer.set({ ...base, aoe: aoes[0] });
+    expect(area.uPlacedCount?.value).toBe(0);
+    layer.dispose();
+  });
+
   it('draws the bell, chalk, and translucent fork independently and disposes their resources', () => {
     const layer = createOverlayLayer(
       { scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera() },

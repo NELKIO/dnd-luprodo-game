@@ -113,7 +113,19 @@ export function usableItems(s: GameState, c: Creature, content: ContentBundle) {
 export function actionRange(s: GameState, c: Creature, def: ActionDef, content: ContentBundle) {
   const w = weaponFor(s, c, def, content);
   const t = def.targeting;
-  const long = t.type === 'area' ? toMeters(t.range ?? t.size) : rangeFor(s, c, def, w, content);
+  let long = t.type === 'area' ? toMeters(t.range ?? t.size) : rangeFor(s, c, def, w, content);
+  // Point-origin areas use a separate range check in validateAction. A variant
+  // that already extended the distance must not get Distant Spell a second time.
+  if (
+    t.type === 'area' &&
+    t.range &&
+    def.spell &&
+    c.statuses.some((status) => status.statusId === 'distantSpellReady')
+  ) {
+    const base = content.actions[def.id]?.targeting;
+    const original = base?.type === 'area' || base?.type === 'point' ? base.range : undefined;
+    if (!original || long <= toMeters(original) + EPS) long *= 2;
+  }
   return { long, normal: w.def?.weapon?.rangeNormal ? toMeters(w.def.weapon.rangeNormal) : long };
 }
 /** Declaration without a target checks economy, grants, swaps, conditions and costs, not cursor position. */

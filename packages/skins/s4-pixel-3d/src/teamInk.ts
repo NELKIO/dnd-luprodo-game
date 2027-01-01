@@ -1,5 +1,5 @@
 import type { GameSession } from '@luprodo/game';
-import { isStealthStatus, type Scene3D } from '@luprodo/scene3d';
+import { compileMaterials, isStealthStatus, PROP_PROXY_LAYER, type Scene3D } from '@luprodo/scene3d';
 import { BlendFunction, Effect, EffectAttribute } from 'postprocessing';
 import * as THREE from 'three';
 
@@ -124,6 +124,18 @@ export class TeamInk extends Effect {
     }
     return mat;
   }
+  /** The ink pass renders without the world lights/fog. Prime both dye
+   * programs against that exact scene rather than the main render pass. */
+  warmup(renderer: THREE.WebGLRenderer, templates: THREE.Group) {
+    const skin = templates.children.find((o): o is THREE.SkinnedMesh => o instanceof THREE.SkinnedMesh);
+    if (!skin) return;
+    const dye = this.dye(0, true);
+    const batch = new THREE.Group();
+    const skinned = new THREE.SkinnedMesh(skin.geometry, dye);
+    skinned.bind(skin.skeleton, skin.bindMatrix);
+    batch.add(new THREE.Mesh(skin.geometry, dye), skinned);
+    return compileMaterials(renderer, batch, this.cam, this.batch);
+  }
   override update(renderer: THREE.WebGLRenderer, inputBuffer: THREE.WebGLRenderTarget, dt = 0) {
     if (Number.isFinite(dt) && dt > 0) this.elapsed += dt;
     if (!this.enabled) {
@@ -156,6 +168,7 @@ export class TeamInk extends Effect {
     if (input.hover?.prop) this.highlightedProps.add(input.hover.prop);
 
     const oldTarget = renderer.getRenderTarget();
+    const layers = this.cam.layers.mask;
     renderer.getClearColor(this.clear);
     const alpha = renderer.getClearAlpha();
     const auto = renderer.autoClear;
@@ -215,8 +228,10 @@ export class TeamInk extends Effect {
       renderer.setRenderTarget(this.mask);
       renderer.setClearColor(0, 0);
       renderer.clear();
+      this.cam.layers.enable(PROP_PROXY_LAYER);
       renderer.render(this.batch, this.cam);
     } finally {
+      this.cam.layers.mask = layers;
       while (list.length) (list.pop() as THREE.Mesh).material = this.saved.pop() as THREE.Mesh['material'];
       renderer.setClearColor(this.clear, alpha);
       renderer.setRenderTarget(oldTarget);

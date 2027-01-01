@@ -88,9 +88,70 @@ export function buildSurfaceArrays(map: CompiledMap): SurfaceArrays {
   return { positions, floor, index };
 }
 
+/** Shared with scene3d's procedural stair mesh and fitted carpets. */
+export const stairCount = (height: number, riser = 0.25) => Math.max(1, Math.round(height / riser));
+
+/**
+ * The navigation surface is a slope, up to a full riser below the visible steps.
+ * Replace just those cells with flat treads for the GPU; keep the indexed 4-vertex
+ * cell layout of the source arrays intact for highlights and height queries.
+ */
+function fitTreads(map: CompiledMap, a: SurfaceArrays): SurfaceArrays {
+  const { cell, brushes } = map.def;
+  const treads: number[] = [];
+  const replaced = new Set<number>();
+  for (const { kind, min, max, rotY = 0 } of brushes) {
+    if (kind !== 'stairs') continue;
+    const turn = ((rotY % 360) + 360) % 360;
+    const alongX = turn === 90 || turn === 270;
+    const axis = alongX ? 'x' : 'z';
+    const count = stairCount(max.y - min.y);
+    const run = (max[axis] - min[axis]) / count;
+    for (let step = 0; step < count; step++) {
+      const from = min[axis] + step * run;
+      const to = from + run;
+      const y = min.y + ((turn >= 180 ? count - step : step + 1) * (max.y - min.y)) / count;
+      const x0 = alongX ? from : min.x,
+        x1 = alongX ? to : max.x;
+      const z0 = alongX ? min.z : from,
+        z1 = alongX ? max.z : to;
+      // A wall, pillar or higher platform can interrupt a staircase.
+      for (let r = Math.max(0, Math.floor(z0 / cell)); r < Math.min(map.rows, z1 / cell); r++) {
+        for (let c = Math.max(0, Math.floor(x0 / cell)); c < Math.min(map.cols, x1 / cell); c++) {
+          const i = r * map.cols + c;
+          const base = i * 12;
+          if (!a.floor[4 * i] || a.positions[base + 1] === a.positions[base + 7]) continue;
+          const left = Math.max(x0, c * cell),
+            right = Math.min(x1, (c + 1) * cell);
+          const near = Math.max(z0, r * cell),
+            far = Math.min(z1, (r + 1) * cell);
+          if (right - left < 1e-6 || far - near < 1e-6) continue;
+          replaced.add(i);
+          treads.push(left, y, near, right, y, near, right, y, far, left, y, far);
+        }
+      }
+    }
+  }
+  if (!treads.length) return a;
+  const positions = new Float32Array(a.positions.length + treads.length);
+  positions.set(a.positions);
+  positions.set(treads, a.positions.length);
+  const floor = new Float32Array(positions.length / 3);
+  floor.set(a.floor);
+  floor.fill(1, a.floor.length);
+  const index = new Uint32Array((floor.length / 4 - replaced.size) * 6);
+  let offset = 0;
+  for (let b = 0; b < floor.length; b += 4) {
+    if (replaced.has(b / 4)) continue;
+    index.set([b, b + 3, b + 2, b, b + 2, b + 1], offset);
+    offset += 6;
+  }
+  return { positions, floor, index };
+}
+
 /** Геометрия поверхности карты (своя у каждого слоя; освобождает владелец слоя). */
-export function createSurfaceGeometry(map: CompiledMap): THREE.BufferGeometry {
-  return surfaceGeometryFromArrays(buildSurfaceArrays(map));
+export function createSurfaceGeometry(map: CompiledMap, arrays = buildSurfaceArrays(map)): THREE.BufferGeometry {
+  return surfaceGeometryFromArrays(fitTreads(map, arrays));
 }
 
 /** Геометрия из готовых массивов (слой строит их один раз и делит с подсветками). */

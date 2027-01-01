@@ -109,6 +109,8 @@ export class ContactEffect extends Effect {
   }
   select(style: VisualStyleId, profile: MoodProfile) {
     const [strength, , moon, warm] = profile.optics;
+    // DST excludes contact and its depth read from the generated sanitize pass.
+    this.blendMode.blendFunction = style === 'classic' ? BlendFunction.DST : BlendFunction.SRC;
     if (style === 'classic') this.optics.value.set(0, 0.72, 0, 0);
     else if (style === 'diorama') this.optics.value.set(2.6 + strength * 0.28, 0.54, moon * 0.45, warm * 0.4);
     else this.optics.value.set(...profile.optics);
@@ -126,12 +128,13 @@ void mainImage(const in vec4 inputColor,const in vec2 uv,out vec4 outputColor) {
   vec2 radius = vec2(texelSize.x/texelSize.y,1.)*band*0.009;
   vec3 rgb = inputColor.rgb;
   vec2 ray = vec2(1.,0.);
-  for(int i=0;i<20;i++) {
-    vec2 offset = radius*ray*sqrt((float(i)+0.5)/20.);
+  // Twelve equal-area Vogel taps plus the sharp centre sample.
+  for(int i=0;i<12;i++) {
+    vec2 offset = radius*ray*sqrt((float(i)+0.5)/12.);
     rgb += texture2D(inputBuffer,uv+offset).rgb;
     ray = mat2(-0.73737,0.67549,-0.67549,-0.73737)*ray;
   }
-  outputColor.rgb = rgb/21.;
+  outputColor.rgb = rgb/13.;
 }`;
 export class MacroEffect extends Effect {
   readonly active = new THREE.Uniform(0);

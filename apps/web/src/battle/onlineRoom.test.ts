@@ -7,14 +7,14 @@ import {
   stateHash,
 } from '@luprodo/game';
 import { type Command, type GameEvent, sharedTurnGroup } from '@luprodo/rules';
-import { listSeats } from 'hostless';
+import { type HostAuthority, listSeats } from 'hostless';
 import { ManualClock, MemoryLocks, MemoryNetwork, MemoryStorage } from 'hostless/testing';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { appContent, appT } from '../content';
 import { inviteUrl, parseInvite } from '../url';
-import { type OnlineRoomDoc, roomEngine } from './hostlessEngine';
+import { type OnlineRoomAction, type OnlineRoomDoc, roomEngine } from './hostlessEngine';
 import { applyBattleMode, makeCustomSlot, makeTemplateSlot } from './lobbyModel';
 import { RoomActions } from './OnlineLobby';
 import { assignControllers, canLaunch, OnlineRoom } from './onlineRoom';
@@ -521,8 +521,8 @@ describe('hostless battle room', () => {
     expect(stateHash(state(h))).not.toBe(hash);
   });
 
-  it.each([false, true])('syncs defender reaction and handles disconnect=%s', async (disconnect) => {
-    const { host, guest, start, flush, act, end } = await pair();
+  it.each(['online', 'disconnected', 'released', 'replaced'])('handles reactions for %s guest', async (status) => {
+    const { host, guest, start, flush, act, end, thirdBrowser, invite } = await pair();
     const config = duel(host, guest);
     const draft = createDefaultDraft('wizard', appContent(), { level: 5 });
     await start({
@@ -537,18 +537,59 @@ describe('hostless battle room', () => {
     const prompt = must(state(host).pendingReaction);
     expect(prompt.who).toBe('beta');
     expect(guest.get().turn).toBe('mine');
-    if (!disconnect) {
+    if (status === 'online') {
       await act({ t: 'reaction', promptId: prompt.id, accept: true });
       expect(state(guest).pendingReaction).toBeUndefined();
       return;
     }
-    await close(guest);
+    const id = guest.playerId;
+    if (status === 'disconnected') {
+      await close(guest);
+    } else {
+      // A transport close alone leaves the seat bound and never calls the engine's leave hook.
+      const { authority } = host as unknown as { authority: HostAuthority<OnlineRoomDoc, OnlineRoomAction> };
+      const peer = must(Object.keys(authority.seats).find((p) => authority.seats[p] === 1));
+      expect(authority.release(peer)).toBe(true);
+      expect(host.get().offline).toEqual([id]);
+      expect(lobby(host).members.some((m) => m.playerId === id)).toBe(false);
+      expect(lobby(host).config.beta[0]?.controller).toBe('ai');
+      expect(authority.act({ t: 'presence', offline: [] })).not.toBeNull();
+      expect(host.get().offline).toEqual([id]);
+      await close(guest);
+      if (status === 'replaced') {
+        const replacement = thirdBrowser();
+        await replacement.connect('Third', invite);
+        await flush(3000);
+        expect(replacement.playerId).toBe(id);
+        expect(replacement.get().turn).toBe('other');
+        expect(must(replacement.get().match).config.localPlayerId).not.toBe(id);
+        const doc = must(authority.state);
+        const action = {
+          t: 'command',
+          matchId: doc.matchId,
+          step: must(doc.match).step,
+          cmd: { t: 'reaction', promptId: prompt.id, accept: true },
+        } as const;
+        expect(roomEngine(invite.room).apply(doc, 1, action)).toBeNull();
+        expect(session(replacement).send(action.cmd).ok).toBe(false);
+        expect(state(replacement).pendingReaction?.id).toBe(prompt.id);
+        await close(replacement);
+      }
+    }
     await flush(1000);
-    expect(host.get().countdown).toBeGreaterThan(0);
-    await flush(8000);
+    expect(host.get().offline).toEqual([id]);
+    const reactions = () =>
+      session(host)
+        .debug.events()
+        .filter((e) => e.t === 'reactionUsed').length;
+    const before = reactions();
+    const countdown = must(host.get().countdown);
+    expect(countdown).toBeGreaterThan(0);
+    await flush((countdown - 1) * 1000);
     expect(state(host).pendingReaction?.id).toBe(prompt.id);
     await flush(2000);
     expect(state(host).pendingReaction).toBeUndefined();
+    expect(reactions()).toBe(before);
     expect(session(host).send({ t: 'endTurn', actor: 'alpha' }).ok).toBe(true);
     expect(actor(host)).toBe('beta');
     await flush(14000);
@@ -558,6 +599,8 @@ describe('hostless battle room', () => {
     expect(host.get().canSkip).toBe(true);
     host.skipTurn();
     expect(actor(host)).toBe('alpha');
+    host.returnToLobby();
+    expect(host.get().offline).toEqual(status === 'released' ? [] : [id]);
   });
 
   it('rejects non-character templates from guests and enforces engine hygiene checks', async () => {

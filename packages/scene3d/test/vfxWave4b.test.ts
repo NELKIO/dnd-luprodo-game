@@ -252,15 +252,15 @@ it('previews previous picks alongside the hovered meteor without mutating the in
     selection: [],
     highlights: [],
     markers: [],
-    rangeRings: [],
+    rangeRings: [{ center: from, radius: 25, kind: 'action' }],
     aoe: { shape: 'sphere', origin: at, size: 12, valid: true, affected: [] },
   };
   expect(meteorPreview(overlay)).toBe(overlay);
-  expect(meteorPreview(overlay, [at, from, other, bad]).rangeRings).toEqual([
-    { center: from, radius: 12, kind: 'action' },
-    { center: other, radius: 12, kind: 'action' },
-  ]);
-  expect(overlay.rangeRings).toHaveLength(0);
+  const preview = meteorPreview(overlay, [at, from, other, bad]);
+  expect(preview.aoes?.map((a) => a.origin)).toEqual([from, other, at]);
+  expect(preview.rangeRings).toBe(overlay.rangeRings);
+  expect(meteorPreview(preview, [from])).toBe(preview);
+  expect(overlay.aoes).toBeUndefined();
 });
 
 it('dispatches declarations, reactions, natural 20s and staggered AoE contacts via the presenter', async () => {

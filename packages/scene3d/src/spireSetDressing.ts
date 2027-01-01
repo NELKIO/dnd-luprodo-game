@@ -107,16 +107,21 @@ function arcade(s: Stage, copper: boolean) {
   for (const k of [-1, 1]) {
     for (const inset of [0, 0.68]) {
       const point = (t: number): Point => [k * (half - inset) * (1 - t * t), 2 + t * (5.4 - inset), -inset];
+      const radius = inset ? 0.12 : 0.44;
       for (let i = 0; i < 5; i++)
-        frame.rod(inset ? brass : '#887387', point(i / 5), point((i + 1) / 5), inset ? 0.12 : 0.44);
+        frame.rod(inset ? brass : '#887387', point(i / 5), point((i + 1) / 5), radius, radius, 5);
     }
     frame.box('#413749', k * (half - 0.7), -5, -0.75, 0.65, 14, 1.3);
   }
   frame.gem(brass, 0, 7.3, 0, 0.57, 1, 0.7);
   if (copper) {
     // Goose-neck still, return pipe and high reagent rack.
-    frame.drum('#a55633', 0, -4.7, 1, 2.12, 2.32, 6, 12);
-    frame.drum('#da8346', 0, -0.9, 1, 2.32, 0.42, 1.6, 12);
+    frame.drum('#82402b', 0, -4.7, 1, 2.12, 2.32, 6, 12);
+    frame.drum('#945135', 0, -0.9, 1, 2.32, 0.42, 1.6, 12);
+    for (let j = 0; j < 12; j++) {
+      const a = (j * TAU) / 12;
+      frame.gem(gold, 2.41 * Math.sin(a), -1.86, 1 + 2.41 * Math.cos(a), 0.13, 0.13, 0.13);
+    }
     for (const y of [-6.9, -4.6, -1.86]) frame.drum(brass, 0, y, 1, 2.42, 2.42, 0.24, 12);
     frame.drum(brass, 0, 0.59, 1, 0.43, 0.43, 1.5);
     frame.add('#c87947', new THREE.TorusGeometry(1.48, 0.38, 6, 12, Math.PI), 1.48, 1.34, 1);
@@ -131,9 +136,12 @@ function arcade(s: Stage, copper: boolean) {
   } else {
     frame.box(ink, 0, -2, -2, 4, 12, 1.6);
     for (const k of [-1, 1]) fire.box('#d9783d', k * 1.42, -1.85, -1.1, 0.16, 10.1, 0.25);
-    frame.drum(brass, 0, -0.43, 0, 0.29, 0.93, 1);
-    for (let i = -1; i <= 1; i++) fire.gem(i ? '#ff7836' : '#ffdc85', 0.4 * i, 0.64, 0, 0.44, i ? 0.87 : 1.63, 0.44);
-    for (const k of [-1, 1]) frame.rod(basalt, [0, -1.1, 0], [k * 1.4, -4, -1.45], 0.22);
+    frame.box('#765769', 0, -1.16, -0.65, 1.66, 0.43, 2.52);
+    frame.drum('#975331', 0, -0.43, 0, 0.36, 0.93, 1);
+    frame.drum(brass, 0, 0.06, 0, 1, 1, 0.19);
+    for (let i = -1; i <= 1; i++)
+      fire.rod(i ? '#ff7836' : '#ffdc85', [0.41 * i, 0.14, 0], [0.62 * i + 0.16, i ? 1.1 : 2.05, 0.2 * i], 0.4, 0, 5);
+    for (const k of [-1, 1]) frame.rod(brass, [0, -1.1, 0], [k * 1.4, -4, -1.45], 0.22);
   }
   const bay = frame.geometry().translate(0, 0, -r),
     lamp = fire.geometry().translate(0, 0, -r);
@@ -184,9 +192,12 @@ function lowerTier(s: Stage, biome: SpireBiome, w: number, d: number) {
       lamp.gem('#ffdb89', 0, -0.41, 0, 0.24, 0.39, 0.24);
       break;
     case 'spireCrucible':
-      frame.drum('#954529', 0, -5.7, 0, 0.99, 0.99, 9.5, 12);
-      for (const y of [-4.3, -1.14]) frame.drum(brass, 0, y, 0, 1.12, 1.12, 0.27, 12);
-      lamp.drum('#6fdf9e', 0, -0.9, 0, 0.84, 0.84, 0.1, 12);
+      frame.drum('#733826', 0, -5.7, 0, 0.99, 0.99, 9.5, 12);
+      for (const y of [-4.3, -1.14]) frame.drum('#ae733f', 0, y, 0, 1.12, 1.12, 0.27, 12);
+      frame.drum('#533432', 0, -0.89, 0, 1.08, 0.94, 0.27, 12);
+      lamp.drum('#348c77', 0, -0.75, 0, 0.72, 0.67, 0.06, 12);
+      for (let j = 0; j < 6; j++) frame.gem(brass, ...polar((j * TAU) / 6, 0.85, -0.75), 0.09, 0.08, 0.09);
+      for (const k of [-1, 1]) frame.box(ink, k * 0.26, -0.69, 0, 0.12, 0.14, 1.54);
       for (const k of [-1, 1]) frame.rod('#c56b3f', [0, -2.16, k * 0.4], [k * 3, -2.16, k * 0.4], 0.24);
       break;
     case 'spireCatwalks':
@@ -196,15 +207,18 @@ function lowerTier(s: Stage, biome: SpireBiome, w: number, d: number) {
       frame.drum('#786281', 0, -7, 0, 0.075, 0.075, 8.6, 5);
       break;
     case 'spirePrism':
-      frame.gem('#ab71eb', 0, -4.6, 0, 1.44, 4.18, 1.44);
-      lamp.gem('#59cada', 1.38, -3.18, 0.29, 0.51, 1.71, 0.51);
-      frame.add(brass, new THREE.TorusGeometry(1.02, 0.072, 4, 16).rotateX(1.82), 0, -2.28);
+      frame.gem('#9d6ad2', 0, -4.6, 0, 1.44, 4.18, 1.44);
+      lamp.gem('#59cada', 0.94, -3.18, 0.29, 0.51, 1.71, 0.51);
+      frame.drum('#895074', 0, -2.58, 0, 0.94, 0.74, 0.44, 4);
+      frame.drum(brass, 0, -2.35, 0, 0.78, 0.73, 0.12, 4);
       break;
     case 'spirePinnacle':
       frame.drum('#574362', 0, -5.8, 0, 0, 1.14, 6, 5);
       frame.drum(brass, 0, -2.66, 0, 1.17, 1.17, 0.28, 5);
+      frame.drum('#7e5362', 0, -2.41, 0, 1.09, 0.62, 0.29, 5);
       lamp.gem('#ffce72', 0, -1.69, 0, 0.37, 0.69, 0.37);
-      frame.add(gold, new THREE.TorusGeometry(0.86, 0.07, 4, 20).rotateX(0.78), 0, -1.69);
+      for (let j = 0; j < 5; j++)
+        frame.rod(brass, polar((j * TAU) / 5, 0.74, -2.49), polar((j * TAU) / 5, 0.52, -1.37), 0.16, 0, 4);
       break;
   }
   const mass = frame.geometry(),
@@ -234,21 +248,40 @@ function lowerTier(s: Stage, biome: SpireBiome, w: number, d: number) {
 function galleries(s: Stage) {
   well(s, s.radius + 14, '#17162f', '#3b4463');
   // The helix curls under the board, visible through the gaps at steep zoom.
+  const radiusAt = (y: number) => s.radius + 9 - THREE.MathUtils.clamp((-y - 2) / 17, 0, 1) * (s.radius * 0.69 + 7);
   for (let i = 0; i < 144; i++) {
     const a = (i * TAU) / 48,
       y = 2.5 - i * 0.214;
-    const r = s.radius + 9 - Math.min(1, Math.max(0, -y - 2) / 17) * (s.radius * 0.69 + 7);
+    const r = radiusAt(y);
     const w = (TAU * r) / 48;
-    s.stone.add(i % 2 ? '#786481' : '#66617c', new THREE.BoxGeometry(w * 1.1, 0.55, 3.8).rotateY(a), ...polar(a, r, y));
-    s.stone.rod(brass, polar(a - TAU / 96, r - 1.96, y + 1.38), polar(a + TAU / 96, r - 1.96, y + 1.166), 0.12);
-    s.stone.drum(brass, ...polar(a, r - 1.86, y + 0.66), 0.1, 0.1, 1.37, 5);
-    if (i % 3 === 0) s.light.gem('#7edff1', ...polar(a, r - 1.87, y + 1.44), 0.24, 0.51, 0.24);
+    s.stone.add(i % 2 ? '#675a73' : '#544d68', new THREE.BoxGeometry(w * 1.1, 0.55, 3.8).rotateY(a), ...polar(a, r, y));
+    s.stone.add(
+      '#ac8e81',
+      new THREE.BoxGeometry(0.16, 0.12, 3.79).translate(w * 0.49, 0, 0).rotateY(a),
+      ...polar(a, r, y + 0.24),
+    );
+    for (const k of [-1, 1]) {
+      const edge = r + k * 1.8;
+      s.stone.rod(
+        brass,
+        polar(a, edge, y + 1.27),
+        polar(a + TAU / 48, radiusAt(y - 0.214) + k * 1.8, y + 1.056),
+        0.1,
+        0.1,
+        4,
+      );
+      s.stone.drum('#ad7446', ...polar(a, edge, y + 0.76), 0.1, 0.08, 1.11, 4);
+    }
+    if (i % 3 === 0) {
+      s.stone.drum(brass, ...polar(a, r - 1.8, y + 1.4), 0.16, 0.37, 0.27, 5);
+      s.light.gem('#ffc57a', ...polar(a, r - 1.8, y + 1.83), 0.29, 0.49, 0.29);
+    }
   }
   const links = new Sculpt();
   for (let j = 0; j < 25; j++)
     links.add(
       '#a88669',
-      new THREE.TorusGeometry(0.33, 0.095, 4, 8).scale(1, 1.72, 1).rotateY(((j % 2) * Math.PI) / 2),
+      new THREE.TorusGeometry(0.33, 0.095, 4, 6).scale(1, 1.72, 1).rotateY(((j % 2) * Math.PI) / 2),
       0,
       -j * 0.89,
     );
@@ -319,11 +352,16 @@ function pinnacle(s: Stage) {
   }
   for (let i = 0; i < 52; i++) {
     const a = (TAU * i) / 52;
-    const cloud = new THREE.DodecahedronGeometry().scale(9, 2 + s.random() * 3, 6).rotateY(a);
+    const height = 2 + s.random() * 3;
+    const pCloud = polar(a, s.radius + 8 + s.random() * 28, -18 - s.random() * 8);
+    s.stone.add('#644e7c', new THREE.IcosahedronGeometry().scale(9, height, 6).rotateY(a), ...pCloud);
     s.stone.add(
-      i % 2 ? '#ed9b95' : '#a589bd',
-      cloud,
-      ...polar(a, s.radius + 8 + s.random() * 28, -18 - s.random() * 8),
+      i % 2 ? '#b67582' : '#866f9e',
+      new THREE.IcosahedronGeometry()
+        .scale(6, height, 5)
+        .translate(1.5, height * 0.52, 0)
+        .rotateY(a),
+      ...pCloud,
     );
     if (i % 3) continue;
     const p = polar(a, s.radius + 3 + s.random() * 8, -3 - s.random() * 6);

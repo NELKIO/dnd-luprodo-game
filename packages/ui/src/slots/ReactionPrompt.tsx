@@ -274,23 +274,27 @@ export function ReactionPrompt(_: SlotProps) {
             {t(`ui.reaction.outcome.${vm.outcome}`)}
           </div>
         ) : null}
-        {vm.options.length > 1 ? (
+        {vm.optionHeading && chosen ? (
           <div className="lp-reaction__options">
-            <span className="lp-reaction__optlabel">{vm.reaction === 'portent' ? 'd20' : t('ui.reaction.slot')}</span>
-            <div className="lp-seg">
-              {vm.options.map((o, idx) => (
-                <button
-                  key={o.id}
-                  type="button"
-                  data-reaction-option={o.id}
-                  className={`lp-seg__opt ${chosen?.id === o.id ? 'is-active' : ''} ${activeFocus.row === 'options' && activeFocus.index === idx ? 'is-kbd-focus' : ''}`}
-                  onFocus={() => setFocus({ promptId: vm.promptId, target: { row: 'options', index: idx } })}
-                  onClick={() => setSelection({ promptId: vm.promptId, option: o.id })}
-                >
-                  {t(o.label)}
-                </button>
-              ))}
-            </div>
+            <span className="lp-reaction__optlabel">{t(vm.optionHeading)}</span>
+            {vm.options.length === 1 ? (
+              <span>{t(chosen.label)}</span>
+            ) : (
+              <div className="lp-seg" style={{ display: 'flex', flexWrap: 'wrap', overflowWrap: 'anywhere' }}>
+                {vm.options.map((o, idx) => (
+                  <button
+                    key={o.id}
+                    type="button"
+                    data-reaction-option={o.id}
+                    className={`lp-seg__opt ${chosen.id === o.id ? 'is-active' : ''} ${activeFocus.row === 'options' && activeFocus.index === idx ? 'is-kbd-focus' : ''}`}
+                    onFocus={() => setFocus({ promptId: vm.promptId, target: { row: 'options', index: idx } })}
+                    onClick={() => setSelection({ promptId: vm.promptId, option: o.id })}
+                  >
+                    {t(o.label)}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         ) : null}
         <div className="lp-reaction__actions">

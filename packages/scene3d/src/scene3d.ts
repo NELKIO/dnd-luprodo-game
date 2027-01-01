@@ -79,6 +79,7 @@ import {
   proceduralFiendIdOf,
   proceduralSummonIdOf,
   WILD_SHAPE_DEFS,
+  warmCharacterAtlases,
   wave2cBossIdOf,
   wave2dBossIdOf,
 } from './characters/loadCharacter';
@@ -101,12 +102,14 @@ import {
 } from './materials/palette';
 import { createOcclusionCutaway, type OcclusionCutaway } from './occlusion';
 import { createPresenter, isStealthStatus, type PresentApi, type Presenter, type PresentOverride } from './present';
-import { createProp, PROP_MODELS, type PropView } from './props';
+import { batchArenaProps } from './propBatch';
+import { createProp, PROP_MODELS, PROP_PROXY_LAYER, type PropView } from './props';
 import { retainSharedCaches } from './sharedCaches';
 import { isRigTemplate } from './skinned';
+import { createSummonWarmup } from './summonWarmup';
 import { createSurfaces, type SurfaceSet } from './surfaces';
 import { type AuraSet, createAuras } from './vfx/buff';
-import { type FlameHandle, torchFlame } from './vfx/fire';
+import { type FlameHandle, roomFlames } from './vfx/fire';
 import { spellSurfaces } from './vfx/hazards';
 import { createParticleSystem, type ParticleSystem } from './vfx/particles';
 import { createProjectiles, type ProjectileSystem } from './vfx/projectile';
@@ -214,23 +217,26 @@ export interface Scene3DHooks {
   mesh(kind: MaterialKind, mesh: THREE.Mesh): void;
   /** Перехват подачи события (см. `present.ts`; `api.default(e)` — стандартная подача внутри перехвата). */
   presentOverride: PresentOverride;
+  /** Compile skin-specific render passes against their own scene state. */
+  warmup(renderer: THREE.WebGLRenderer, templates: THREE.Group): Promise<void> | undefined;
   /** Initial snapshot, session publications and explicit seeks. No per-frame polling. */
   state(state: Readonly<GameState>): void;
   /** Каждый кадр после обновления сцены, до рендера. */
   frame(dt: number, scene: Scene3D): void;
 }
 
-/** The shared overlay fills the hovered sphere. Reuse its terrain-conforming ring batch for prior picks. */
+/** Backwards-compatible points-only targeting clients. Never spend the caster's range-ring slots. */
 export function meteorPreview(o: OverlayState, points?: readonly Vec3[]): OverlayState {
   const area = o.aoe;
-  if (!area || !points?.length) return o;
-  const rings: OverlayState['rangeRings'] = [];
-  for (const center of points.slice(0, 4)) {
-    if (!Number.isFinite(center.x + center.y + center.z)) continue;
-    if (center.x === area.origin.x && center.y === area.origin.y && center.z === area.origin.z) continue;
-    rings.push({ center, radius: area.size, kind: 'action' });
+  if (!area || o.aoes?.length || !points?.length) return o;
+  const aoes = [];
+  for (const origin of points) {
+    if (!Number.isFinite(origin.x + origin.y + origin.z)) continue;
+    if (origin.x === area.origin.x && origin.y === area.origin.y && origin.z === area.origin.z) continue;
+    aoes.push({ ...area, origin });
+    if (aoes.length === 3) break;
   }
-  return rings.length ? { ...o, rangeRings: [...rings, ...o.rangeRings].slice(0, 4) } : o;
+  return aoes.length ? { ...o, aoes: [...aoes, area] } : o;
 }
 
 /** One presentation subscription for both the scene and its field, including custom layers. */
@@ -344,6 +350,7 @@ export interface Scene3D extends Renderer {
   /** Пересканировать `root` на предмет новых групп-окклюдеров (`userData.occluder = true`). */
   refreshOccluders?(): void;
   warmupMaterials?(): Promise<void>;
+  start(): void;
 }
 
 // ─── Реализация ──────────────────────────────────────────────────────────────
@@ -450,6 +457,11 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   const root = new THREE.Group();
   root.name = 'scene3d';
   scene.add(root);
+  const entitiesGroup = new THREE.Group(),
+    surfacesGroup = new THREE.Group();
+  entitiesGroup.name = 'entitiesGroup';
+  surfacesGroup.name = 'surfacesGroup';
+  root.add(entitiesGroup, surfacesGroup);
 
   const releaseCaches = retainSharedCaches();
   const onMesh = (kind: MaterialKind, mesh: THREE.Mesh) => hooks.mesh?.(kind, mesh);
@@ -462,6 +474,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   const projectiles: ProjectileSystem = createProjectiles(ps, lightPool, { mats, onMesh });
   const auras: AuraSet = createAuras(ps);
   const occlusion: OcclusionCutaway = createOcclusionCutaway(root);
+  let summons: ReturnType<typeof createSummonWarmup> | undefined;
   const occTargets: { x: number; y: number; z: number; height: number }[] = [];
   // One predicate for both loader and factory: proc: models never require an asset cache hit.
   const procedural = (c: Creature) =>
@@ -491,10 +504,11 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   let lastOutlineItems: readonly OutlineItem[] = [];
   const characters: CharacterSet = createCharacterSet({
     session,
-    parent: root,
+    parent: entitiesGroup,
     auras,
     particles: ps,
     create: (c, st) => {
+      if (c.modelKey === 'spiritual-weapon' && summons) return summons.weapon.create(c.id, onMesh);
       if (procedural(c)) {
         return createCharacter(assets, mats, c, st, onMesh, undefined, hooks.material);
       }
@@ -527,24 +541,31 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     presenting: () => presenter?.active ?? false,
     getNpcSpeed: () => npcSpeed,
     onViewChanged: () => {
+      if (shadows) renderer.shadowMap.needsUpdate = true;
       if (outline && outlineHover) applyOutline(lastOutlineItems);
     },
   });
   const surfaces: SurfaceSet = spellSurfaces(
-    root,
+    surfacesGroup,
     createSurfaces({
-      parent: root,
+      parent: surfacesGroup,
       particles: ps,
       lights: lightPool,
       mats,
       onMesh,
       getSpeed: () => npcSpeed * (opts.presentSpeed ?? 1),
     }),
+    mats,
   );
   const props = new Map<PropId, PropView>();
   const propList: PropView[] = [];
   const propColliders = new Map<PropId, THREE.Object3D>();
-  const pickOptions = { propColliders, entityProxy: (id: EntityId) => characters.get(id)?.collider };
+  let syncProps: (() => void) | undefined;
+  const pickOptions = {
+    propColliders,
+    propProxyLayer: PROP_PROXY_LAYER,
+    entityProxy: (id: EntityId) => characters.get(id)?.collider,
+  };
   const torchFlames: FlameHandle[] = [];
   const stats: Scene3DStats = { fps: 0, frameMs: 0, calls: 0, triangles: 0, particles: 0 };
 
@@ -595,7 +616,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   let initStarted = false;
   let disposed = false;
   let contextLost = false;
-  let warmingSoftwareFrame = false;
+  let warmingFrame = false;
   let restartLoop = false;
   let restorePause = false;
   let contextLostBanner: HTMLDivElement | null = null;
@@ -828,7 +849,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   const frameListeners = new Set<() => void>();
   function frame(dt: number) {
     if (!Number.isFinite(dt) || dt < 0) return;
-    if (disposed || contextLost || warmingSoftwareFrame) return;
+    if (disposed || contextLost || warmingFrame) return;
     const state = session.getState();
     // Финальный удар, взрыв, падение последнего врага, частицы и пауза 1.5 с перед EndScreen идут на полной частоте
     // с живыми тенями; только после полного затухания мягко снижаем шаг до 30 FPS и блитим кэш чистым CopyPass.
@@ -908,7 +929,10 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     let occCount = 0;
     for (let i = 0; i < charEntries.length; i++) {
       const entry = charEntries[i] as (typeof charEntries)[number];
-      if (shadows && poseChanged(entry.view.root)) dirty = true;
+      if (shadows) {
+        if (poseChanged(entry.view.root)) dirty = true;
+        if (entry.view.model && poseChanged(entry.view.model)) dirty = true;
+      }
       if (!entry.view.root.visible) continue;
       const animator = entry.view.animator;
       if (animator.busy || animator.state === 'walk' || animator.state === 'run') animating = true;
@@ -927,6 +951,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       occCount++;
     }
     occlusion.update(dt, ctx.camera, occTargets, occCount);
+    syncProps?.();
     ps.update(dt, ctx.camera, ctx.size.height * ctx.size.pixelRatio);
     if (resolution && dt > 0) resolution.update(dt * 1000);
     overlay?.update(dt);
@@ -1009,10 +1034,13 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     overlay = null;
     auras.clear();
     characters.dispose();
+    summons?.dispose();
+    summons = undefined;
     for (const f of torchFlames) f.stop();
     torchFlames.length = 0;
     surfaces.dispose();
     // Пропы и кит остаются в сцене: их геометрии и материалы освободит `ctx.dispose` (`disposeObject3D`).
+    syncProps = undefined;
     trackedCasters.clear();
     props.clear();
     propList.length = 0;
@@ -1102,34 +1130,67 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     get assets() {
       return assets;
     },
+    start() {
+      if (disposed || !loop) return;
+      if (contextLost) restartLoop = true;
+      else loop.start();
+    },
     async warmupMaterials() {
       if (disposed || contextLost || !renderer.compileAsync) return;
-      const previous = renderer.getRenderTarget();
-      // Compile off-frustum meshes, hidden path/marker batches and cutaways
-      // for the same linear HDR destination as the composer's RenderPass.
-      let programs: Promise<unknown>;
+      warmingFrame = true;
       try {
-        if (composer) renderer.setRenderTarget(composer.inputBuffer);
-        programs = Promise.all([
-          compileMaterials(renderer, scene, ctx.camera),
-          occlusion.warmup(renderer, ctx.camera, scene),
-        ]);
-      } finally {
-        renderer.setRenderTarget(previous);
-      }
-      await programs;
-      if (!ctx.softwareRenderer || !composer || !loop?.running || disposed || contextLost) return;
-      // Software drivers JIT on the first draw, not compile(). Submit it offscreen
-      // so the browser can paint the HUD without a synchronous canvas readback.
-      const gl = renderer.getContext();
-      if (!('fenceSync' in gl)) return;
-      warmingSoftwareFrame = true;
-      try {
+        // Software rasterizers JIT each variant even with a tiny scissor. Limit
+        // them to the visible scene, but still submit it offscreen: presenting
+        // a cold canvas can block the browser compositor for several seconds.
+        const batch = summons?.batch;
+        if (batch) {
+          const previous = renderer.getRenderTarget();
+          // Compile hidden materials for the composer's linear HDR destination.
+          let programs: Promise<unknown>;
+          try {
+            if (composer) renderer.setRenderTarget(composer.inputBuffer);
+            ps.combat?.warmup();
+            programs = Promise.all([
+              compileMaterials(renderer, scene, ctx.camera),
+              compileMaterials(renderer, batch, ctx.camera, scene),
+              occlusion.warmup(renderer, ctx.camera, scene),
+              hooks.warmup?.(renderer, batch),
+            ]);
+          } finally {
+            renderer.setRenderTarget(previous);
+          }
+          await programs;
+          if (disposed || contextLost || rctx.signal?.aborted) return;
+          // Three defers driver diagnostics and uniform reflection until first use.
+          for (const program of renderer.info.programs ?? []) program.getUniforms();
+        }
+        // ANGLE/Metal and software drivers can defer work until first draw.
+        // Only attach the templates for this offscreen pass; never to gameplay or picking.
+        const gl = renderer.getContext();
+        if (!composer || !('fenceSync' in gl)) return;
+        const target = renderer.getRenderTarget();
         try {
-          renderer.setRenderTarget(composer.inputBuffer);
-          renderer.render(scene, ctx.camera);
+          // Submit the real draw calls without shading another full-screen
+          // battle on every preset switch. Keep the centre triangle in view.
+          const buffer = composer.inputBuffer;
+          const scissor = buffer.scissor.clone();
+          const clipped = buffer.scissorTest;
+          buffer.scissor.set(Math.max(0, (buffer.width >> 1) - 4), Math.max(0, (buffer.height >> 1) - 4), 8, 8);
+          buffer.scissorTest = true;
+          if (batch) {
+            ctx.camera.getWorldDirection(batch.position).multiplyScalar(5).add(ctx.camera.position);
+            scene.add(batch);
+          }
+          try {
+            renderer.setRenderTarget(buffer);
+            renderer.render(scene, ctx.camera);
+          } finally {
+            batch?.removeFromParent();
+            buffer.scissor.copy(scissor);
+            buffer.scissorTest = clipped;
+          }
         } finally {
-          renderer.setRenderTarget(previous);
+          renderer.setRenderTarget(target);
         }
         const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
         if (!fence) return;
@@ -1145,7 +1206,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
           gl.deleteSync(fence);
         }
       } finally {
-        warmingSoftwareFrame = false;
+        warmingFrame = false;
       }
     },
     refreshOccluders() {
@@ -1167,6 +1228,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
         });
       }
       occlusion.refresh();
+      if (shadows) renderer.shadowMap.needsUpdate = true;
     },
     entity: (id) => characters.get(id),
     prop: (id) => props.get(id),
@@ -1227,6 +1289,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       const results = await Promise.allSettled([...needed].map((k) => loader.model(k)));
       if (gone()) return;
       for (const r of results) if (r.status === 'rejected') console.warn('scene3d.asset', r.reason);
+      warmCharacterAtlases(loader);
 
       if (rich) {
         try {
@@ -1283,6 +1346,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
 
       // Пропы.
       const st = session.getState();
+      const fixtures: THREE.Vector3[] = [];
       for (const p of map.def.props) {
         try {
           const view = createProp(kc, map, p, st.props[p.id]);
@@ -1295,43 +1359,23 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
               for (let n: THREE.Object3D | null = mesh; n && n !== root; n = n.parent) trackedCasters.add(n);
             }
           propColliders.set(p.id, view.collider);
-          if (view.torch) {
-            const f = torchFlame(ps, view.torch.flame, true, torchFlames.length * 2.3);
-            // Share a warm pool between adjacent braziers (5 m centres).
-            // Compare against the last fixture, not the moving centroid; cap
-            // a row at three so light cannot migrate down a long corridor.
-            const twin = torchFlames.find((o) => {
-              const light = o.light;
-              return (
-                light &&
-                f.light &&
-                (light.userData.fixtures ?? 1) < 3 &&
-                (light.userData.lastFixture ?? light.position).distanceToSquared(f.light.position) <= 5.25 ** 2
-              );
-            });
-            if (twin?.light && f.light) {
-              const count = (twin.light.userData.fixtures ?? 1) + 1;
-              twin.light.userData.fixtures = count;
-              twin.light.userData.lastFixture = f.light.position.clone();
-              twin.light.position.lerp(f.light.position, 1 / count);
-              twin.light.distance = 6 + 3 * count;
-              twin.light.userData.base = 5 + 4 * count;
-              f.light.dispose();
-              f.light = null;
-            }
-            if (f.light) root.add(f.light);
-            torchFlames.push(f);
-          }
+          if (view.torch) fixtures.push(view.torch.flame);
         } catch (err) {
           console.warn('scene3d.prop', p.id, err);
         }
+      }
+      syncProps = batchArenaProps(root, propList, kit.group, deco, kc, opts.highlightOutline === false || !usePost);
+      const academy = map.def.id === 'academyHall';
+      for (const f of roomFlames(ps, fixtures, academy ? 4 : Infinity)) {
+        if (f.light) root.add(f.light);
+        torchFlames.push(f);
       }
       atmosphere = createAtmosphere(
         ps,
         mats,
         decor,
         { w: map.def.size.w, d: map.def.size.d },
-        { lights: true, onMesh },
+        { lights: !academy, onMesh },
       );
       root.add(atmosphere.group);
       const attachFieldLayer = opts.attachFieldLayer ?? (map.def.field ? createFieldLayer : undefined);
@@ -1340,12 +1384,13 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       hooks.state?.(st);
 
       // Существа и опасности.
+      if (!ctx.softwareRenderer) summons = createSummonWarmup(mats);
       characters.syncEntities(st, true);
       for (const h of st.hazards) surfaces.create(h);
       if (gone()) return;
       unsubState = session.subscribe((s) => {
-        characters.syncEntities(s, false);
-        if (shadows) renderer.shadowMap.needsUpdate = true;
+        const dirty = characters.syncEntities(s, false);
+        if (dirty && shadows) renderer.shadowMap.needsUpdate = true;
         hooks.state?.(s);
       });
 
@@ -1357,6 +1402,8 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
           return p && !characters.hidden(id) ? { pos: p.pos, radius: (v?.def.radius ?? 0.38) + 0.02 } : undefined;
         },
         onOutline: applyOutline,
+        targeting: session,
+        reducedMotion,
         parent: root,
       });
       const { heightAt, terrainAt } = mapHeightSamplers(map);
@@ -1395,7 +1442,6 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
 
       // Постобработка.
       if (usePost) buildComposer();
-      if (!contextLost) ps.combat?.warmup(renderer, ctx.camera);
       unsubResize = ctx.onResize((s) => {
         endedPrimed = false;
         endedSettle = 0;
@@ -1418,7 +1464,9 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
         point: (id, where) => characters.point(id, where),
         jump: (id, from, to, o) => characters.playJump(id, from, to, o),
         setVisible: (id, v) => characters.setVisible(id, v),
-        syncEntities: () => characters.syncEntities(session.getState(), false),
+        syncEntities() {
+          if (characters.syncEntities(session.getState(), false) && shadows) renderer.shadowMap.needsUpdate = true;
+        },
         refreshEquipment(id) {
           const s = session.getState();
           const c = s.entities[id];
@@ -1488,7 +1536,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       if (gone()) return;
       occlusion.refresh();
       loop = createLoop({ frame }, { maxDelta: 0.1, maxFps: opts.maxFps ?? 0 });
-      if ((opts.autoStart ?? true) && !contextLost) loop.start();
+      if (opts.autoStart ?? true) self.start();
     },
 
     sync(state) {
@@ -1509,8 +1557,9 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       characters.snap(state);
       for (const [id, p] of props) {
         const s = state.props[id];
-        if (s) p.setState(s, true);
+        p.setState(s ?? {}, true);
       }
+      syncProps?.();
       const ids = new Set(state.hazards.map((h) => h.id));
       for (const id of surfaces.ids()) if (!ids.has(id)) void surfaces.remove({ id } as HazardInstance);
       for (const h of state.hazards) surfaces.create(h);
@@ -1526,9 +1575,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       // Keep bell, chalk, and the previous timeline independent of movement reach hints.
       const mode = session.input.mode;
       if (mode.kind === 'targeting' && mode.choice.action === 'meteorSwarm' && o.aoe) {
-        // Single-origin clients omit points; their ordinary hover remains unchanged.
-        const area: typeof o.aoe & { points?: readonly Vec3[] } = o.aoe;
-        o = meteorPreview(o, area.points);
+        o = meteorPreview(o, o.aoe.points);
       }
       overlay?.set(o, hintsFromVm());
     },

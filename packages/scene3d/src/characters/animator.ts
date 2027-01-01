@@ -121,6 +121,27 @@ export function sampleProceduralOverlay(
   if (t <= 0 || t >= 1) return out;
   const bell = Math.sin(Math.PI * t);
   switch (state) {
+    case 'spawn': {
+      const grow = THREE.MathUtils.smoothstep(t, 0, 0.72);
+      out.sx = out.sy = out.sz = 0.18 + grow * 0.82;
+      out.dy = 0.22 * bell;
+      out.rx = -0.15 * Math.sin(2 * Math.PI * t);
+      return out;
+    }
+    case 'interact':
+      out.rx = 0.23 * bell;
+      out.ry = 0.12 * bell;
+      return out;
+    case 'dodge':
+      out.rz = 0.21 * bell;
+      out.ry = -0.32 * bell;
+      out.sy = 1 - 0.12 * bell;
+      return out;
+    case 'jump':
+      // Flight height belongs to the movement track, not the skeletal pose.
+      out.rx = -0.16 * Math.sin(2 * Math.PI * t);
+      out.sz = 1 + 0.08 * bell;
+      return out;
     case 'attack_melee':
     case 'attack_heavy':
     case 'attack_ranged':
@@ -259,6 +280,8 @@ export function sampleProceduralOverlay(
 }
 
 export interface ClipSpec {
+  /** Supplement a reused clip with the state's local motion. */
+  overlay?: boolean;
   /** Имя клипа или варианты (выбирается по `variant`/случайно). */
   clip: string | string[];
   /** Скорость воспроизведения. */
@@ -299,6 +322,10 @@ export interface CharacterAnimator {
 }
 
 const FADE = 0.18;
+
+// Three caches one action per clip and root. A one-shot must never stop, clamp or mute
+// the same action that is driving the base loop. Only the clip identity needs to differ.
+const alternateClips = new WeakMap<THREE.AnimationClip, THREE.AnimationClip>();
 
 export interface AnimatorOptions {
   /**
@@ -500,6 +527,11 @@ export class Animator implements CharacterAnimator {
 
   /** Смена базы не прерывает разовые действия, кроме отмены падения при вставании. */
   setBase(b: BaseState, opts: BaseOptions = {}): void {
+    // A summoned wolf may receive a move immediately. Do not mask its gait
+    // with an idle-based arrival clip or leave the spawn scale applied.
+    if (this.oneShot && this.current === 'spawn' && this.map.spawn?.overlay && b !== 'idle') {
+      this.endOneShot(this.oneShot);
+    }
     // A get-up can arrive before Lie_Down finishes. Retire that action first: its
     // completion would otherwise overwrite the new standing base with Lie_Idle.
     if (this.oneShot && this.current === 'downed' && b !== 'downed') {
@@ -535,17 +567,35 @@ export class Animator implements CharacterAnimator {
     }
   }
 
+  private actionFor(clip: THREE.AnimationClip, other: THREE.AnimationAction | null): THREE.AnimationAction {
+    const action = this.mixer.clipAction(clip);
+    if (action !== other) return action;
+    let alternate = alternateClips.get(clip);
+    if (!alternate) {
+      alternate = new THREE.AnimationClip(clip.name, clip.duration, clip.tracks, clip.blendMode);
+      alternateClips.set(clip, alternate);
+    }
+    return this.mixer.clipAction(alternate);
+  }
+
   private applyBase(b: BaseState, opts: BaseOptions, prone: boolean): void {
     const { clip, spec, once } = this.baseClip(b, prone);
     const fade = this.prone && b === 'idle' ? 0.34 : FADE;
     if (!clip) return;
     this.prone = prone;
     this.base = b;
-    const next = this.mixer.clipAction(clip);
+    if (!this.oneShot) this.current = b === 'dead' ? 'death' : b;
+    const speed = (spec?.timeScale ?? 1) * (b === 'walk' || b === 'run' ? this.locomotionScale : 1);
+    // Walk and run can share a stride. Change its cadence without restarting the cycle or its fade.
+    if (!once && this.baseAction?.loop === THREE.LoopRepeat && this.baseAction.getClip().name === clip.name) {
+      this.baseAction.timeScale = speed;
+      return;
+    }
+    const next = this.actionFor(clip, this.oneShot);
     next.reset();
+    next.timeScale = speed;
     next.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, Number.POSITIVE_INFINITY);
     next.clampWhenFinished = once;
-    next.timeScale = (spec?.timeScale ?? 1) * (b === 'walk' || b === 'run' ? this.locomotionScale : 1);
     if (once && opts.instant) next.time = clip.duration;
     next.enabled = true;
     next.setEffectiveWeight(1);
@@ -556,7 +606,6 @@ export class Animator implements CharacterAnimator {
     } else if (this.baseAction && this.baseAction !== next) this.baseAction.stop();
     this.baseAction = next;
     if (this.oneShot) next.setEffectiveWeight(0);
-    if (!this.oneShot) this.current = b === 'dead' ? 'death' : (b as AnimState);
   }
 
   /** Подогнать скорость петли ходьбы/бега. */
@@ -630,7 +679,7 @@ export class Animator implements CharacterAnimator {
     const done = new Promise<void>((r) => {
       resolveDone = r;
     });
-    const a = this.mixer.clipAction(clip);
+    const a = this.actionFor(clip, this.baseAction);
     a.reset();
     a.setLoop(THREE.LoopOnce, 1);
     a.clampWhenFinished = true;
@@ -693,7 +742,7 @@ export class Animator implements CharacterAnimator {
       this.prone = false;
       this.base = 'downed';
       if (loop) {
-        const next = this.mixer.clipAction(loop);
+        const next = this.actionFor(loop, a);
         next.reset().setLoop(THREE.LoopRepeat, Number.POSITIVE_INFINITY);
         next.play();
         next.crossFadeFrom(a, 0.25, false);
@@ -737,7 +786,7 @@ export class Animator implements CharacterAnimator {
       const state = (a as THREE.AnimationAction & { _state?: AnimState })._state;
       const endAt = (a as THREE.AnimationAction & { _endAt?: number })._endAt;
       const effDur = endAt !== undefined && endAt > 1e-4 ? endAt : Math.max(1e-4, a.getClip().duration);
-      if (state && PROCEDURAL_ANIM_STATES.has(state)) {
+      if (state && (PROCEDURAL_ANIM_STATES.has(state) || this.map[state]?.overlay)) {
         this.applyProcOverlay(state, a.time / effDur);
       } else if (
         state === 'attack_melee' ||

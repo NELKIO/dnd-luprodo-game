@@ -23,7 +23,7 @@ import {
   breakMentalPrison,
   consumeCauldronDose,
   initCauldronDoses,
-  revertHeroesFeastHp,
+  revertMaxHpBonus,
 } from '../combat/curses6';
 import { beastFormActions, resolveBeastForm } from '../combat/forms';
 import { releaseGrapples } from '../combat/grapple';
@@ -33,6 +33,7 @@ import { evaluateCondition } from '../conditions/evaluate';
 import { activeStatusIds } from '../conditions/predicates';
 import type { EffectHooks } from '../effects/context';
 import { executeEffects } from '../effects/execute';
+import { applyHealing } from '../effects/life';
 import { emit } from '../events/emit';
 import { collectModifiers, hasFreedomOfMovement, isEnclosedSphere } from '../modifiers/collect';
 import type { Session } from '../pipeline/session';
@@ -226,6 +227,17 @@ export function applyStatus(
     return (d ? stackKey(d) : s.statusId) === key;
   });
 
+  const existing = same[0];
+  // Only the increase over an active Aid grants HP. A weaker cast cannot replace a stronger one.
+  let aidHp = 0;
+  let previousAidHp = 0;
+  if (statusId === 'aid') {
+    const slot = typeof opts.params?.slotLevel === 'number' ? opts.params.slotLevel : 2;
+    aidHp = 5 * Math.max(1, slot - 1);
+    previousAidHp = typeof existing?.params?.hpBonus === 'number' ? existing.params.hpBonus : 0;
+    if (existing && previousAidHp > aidHp) return existing.id;
+  }
+
   const isDominate =
     statusId === 'dominated' || (def.modifiers?.some((m) => m.m === 'tag' && m.tags.includes('dominated')) ?? false);
 
@@ -270,6 +282,12 @@ export function applyStatus(
     if (inst.statusId === 'crownOfStars' && inst.params)
       inst.params.stars = 7 + 2 * Math.max(0, Number(inst.params.slotLevel ?? 7) - 7);
     if (inst.statusId === 'delayedBlastFireball') inst.params = { ...inst.params, rounds: 0 };
+    if (inst.statusId === 'aid') {
+      inst.params = { ...inst.params, hpBonus: aidHp };
+      const increase = aidHp - previousAidHp;
+      c.hp.max += increase;
+      if (increase > 0) applyHealing(draft, target, increase, content, out, sourceId);
+    }
     if (inst.statusId === 'heroesFeast') applyHeroesFeastHp(draft, c, inst, out);
     if (inst.statusId === 'tashaBubblingCauldron') initCauldronDoses(draft, c, inst, content);
     if (inst.statusId === 'antimagicField') syncControl(draft);
@@ -315,7 +333,7 @@ export function applyStatus(
     const groundY = inst.params?.groundY;
     if (params)
       inst.params =
-        statusId === 'smiteOpening'
+        statusId === 'smiteOpening' || statusId === 'eldritchSmiteOpening'
           ? { ...params, crit: Boolean(inst.params?.crit || params.crit) }
           : statusId === 'polymorph'
             ? {
@@ -349,7 +367,6 @@ export function applyStatus(
     return inst.id;
   };
 
-  const existing = same[0];
   if (def.levels) {
     const add = opts.level ?? 1;
     if (existing) {
@@ -445,7 +462,7 @@ export function removeStatusInstance(
     c.hp.max += inst.params.reduction;
   if (inst.statusId === 'gravitySuspended' || inst.statusId === 'whirlwindCaught')
     release(draft, c, inst, content, out, session);
-  if (inst.statusId === 'heroesFeast') revertHeroesFeastHp(c, inst);
+  if (inst.statusId === 'aid' || inst.statusId === 'heroesFeast') revertMaxHpBonus(c, inst);
   emit(draft, out, {
     t: 'statusRemoved',
     target: owner,

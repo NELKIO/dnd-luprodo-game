@@ -43,6 +43,8 @@ export interface S4RendererOptions {
 
 export interface S4Renderer extends Renderer {
   readonly scene3d: Scene3D;
+  /** Wait for outstanding shader work before driving a manual frame. */
+  whenReady(): Promise<void>;
   readonly visualStyle: VisualStyleId;
   setVisualStyle(style: VisualStyleId): void;
   readonly mood: SceneMood;
@@ -89,6 +91,7 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
 
   const hooks: Partial<Scene3DHooks> = {
     material: materials.hook,
+    warmup: (renderer, templates) => post?.teamInk?.warmup(renderer, templates),
     state(state) {
       const next = sceneMoodContext(mapDef, state);
       if (next.weather === context.weather && next.pressure === context.pressure) return;
@@ -107,6 +110,7 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
       if (anti.stableLights) stabilizer.apply();
       if (anti.renderGridSnap && s.three.camera instanceof THREE.OrthographicCamera)
         snapOrthoCameraToRenderGrid(s.three.camera, renderHeightOf(s.three.size));
+      if (trees?.visible) trees.syncBatches();
       if (petals?.mesh.visible) petals.update(dt, renderHeightOf(s.three.size));
     },
   };
@@ -114,13 +118,13 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
   const options = buildScene3DOptions(settings, {
     hooks,
     ...(opts.followTurns !== undefined ? { followTurns: opts.followTurns } : {}),
-    ...(opts.autoStart !== undefined ? { autoStart: opts.autoStart } : {}),
+    autoStart: false,
   });
   // Ground scatter assumes a continuous courtyard; otherwise tufts hang in the rifts.
   if (spire || overVoid) options.decorDensity = 0;
   if (opts.appearances) options.appearances = opts.appearances;
   options.onContextRestored = () => {
-    if (ready) applyAtmosphere();
+    if (ready) refreshStyle();
   };
   const scene = createScene3D(ctx, options);
   // The actual WebGL backend is known only after creating the drawing context.
@@ -132,6 +136,29 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
       scene.setRenderProfile(settings);
     }
     settings.shadows = scene.three.renderer.shadowMap.enabled;
+  }
+
+  // Serialize rewarms: a rapid sequence of profile switches should never
+  // draw a stale batch into a resized target or resume before the last switch.
+  let warming: Promise<void> | undefined;
+  let requested = false;
+  function warm() {
+    requested = true;
+    warming ??= (async () => {
+      while (requested && !disposed && !ctx.signal?.aborted) {
+        requested = false;
+        await scene.warmupMaterials?.();
+      }
+    })().finally(() => {
+      warming = undefined;
+    });
+    return warming;
+  }
+  function refreshStyle() {
+    applyAtmosphere();
+    void warm().catch((err) => {
+      if (!disposed) console.warn('S4 shader warmup', err);
+    });
   }
 
   function updateMood() {
@@ -169,8 +196,12 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
       petals = createSakuraPetals(size);
       scene.root.add(trees, petals.mesh);
       scene.refreshOccluders?.();
+      trees.syncBatches();
     }
-    if (trees) trees.visible = showSakura;
+    if (trees && trees.visible !== showSakura) {
+      trees.visible = showSakura;
+      if (settings.shadows) scene.three.renderer.shadowMap.needsUpdate = true;
+    }
     if (petals) petals.mesh.visible = showSakura;
   }
 
@@ -212,7 +243,7 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
       options.overlayStyle = overlayFor(settings);
       scene.overlay?.setStyle(options.overlayStyle);
       post?.applyPreset(settings);
-      if (ready) applyAtmosphere();
+      if (ready) refreshStyle();
     },
     get preset() {
       return settings.preset;
@@ -235,19 +266,21 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
       options.overlayStyle = overlayFor(settings);
       scene.overlay?.setStyle(options.overlayStyle);
       post?.applyPreset(settings);
-      if (ready) applyAtmosphere();
+      if (ready) refreshStyle();
     },
     get post() {
       return post;
     },
     lights: stabilizer,
 
+    whenReady: () => warming ?? Promise.resolve(),
     async init() {
       await scene.init();
-      if (!scene.presentApi) return; // освобождён посреди загрузки (F9)
+      if (disposed || ctx.signal?.aborted || !scene.presentApi) return; // освобождён посреди загрузки (F9)
       ready = true;
       applyAtmosphere();
-      await scene.warmupMaterials?.();
+      await warm();
+      if (!disposed && !ctx.signal?.aborted && opts.autoStart !== false) scene.start?.();
     },
     sync: (state: GameState) => scene.sync(state),
     stagesMovement: scene.stagesMovement,

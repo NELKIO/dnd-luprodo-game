@@ -120,20 +120,20 @@ const AURAS: Record<string, EmitterSpec> = {
     swirl: 1.9,
   },
   wildShape: {
-    layer: 'add',
-    rate: 10,
-    life: [1.0, 1.6],
+    layer: 'alpha',
+    rate: 5,
+    life: [0.75, 1.15],
     dir: UP,
-    spread: 0.2,
-    speed: [0.25, 0.6],
-    radius: 0.48,
+    spread: 0.18,
+    speed: [0.08, 0.21],
+    radius: 0.56,
     shape: 'ring',
-    color0: '#a8f882',
-    color1: '#2a8c4a',
-    size: [0.11, 0.04],
-    alpha: 0.9,
+    color0: '#b5cf8c',
+    color1: '#52876a',
+    size: [0.09, 0.025],
+    alpha: 0.33,
     duration: Number.POSITIVE_INFINITY,
-    swirl: 1.3,
+    swirl: 0.72,
   },
   innateSorcery: {
     layer: 'add',
@@ -1064,7 +1064,7 @@ const GROUND_AURAS: Readonly<Record<string, GroundAuraSpec>> = {
 };
 
 /** Clean, subtle, readable translucent ground aura ring (+ optional orbiting motes) without clutter. */
-function groundAura(status: string, spec: GroundAuraSpec, follow: THREE.Object3D, height: number) {
+function groundGeometry(spec: GroundAuraSpec, height: number) {
   const g = new SpellGeometry();
   const r = spec.radius;
   g.piece(new THREE.RingGeometry(r - 0.12, r, 56).rotateX(-Math.PI / 2).translate(0, 0.055, 0), spec.color);
@@ -1093,8 +1093,12 @@ function groundAura(status: string, spec: GroundAuraSpec, follow: THREE.Object3D
       );
     }
   }
+  return g.build();
+}
+
+function groundAura(status: string, spec: GroundAuraSpec, follow: THREE.Object3D, geometry: THREE.BufferGeometry) {
   const mesh = new THREE.Mesh(
-    g.build(),
+    geometry,
     new THREE.MeshBasicMaterial({
       vertexColors: true,
       transparent: true,
@@ -1116,7 +1120,6 @@ function groundAura(status: string, spec: GroundAuraSpec, follow: THREE.Object3D
     },
     stop() {
       mesh.removeFromParent();
-      mesh.geometry.dispose();
       mesh.material.dispose();
     },
   };
@@ -1158,8 +1161,7 @@ const ORBITS = new Set([
   'befuddlement',
   'mindBlank',
 ]);
-function orbit(status: string, follow: THREE.Object3D, height: number) {
-  const g = new SpellGeometry();
+function orbit(status: string, follow: THREE.Object3D, height: number, geometry: THREE.BufferGeometry) {
   const high =
     status === 'stunned' ||
     status === 'hypnotized' ||
@@ -1179,6 +1181,34 @@ function orbit(status: string, follow: THREE.Object3D, height: number) {
     status === 'mindBlank';
   const low = status === 'pillarPinned' || status === 'gravitySuspended' || status === 'wordHalt';
   const baseY = high ? height + 0.24 : low ? 0.36 : height * 0.52;
+  const mesh = new THREE.Mesh(
+    geometry,
+    new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      side: THREE.DoubleSide,
+      forceSinglePass: true,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
+  mesh.name = `vfx:${status}`;
+  follow.add(mesh);
+  mesh.position.y = baseY;
+  return {
+    update(time: number) {
+      mesh.rotation.y = time * (high ? 2.36 : 1.04);
+      mesh.position.y = baseY + 0.051 * Math.sin(time * 3);
+      mesh.material.opacity = 0.86 + 0.14 * Math.sin(time * 6);
+    },
+    stop() {
+      mesh.removeFromParent();
+      mesh.material.dispose();
+    },
+  };
+}
+function orbitGeometry(status: string, height: number) {
+  const g = new SpellGeometry();
   if (status === 'stunned') {
     for (let i = 0; i < 3; i++) {
       const shape = new THREE.Shape();
@@ -1451,32 +1481,7 @@ function orbit(status: string, follow: THREE.Object3D, height: number) {
         );
     }
   }
-  const mesh = new THREE.Mesh(
-    g.build(),
-    new THREE.MeshBasicMaterial({
-      vertexColors: true,
-      transparent: true,
-      side: THREE.DoubleSide,
-      forceSinglePass: true,
-      depthWrite: false,
-      toneMapped: false,
-    }),
-  );
-  mesh.name = `vfx:${status}`;
-  follow.add(mesh);
-  mesh.position.y = baseY;
-  return {
-    update(time: number) {
-      mesh.rotation.y = time * (high ? 2.36 : 1.04);
-      mesh.position.y = baseY + 0.051 * Math.sin(time * 3);
-      mesh.material.opacity = 0.86 + 0.14 * Math.sin(time * 6);
-    },
-    stop() {
-      mesh.removeFromParent();
-      mesh.material.dispose();
-      mesh.geometry.dispose();
-    },
-  };
+  return g.build();
 }
 
 export interface AuraSet {
@@ -1725,75 +1730,32 @@ function holyAuraEffect(follow: THREE.Object3D, height: number) {
 }
 
 export function createAuras(ps: ParticleSystem): AuraSet {
+  const templates = new Map<string, THREE.BufferGeometry>();
+  function geometry(id: string, build: () => THREE.BufferGeometry) {
+    let g = templates.get(id);
+    if (!g) {
+      g = build();
+      templates.set(id, g);
+    }
+    return g;
+  }
   const active = new Map<string, { stop(): void; update?(time: number): void }>();
+  // Status meshes are unlit, like transient casts. Normalize only the
+  // newly attached aura subtree, never the character or previous effects.
+  function attach(key: string, statusId: string, follow: THREE.Object3D, height: number) {
+    const first = follow.children.length;
+    add(key, statusId, follow, height);
+    for (let i = first; i < follow.children.length; i++)
+      follow.children[i]?.traverse((node) => {
+        if (node instanceof THREE.Mesh && node.material instanceof THREE.MeshBasicMaterial) node.material.fog = false;
+      });
+  }
   return {
     update(time) {
       const safeTime = Number.isFinite(time) ? time : 0;
       for (const aura of active.values()) aura.update?.(safeTime);
     },
-    add(key, statusId, follow, height) {
-      if (active.has(key) || NO_AURA.has(statusId)) return;
-      if (OATH_AVATARS.has(statusId)) {
-        active.set(key, oathAura(statusId, follow, height));
-        return;
-      }
-      if (ORBITS.has(statusId)) {
-        active.set(key, orbit(statusId, follow, height));
-        return;
-      }
-      if (statusId === 'antimagicField') {
-        active.set(key, antimagicFieldAura(follow));
-        return;
-      }
-      if (statusId === 'holyAura') {
-        active.set(key, holyAuraEffect(follow, height));
-        return;
-      }
-      if (statusId === 'spiritGuardians') {
-        active.set(key, guardians(follow, height));
-        return;
-      }
-      if (statusId === 'armorOfAgathys') {
-        active.set(key, agathysFrost(ps, follow, height));
-        return;
-      }
-      if (statusId === 'resilientSphere') {
-        active.set(key, resilientSphereAura(follow, height));
-        return;
-      }
-      if (statusId === 'fireShieldWarm' || statusId === 'fireShieldChill') {
-        active.set(key, fireShieldAura(ps, follow, height, statusId === 'fireShieldWarm'));
-        return;
-      }
-      if (statusId === 'deathWard') {
-        active.set(key, deathWardAura(follow, height));
-        return;
-      }
-      if (statusId === 'freedomOfMovement') {
-        active.set(key, freedomWindAura(follow));
-        return;
-      }
-      if (statusId === 'stoneskin') {
-        active.set(key, stoneskinAura(follow, height));
-        return;
-      }
-      if (statusId === 'shadowOfMoil') {
-        active.set(key, shadowOfMoilAura(ps, follow, height));
-        return;
-      }
-      if (statusId === 'waterySphereEngulfed') {
-        active.set(key, wateryEngulfedAura(follow, height));
-        return;
-      }
-      const groundSpec = GROUND_AURAS[statusId];
-      if (groundSpec) {
-        active.set(key, groundAura(statusId, groundSpec, follow, height));
-        return;
-      }
-      const spec = AURAS[statusId] ?? (AURAS.generic as EmitterSpec);
-      const y = spec.dir.y < 0 ? height * 0.95 : statusId === 'concentration' ? 0.05 : height * 0.15;
-      active.set(key, ps.emit(spec, follow, new THREE.Vector3(0, y, 0)));
-    },
+    add: attach,
     remove(key) {
       const e = active.get(key);
       if (!e) return;
@@ -1806,6 +1768,90 @@ export function createAuras(ps: ParticleSystem): AuraSet {
     clear() {
       for (const e of active.values()) e.stop();
       active.clear();
+      for (const g of templates.values()) g.dispose();
+      templates.clear();
     },
   };
+  function add(key: string, statusId: string, follow: THREE.Object3D, height: number) {
+    if (active.has(key) || NO_AURA.has(statusId)) return;
+    if (OATH_AVATARS.has(statusId)) {
+      active.set(key, oathAura(statusId, follow, height));
+      return;
+    }
+    if (ORBITS.has(statusId)) {
+      const id = statusId === 'faerieFire' ? `${statusId}:${height}` : statusId;
+      active.set(
+        key,
+        orbit(
+          statusId,
+          follow,
+          height,
+          geometry(id, () => orbitGeometry(statusId, height)),
+        ),
+      );
+      return;
+    }
+    if (statusId === 'antimagicField') {
+      active.set(key, antimagicFieldAura(follow));
+      return;
+    }
+    if (statusId === 'holyAura') {
+      active.set(key, holyAuraEffect(follow, height));
+      return;
+    }
+    if (statusId === 'spiritGuardians') {
+      active.set(key, guardians(follow, height));
+      return;
+    }
+    if (statusId === 'armorOfAgathys') {
+      active.set(key, agathysFrost(ps, follow, height));
+      return;
+    }
+    if (statusId === 'resilientSphere') {
+      active.set(key, resilientSphereAura(follow, height));
+      return;
+    }
+    if (statusId === 'fireShieldWarm' || statusId === 'fireShieldChill') {
+      active.set(key, fireShieldAura(ps, follow, height, statusId === 'fireShieldWarm'));
+      return;
+    }
+    if (statusId === 'deathWard') {
+      active.set(key, deathWardAura(follow, height));
+      return;
+    }
+    if (statusId === 'freedomOfMovement') {
+      active.set(key, freedomWindAura(follow));
+      return;
+    }
+    if (statusId === 'stoneskin') {
+      active.set(key, stoneskinAura(follow, height));
+      return;
+    }
+    if (statusId === 'shadowOfMoil') {
+      active.set(key, shadowOfMoilAura(ps, follow, height));
+      return;
+    }
+    if (statusId === 'waterySphereEngulfed') {
+      active.set(key, wateryEngulfedAura(follow, height));
+      return;
+    }
+    const groundSpec = GROUND_AURAS[statusId];
+    if (groundSpec) {
+      const id = groundSpec.orbitMotes ? `${statusId}:${height}` : statusId;
+      active.set(
+        key,
+        groundAura(
+          statusId,
+          groundSpec,
+          follow,
+          geometry(id, () => groundGeometry(groundSpec, height)),
+        ),
+      );
+      return;
+    }
+    const spec = AURAS[statusId] ?? (AURAS.generic as EmitterSpec);
+    const y =
+      spec.dir.y < 0 ? height * 0.95 : statusId === 'concentration' || statusId === 'wildShape' ? 0.05 : height * 0.15;
+    active.set(key, ps.emit(spec, follow, new THREE.Vector3(0, y, 0)));
+  }
 }

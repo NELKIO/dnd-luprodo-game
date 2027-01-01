@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import type { SpireBiome } from './kitMapping';
 import type { LightPool } from './lightPool';
 import type { MaterialFactory, MaterialKind } from './materials/palette';
+import { cloneSurface } from './materials/surfaces';
 import type { SurfaceApi } from './present';
 import { type Point, type Sculpt, TAU } from './sculpt';
 import { type FlameHandle, fireSurface } from './vfx/fire';
@@ -183,12 +184,22 @@ export function fieldSurface(
         float alpha = .42;
         if(size.z<.5){
           float wave = sin(5.*p.y+time*1.1+sin(2.4*p.x-time)) + sin(3.1*p.x+time*.7);
-          col += .24*smoothstep(1.58,2.,wave);
-          vec2 drop = vec2(abs(p.x-size.x*.5),p.y-size.y*.5);
-          if(length(drop)<.24 || (drop.y>-.51 && drop.y<0. && drop.x<.46*(drop.y+.51))) {col=vec3(.69,.96,1.);alpha=.92;}
-        } else if(size.z<1.5) col=vec3(1.,.61,.12);
-        else {col=vec3(1.,.32,.56); if(size.z>2.5 && (rim>.12 || fract(1.6*(p.x+p.y))>.66)) discard;}
-        if(rim<.1){col=mix(col,vec3(1.),.55);alpha=.95;}
+          float shore = rim + .045*wave;
+          float foam = 1.-smoothstep(.0,.17,abs(shore-.19));
+          float swell = sin(17.*shore-time*1.35);
+          col += vec3(.34,.48,.46)*(.46*smoothstep(1.38,2.,wave)+foam*(.32+.18*swell));
+          alpha = (.42+.09*foam)*smoothstep(0.,.32,rim);
+        } else if(size.z<1.5) {
+          float glow = exp(-3.4*rim);
+          col=mix(vec3(.86,.43,.09),vec3(1.,.72,.27),glow);
+          alpha = (.29+.21*glow+.025*sin(2.1*p.x+.65*p.y-time*.55))*smoothstep(0.,.46,rim);
+        } else {
+          col=vec3(1.,.32,.56);
+          if(size.z>2.5 && (rim>.12 || fract(1.6*(p.x+p.y))>.66)) discard;
+          float edgeLight=1.-smoothstep(.03,.16,rim);
+          col=mix(col,vec3(1.,.78,.86),.55*edgeLight);
+          alpha+=.46*edgeLight;
+        }
         gl_FragColor=vec4(col,alpha);
         #include <colorspace_fragment>
       }`,
@@ -277,7 +288,7 @@ export function createSurfaces(deps: SurfaceDeps): SurfaceSet {
         opacity: 0.85,
         key: `scene3d.surface.${h.hazard}`,
       });
-      s.pool = greaseSurface(center, h.radius, base.clone());
+      s.pool = greaseSurface(center, h.radius, cloneSurface(base));
       deps.onMesh('prop', s.pool.mesh);
       deps.parent.add(s.pool.mesh);
     }

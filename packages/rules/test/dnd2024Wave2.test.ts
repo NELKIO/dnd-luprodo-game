@@ -372,6 +372,17 @@ describe('Rogue: decisions at Sneak Attack, not on declaration', () => {
     expect(eventsOf(out, 'moved')).toHaveLength(1);
     expect(s.combat?.turn.movementLeft).toBe(9);
   });
+  it('lets a player pick one free Withdraw destination after the on-hit window', () => {
+    const { s, use, answer } = rogue(5);
+    use();
+    answer('cunningStrikeWithdraw');
+    expect(s.entities.a?.pos).toEqual(v(10, 0, 10));
+    const point = v(10, 0, 6);
+    use('withdrawStep', { point });
+    expect(s.entities.a?.pos).toEqual(point);
+    expect(s.combat?.turn.movementLeft).toBe(9);
+    expect(s.entities.a?.grantedActions?.some((g) => g.action === 'withdrawStep')).not.toBe(true);
+  });
   it('level 5 with poisoner’s kit can trade only one die and only for a basic effect', () => {
     const { s, a, out, use, answer } = rogue(5);
     s.items.kit = { id: 'kit', defId: 'poisonersKit' };

@@ -8,7 +8,7 @@
  * `session.send` / `session.input` (Global Constraints).
  */
 import type { CostVM, GameSession, HoverInfoVM } from '@luprodo/game';
-import { createContext, useContext, useRef, useSyncExternalStore } from 'react';
+import { createContext, useContext, useMemo, useSyncExternalStore } from 'react';
 import type { Command } from './gameTypes';
 import type { CutInDirector } from './slots/cutIn';
 import { deepEqual, SelectCache, type SessionTicker, type Toast, type UiLocal, type UiStore } from './store';
@@ -79,19 +79,26 @@ export const useFocusRoll = (): string | null => useUiState((s) => s.focusRoll);
 export const useToasts = (): Toast[] => useUiState((s) => s.toasts);
 export const useScale = (): number => useUiState((s) => s.scale);
 
-/** Выборка из сессии через тикер (без контекста — для корня `<GameUI>`). */
+/** Выборка из сессии через тикер. В deps передаются все захваченные селектором props и локальные значения. */
 export function useTickerValue<T>(
   ticker: SessionTicker,
   select: (vm: GameSession['vm'], session: GameSession) => T,
   eq: (a: T, b: T) => boolean = deepEqual,
   scope: 'all' | 'hud' | 'state' = 'all',
+  deps?: readonly unknown[],
 ): T {
-  const cache = useRef<SelectCache<T> | null>(null);
-  if (!cache.current) cache.current = new SelectCache<T>();
-  const c = cache.current;
+  // Versions are local to one ticker/stream. Keep the closure local to this render,
+  // but use its captured values (not its identity) as the snapshot key.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: independent cache per version stream
+  const cache = useMemo(() => new SelectCache<T>(), [ticker, scope]);
   const thunk = () => select(ticker.vm, ticker.session);
   const get = () =>
-    c.read(scope === 'all' ? ticker.version : scope === 'hud' ? ticker.hudVersion : ticker.stateVersion, thunk, eq);
+    cache.read(
+      scope === 'all' ? ticker.version : scope === 'hud' ? ticker.hudVersion : ticker.stateVersion,
+      thunk,
+      eq,
+      deps,
+    );
   const subscribe = scope === 'all' ? ticker.subscribe : scope === 'hud' ? ticker.subscribeHud : ticker.subscribeState;
   return useSyncExternalStore(subscribe, get, get);
 }
@@ -103,9 +110,10 @@ export function useTickerValue<T>(
 export function useSessionValue<T>(
   select: (vm: GameSession['vm'], session: GameSession) => T,
   eq?: (a: T, b: T) => boolean,
+  deps?: readonly unknown[],
 ): T {
   const { ticker } = useUi();
-  return useTickerValue(ticker, select, eq);
+  return useTickerValue(ticker, select, eq, 'all', deps);
 }
 
 /**
@@ -114,17 +122,19 @@ export function useSessionValue<T>(
 export function useSessionStateValue<T>(
   select: (vm: GameSession['vm'], session: GameSession) => T,
   eq: (a: T, b: T) => boolean = deepEqual,
+  deps?: readonly unknown[],
 ): T {
   const { ticker } = useUi();
-  return useTickerValue(ticker, select, eq, 'state');
+  return useTickerValue(ticker, select, eq, 'state', deps);
 }
 
 /** State and controls (selection, inspection, targeting), but not world hover. */
 export function useHudValue<T>(
   select: (vm: GameSession['vm'], session: GameSession) => T,
   eq?: (a: T, b: T) => boolean,
+  deps?: readonly unknown[],
 ): T {
-  return useTickerValue(useUi().ticker, select, eq, 'hud');
+  return useTickerValue(useUi().ticker, select, eq, 'hud', deps);
 }
 
 /** Текущий персонаж игрока (в бою — чей ход, если свой; иначе первый выбранный). */

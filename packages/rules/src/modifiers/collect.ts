@@ -143,10 +143,7 @@ function fromStatuses(state: GameState, c: Creature, content: ContentBundle, out
         const m = modifiers[i]?.m;
         if (m === 'speed' || m === 'ac') modifiers.splice(i, 1);
       }
-      const actions =
-        formName === 'polarBear' || formName === 'giantConstrictor'
-          ? beastFormActions(inst.params, content)
-          : [formName === 'direWolf' ? 'direBite' : 'beastBite'];
+      const actions = beastFormActions({ ...inst.params, form: formName }, content);
       const granted = [...actions, ...(content.actions.revertWildShape ? ['revertWildShape'] : [])];
       modifiers.push(
         { m: 'grant', actions: granted },

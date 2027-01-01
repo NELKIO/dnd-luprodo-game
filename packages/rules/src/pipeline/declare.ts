@@ -203,6 +203,16 @@ export function castLevel(def: ActionDef, slotLevel: number | undefined): number
   return undefined;
 }
 
+/** Apply the selected payment/targeting before choosing a default spell slot. */
+export function variantAction(base: ActionDef, variant?: string): ActionDef {
+  const patch = variant && base.variants?.find((v) => v.id === variant)?.patch;
+  return patch ? { ...base, ...patch, id: base.id } : base;
+}
+
+export function usesChosenSlot(def: ActionDef): boolean {
+  return !!def.costs?.some((cost) => cost.res === 'spellSlot' && cost.level === 'chosenSlot');
+}
+
 /**
  * Итоговое действие: вариант (`patch` поверх записи), апкаст (`perSlotAbove.damageDice` — кости к урону и лечению,
  * `targets` — к числу целей), рост заговора (`cantripScaling` — по уровню персонажа: +кость на 5/11/17).
@@ -212,10 +222,10 @@ export function effectiveAction(
   opts: { variant?: string; slotLevel?: number },
   actor: Creature,
 ): ActionDef {
-  let def = base;
-  if (opts.variant !== undefined) {
-    const v = base.variants?.find((x) => x.id === opts.variant);
-    if (v) def = { ...base, ...v.patch, id: base.id };
+  let def = variantAction(base, opts.variant);
+  if (def.id === 'layOnHands' && opts.variant === 'all') {
+    const amount = Math.max(1, actor.resources.layOnHands?.current ?? 0);
+    def = { ...def, costs: [{ res: 'layOnHands', amount }], outcomes: { always: [{ e: 'heal', amount }] } };
   }
   // Meteor Swarm requires every center, unlike an optional multi-point area.
   if (def.id === 'meteorSwarm' && def.targeting.type === 'area')
@@ -298,7 +308,7 @@ export function effectiveAction(
     def.id === 'huntersMark' ? 'huntersMarkFree' : def.id === 'divineSmite' ? 'paladinsSmiteFree' : undefined;
   if (free && (actor.resources[free]?.current ?? 0) > 0 && (opts.slotLevel ?? 1) === 1)
     def = { ...def, costs: [{ res: free, amount: 1 }] };
-  if (opts.slotLevel !== undefined) def = scaleSpell(def, opts.slotLevel);
+  if (opts.slotLevel !== undefined && usesChosenSlot(def)) def = scaleSpell(def, opts.slotLevel);
   if (spell && spell.level === 0 && spell.cantripScaling) {
     const lvl = characterLevel(actor);
     const tiers = spell.cantripScaling.at.filter((at) => lvl >= at).length;
@@ -615,7 +625,10 @@ export function actionRange(
     return BASE_REACH;
   }
   if (range === 'touch') return distant ? toMeters({ ft: 30 }) : BASE_REACH;
-  const baseMeters = toMeters(range);
+  const baseMeters =
+    def.id === 'eldritchBlast' && featuresOf(c, content).includes('eldritchSpear')
+      ? toMeters({ ft: 270 })
+      : toMeters(range);
   const improved =
     baseMeters >= toMeters({ ft: 10 }) &&
     def.spell?.level === 0 &&
@@ -928,7 +941,13 @@ export function validateAction(
   const arcanumCircle = ([6, 7, 8, 9] as const).find((circle) => c.mysticArcanum?.[circle] === def.id);
   if (
     opts.slotLevel !== undefined &&
-    (def.id === 'divineIntervention' || (arcanumCircle !== undefined && opts.slotLevel !== arcanumCircle))
+    (def.id === 'divineIntervention' ||
+      (arcanumCircle !== undefined && opts.slotLevel !== arcanumCircle) ||
+      (def.spell &&
+        def.spell.level > 0 &&
+        !usesChosenSlot(def) &&
+        opts.slotLevel !== def.spell.level &&
+        !def.costs?.some((cost) => cost.res === 'spellSlot' && cost.level === opts.slotLevel)))
   )
     reasons.push({ code: 'actionUnavailable', params: { action } });
   if (def.id === 'convertSlot') {
@@ -1141,7 +1160,7 @@ export function validateAction(
         if (!point || ![point.x, point.y, point.z].every(Number.isFinite)) reasons.push({ code: 'invalidPoint' });
         else reasons.push(...targetReasons(state, c, def, weapon, { point }, content, view));
       }
-  } else reasons.push(...targetReasons(state, c, def, weapon, safeTargets, content, view));
+  } else reasons.push(...targetReasons(state, c, def, weapon, safeTargets, content, view, opts.slotLevel));
   const deduped = dedupeReasons(reasons);
   return { ok: deduped.length === 0, reasons: deduped };
 }
@@ -1210,6 +1229,7 @@ function targetReasons(
   targets: TargetSpec,
   content: ContentBundle,
   map: CompiledMap | undefined,
+  slotLevel?: number,
 ): Reason[] {
   const out: Reason[] = [];
   const safeTargets = targets ?? {};
@@ -1365,7 +1385,13 @@ function targetReasons(
     }
   } else if (t.type === 'point' || (t.type === 'area' && t.origin === 'point')) {
     const p = safeTargets.point;
-    const circle = spellCircle(def);
+    const summon =
+      t.type === 'point'
+        ? [...(def.outcomes.once ?? []), ...(def.outcomes.always ?? [])].find((e) => e.e === 'summon')
+        : undefined;
+    // Point summons use the same cast level for the click and the nearest legal landing.
+    const circle =
+      summon && def.spell && usesChosenSlot(def) ? defaultSpellSlotLevel(c, def, content, slotLevel) : spellCircle(def);
     if (p && t.type === 'point' && magicalAction(def)) {
       if (inNullField(state, p)) out.push({ code: 'targetInAntimagic' });
       else if (circle !== undefined && globeBlocksSpell(state, c.pos, p, circle)) out.push({ code: 'blockedByGlobe' });
@@ -1406,7 +1432,7 @@ function targetReasons(
           ? toMeters(t.range)
           : Number.POSITIVE_INFINITY;
     const range =
-      def.id === 'tacticalShift' || def.id === 'withdrawStep'
+      summon || def.id === 'tacticalShift' || def.id === 'withdrawStep'
         ? actionRange(state, c, def, weapon, content)
         : distant && Number.isFinite(baseRange)
           ? baseRange * 2
@@ -1430,7 +1456,6 @@ function targetReasons(
         if (distanceToPoint(c, p) > casterMax + EPS) out.push({ code: 'tooFar', params: { m: casterMax } });
       }
       if (t.type === 'point' && distance <= range + EPS) {
-        const summon = [...(def.outcomes.once ?? []), ...(def.outcomes.always ?? [])].find((e) => e.e === 'summon');
         const template = summon && content.creatures[summon.creature];
         if (template && !summonLanding(state, map, p, template.size, c, range, circle))
           out.push({ code: 'invalidPoint' });

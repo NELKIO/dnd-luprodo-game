@@ -6,8 +6,11 @@
  * по проходимым — только плоская мелочь. Детерминирован: одинаковая карта → одинаковый декор.
  */
 import type { CompiledMap, MapBrush, Vec3 } from '@luprodo/rules';
+import * as THREE from 'three';
+import { type BuiltKit, bakeKitInstance, type KitContext } from './buildMap';
 import { DECAL_CRACKS, DECAL_DIRT, DECAL_LEAVES, DECAL_MOSS, type DecalCell, type GroundDecal } from './groundDecals';
 import { type KitPlacement, rngFrom } from './kitMapping';
+import { Sculpt } from './sculpt';
 
 export interface DecorResult {
   placements: KitPlacement[];
@@ -29,6 +32,51 @@ const VINES = [
   'quaternius-medieval-village/Prop_Vine6',
   'quaternius-medieval-village/Prop_Vine9',
 ] as const;
+/** All six Quaternius vine GLBs embed the same T_VineLeaf atlas. Bake them per cutaway, retaining
+ * their fitted depth, colour variation and independently fading wall sections. */
+export function mergeIvy(decor: BuiltKit, kc: KitContext) {
+  const groups = new Map<THREE.Object3D, THREE.InstancedMesh[]>();
+  for (const mesh of decor.meshes) {
+    if (!mesh.name.includes('/Prop_Vine') || !mesh.parent) continue;
+    const mat = mesh.material as THREE.MeshStandardMaterial;
+    if (!mat.color || mat.transparent) continue;
+    const group = groups.get(mesh.parent);
+    if (group) group.push(mesh);
+    else groups.set(mesh.parent, [mesh]);
+  }
+  const transform = new THREE.Matrix4();
+  const tint = new THREE.Color();
+  const removed = new Set<THREE.InstancedMesh>();
+  for (const [parent, group] of groups) {
+    if (group.length < 2) continue;
+    const ivy = new Sculpt();
+    const source = group[0]?.material as THREE.MeshStandardMaterial;
+    let side: THREE.Side = THREE.FrontSide;
+    for (const mesh of group) {
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      if (mat.side === THREE.DoubleSide) side = THREE.DoubleSide;
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, transform);
+        mesh.getColorAt(i, tint);
+        const g = bakeKitInstance(mesh.geometry, transform);
+        ivy.add(`#${tint.multiply(mat.color).getHexString()}`, g);
+      }
+      mesh.removeFromParent();
+      mesh.dispose(); // Instancing buffers only. The loader still owns the GLB geometry.
+      removed.add(mesh);
+    }
+    const leaves = ivy.mesh(kc, 'foliage', 'decor:ivy', {
+      side,
+      roughness: 0.88,
+      map: source.map,
+      alphaTest: source.alphaTest,
+    });
+    leaves.castShadow = false;
+    parent.add(leaves);
+  }
+  if (removed.size) decor.meshes = decor.meshes.filter((mesh) => !removed.has(mesh));
+}
+
 /** Высота моделей плюща (catalog bbox). */
 const VINE_H: Record<string, number> = {
   'quaternius-medieval-village/Prop_Vine1': 2.6,

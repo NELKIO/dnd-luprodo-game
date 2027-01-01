@@ -174,7 +174,7 @@ export function createParticleSystem(reducedMotion?: () => boolean): ParticleSys
   const group = new THREE.Group();
   group.name = 'vfx:particles';
   const combat = new AnimeCombat(reducedMotion);
-  group.add(layers.alpha.points, layers.add.points, combat.vfxGroup);
+  group.add(layers.alpha.points, layers.add.points, combat.vfxGroup, combat.spectacle.scarsGroup);
   /** Эмиттеры — массив (кадр без итераторов), удаление перестановкой с последним. */
   const emitters: EmitterImpl[] = [];
   let live = 0;
@@ -387,7 +387,7 @@ export function createParticleSystem(reducedMotion?: () => boolean): ParticleSys
       }
     },
     clear() {
-      combat.dispose();
+      combat.cancel();
       for (const L of Object.values(layers)) {
         L.owner.fill(null);
         L.alpha.fill(0);
@@ -400,6 +400,7 @@ export function createParticleSystem(reducedMotion?: () => boolean): ParticleSys
     dispose() {
       combat.dispose();
       combat.vfxGroup.removeFromParent();
+      combat.spectacle.scarsGroup.removeFromParent();
       for (const L of Object.values(layers)) {
         L.points.geometry.dispose();
         (L.points.material as THREE.Material).dispose();

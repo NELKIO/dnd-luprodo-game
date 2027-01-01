@@ -97,7 +97,7 @@ function arena(reduced = false, speed: 1 | 1.5 | 2 = 1) {
     const decl: GameEvent = { t: 'actionDeclared', seq: ++seq, actor: 'kairen', action, targets, slotLevel };
     return presenter.present([decl]);
   }
-  const marks = () => particles.group.children.filter((o) => o.name.startsWith('vfx:scar:'));
+  const marks = () => fx.spectacle.scarsGroup.children.filter((o) => o.name.startsWith('vfx:scar:'));
   function dispose(cancel = true) {
     inspect();
     if (cancel) presenter.cancel();

@@ -171,8 +171,7 @@
   filter: none;
 }
 .lp-ui--pixel .lp-init__frame {
-  width: 48px;
-  height: 48px;
+  height: var(--init-frame);
 }
 .lp-ui--pixel .lp-member.is-selected .lp-member__frame,
 .lp-ui--pixel .lp-member.is-turn .lp-member__frame,
@@ -180,18 +179,14 @@
 .lp-ui--pixel .lp-partyswitch__btn.is-active {
   box-shadow: var(--px-border-active);
 }
-.lp-ui--pixel .lp-init.is-current .lp-init__frame {
-  width: 64px;
-  height: 64px;
-}
-.lp-ui--pixel .lp-init.is-party .lp-init__frame {
+.lp-ui--pixel .lp-init.is-party:not(.is-current) .lp-init__frame {
   box-shadow:
     -2px 0 0 0 var(--faction-party),
     2px 0 0 0 var(--faction-party),
     0 -2px 0 0 var(--faction-party),
     0 2px 0 0 var(--faction-party);
 }
-.lp-ui--pixel .lp-init.is-hostile .lp-init__frame {
+.lp-ui--pixel .lp-init.is-hostile:not(.is-current) .lp-init__frame {
   box-shadow:
     -2px 0 0 0 var(--faction-hostile),
     2px 0 0 0 var(--faction-hostile),

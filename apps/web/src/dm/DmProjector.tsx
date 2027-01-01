@@ -12,7 +12,8 @@ export function RollLine({ t, roll }: { t: Translate; roll: PublicRoll }) {
   const mod = roll.total - roll.kept;
   return (
     <span className="dm-roll-line">
-      {t(`ui.dm.roll.${roll.caption}`)}: d20 [{roll.kept}] {mod < 0 ? '−' : '+'} {Math.abs(mod)} = <b>{roll.total}</b>
+      {t(`ui.dm.roll.${roll.caption}`)}: d20 [{roll.kept}]{mod !== 0 && ` ${mod < 0 ? '−' : '+'} ${Math.abs(mod)}`} ={' '}
+      <b>{roll.total}</b>
     </span>
   );
 }

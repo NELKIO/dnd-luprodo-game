@@ -44,6 +44,7 @@ import {
   wildShapeFormOf,
 } from '../src/index';
 import { PROP_MODELS } from '../src/props';
+import { createSummonWarmup } from '../src/summonWarmup';
 import { createAuras } from '../src/vfx/buff';
 import { createParticleSystem } from '../src/vfx/particles';
 
@@ -505,6 +506,26 @@ describe('provincialRoad & trialCourtyard geometry fixes', () => {
 });
 
 describe('Wave 2C: spiritual-weapon, dynamic spawns & wildShape 3D wolf swap', () => {
+  it('shares warmed weapon geometry, but never a pose or a fading material', () => {
+    const mats = createMaterialFactory('toon');
+    const cache = createSummonWarmup(mats);
+    const first = cache.weapon.create('first');
+    const second = cache.weapon.create('second');
+    const blade = (root: THREE.Object3D) => root.getObjectByName('spiritual-weapon:blade') as THREE.Mesh;
+    const a = blade(first.model);
+    const b = blade(second.model);
+    const dispose = vi.spyOn(a.geometry, 'dispose');
+    expect(a.geometry).toBe(blade(cache.batch).geometry);
+    expect(a.geometry).toBe(b.geometry);
+    expect(a.parent).not.toBe(b.parent);
+    expect(a.material).not.toBe(b.material);
+    first.dispose();
+    second.dispose();
+    expect(dispose).not.toHaveBeenCalled();
+    cache.dispose();
+    expect(dispose).toHaveBeenCalledTimes(1);
+    mats.dispose();
+  });
   it('spiritual-weapon: строится процедурно без GLB, парит в idle, наклоняется в run, рубит в attack и растворяется в death', async () => {
     const baseState = structuredClone(session.getState());
     const sample = Object.values(baseState.entities)[0];
@@ -526,7 +547,16 @@ describe('Wave 2C: spiritual-weapon, dynamic spawns & wildShape 3D wolf swap', (
     // assets === null доказывает, что никакая загрузка GLB не требуется.
     const view = createCharacter(null, mats, swCreature, baseState, (_k, m) => seenMeshes.push(m));
     expect(view.key).toBe('spiritual-weapon');
-    expect(view.meshes.length).toBeGreaterThanOrEqual(6);
+    expect(view.meshes).toHaveLength(1);
+    expect(view.meshes[0]?.geometry.hasAttribute('color')).toBe(true);
+    let draws = 0;
+    view.model.traverseVisible((mesh) => {
+      if (!(mesh instanceof THREE.Mesh)) return;
+      expect(Array.isArray(mesh.material)).toBe(false);
+      draws +=
+        mesh.material.transparent && mesh.material.side === THREE.DoubleSide && !mesh.material.forceSinglePass ? 2 : 1;
+    });
+    expect(draws).toBe(2);
     expect(seenMeshes.length).toBe(view.meshes.length);
     expect(view.animator).toBeInstanceOf(SpiritualWeaponAnimator);
 

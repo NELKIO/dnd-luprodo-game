@@ -163,9 +163,21 @@ describe('Echo dates', () => {
       date.rng.seed = String(i);
       const r = three(date, true);
       r.choose('copy14', false);
+      // A living Arcana expert can meet DC 16 even on a low roll.
+      const expert = r.s.entities.teamA_4;
+      expect.assert(expert);
+      if (i > 0) {
+        expert.life.state = 'dead';
+        expert.hp.current = 0;
+      }
+      const preview = createSession({ content, saveState: r.s, autoAi: false });
+      const check = preview.vm.dialogue()?.options.find((o) => o.id === 'copy16')?.check;
+      preview.dispose();
+      expect(check?.who === expert.id).toBe(i === 0);
       r.choose('copy16');
       const roll = r.s.dialogue?.lastCheck?.roll;
       if (!roll) throw new Error('check');
+      expect(roll.who).toBe(check?.who);
       expect(roll.target).toEqual({ kind: 'DC', value: 16 });
       expect(Object.keys(r.s.flags).some((k) => k.startsWith('w3.ending.'))).toBe(false);
       r.send({ t: 'dialogueContinue' });

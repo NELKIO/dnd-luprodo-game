@@ -377,8 +377,13 @@ export function Inventory(_: SlotProps) {
   const { setWindows, mobile } = useUi();
   const t = useT();
   const w = useUiState((x) => x.windows.inventory);
-  const inv = useSessionValue((vm) => (w ? vm.inventory(w.owner, w.container) : null));
-  const portrait = useSessionValue((vm) => (inv ? vm.portrait(inv.ownerId)?.portrait : undefined));
+  const inv = useSessionValue((vm) => (w ? vm.inventory(w.owner, w.container) : null), undefined, [
+    w?.owner,
+    w?.container,
+  ]);
+  const portrait = useSessionValue((vm) => (inv ? vm.portrait(inv.ownerId)?.portrait : undefined), undefined, [
+    inv?.ownerId,
+  ]);
   if (!w || !inv) return null;
   const weightPct = `${Math.min(100, (inv.weight.carried / Math.max(1, inv.weight.capacity)) * 100)}%`;
   const pick = (id: string) =>

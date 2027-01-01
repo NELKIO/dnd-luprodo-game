@@ -55,10 +55,12 @@ export function evaluateDraftBuild(content: ContentBundle, draft: CharacterDraft
   const armor = content.items[draft.equipment.body ?? '']?.armor;
   const shield = content.items[draft.equipment.offHand ?? '']?.shield;
   const martialDex =
-    draft.classId === 'fighter' &&
+    (draft.classId === 'fighter' || draft.classId === 'paladin') &&
     a.dex > a.str &&
     (main?.properties.includes('finesse') || ranged?.range === 'ranged');
-  const primary = martialDex ? 'dex' : (content.classes[draft.classId]?.primary[0] ?? 'str');
+  const rangerStr =
+    draft.classId === 'ranger' && a.str > a.dex && (main?.range === 'melee' || ranged?.range === 'melee');
+  const primary = martialDex ? 'dex' : rangerStr ? 'str' : (content.classes[draft.classId]?.primary[0] ?? 'str');
   const strengths: BuildHint[] = [],
     synergies: BuildHint[] = [],
     warnings: BuildHint[] = [];
@@ -94,10 +96,15 @@ export function evaluateDraftBuild(content: ContentBundle, draft: CharacterDraft
       code: 'armorStrength',
       message: `Для этого доспеха нужна Сила ${armor.strReq}. Более лёгкая броня вернёт скорость.`,
     });
-  if (p.spellSlots[8] && !p.actions.some((id) => content.actions[id]?.spell?.level === 9))
+  // Preview resolves missing choices to defaults; an unfinished Arcanum still needs a selection.
+  const ninth = draft.mysticArcanum?.[9];
+  const missingArcanum = has('mysticArcanum9') && (!ninth || ninth !== p.mysticArcanum?.[9]);
+  if (missingArcanum || (p.spellSlots[8] && !p.actions.some((id) => content.actions[id]?.spell?.level === 9)))
     warnings.push({
       code: 'missingNinth',
-      message: 'Есть ячейка IX круга, но нет подготовленного заклинания этого круга.',
+      message: missingArcanum
+        ? 'Выбери заклинание IX круга для мистического арканума.'
+        : 'Есть ячейка IX круга, но нет подготовленного заклинания этого круга.',
     });
   if (!draft.subclassId && draft.level >= (content.classes[draft.classId]?.subclassLevel ?? 3))
     warnings.push({ code: 'missingSubclass', message: 'Выбери подкласс: без него недоступны его особенности.' });
@@ -161,7 +168,7 @@ export function evaluateDraftBuild(content: ContentBundle, draft: CharacterDraft
   if (has('agonizingBlast') && p.actions.includes('eldritchBlast'))
     synergies.push({
       code: 'blast',
-      message: `При попадании каждым лучом «Мистического заряда» учитывай модификатор Харизмы (${p.mods.cha}).`,
+      message: `При попадании каждым лучом «Потустороннего разряда» учитывай модификатор Харизмы (${p.mods.cha}).`,
     });
   if (p.skills.stealth >= 6 && p.skills.perception >= 6)
     strengths.push({

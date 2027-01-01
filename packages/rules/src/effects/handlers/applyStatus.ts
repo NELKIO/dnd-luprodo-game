@@ -51,7 +51,9 @@ export function applyStatusEffect(
       : {}),
     ...(ctx.event?.action && repeatsSave ? { saveAction: ctx.event.action } : {}),
     ...(effect.status === 'hex' ? { ability: draft.entities[sourceId]?.concentration?.variant ?? 'str' } : {}),
-    ...(effect.status === 'smiteOpening' ? { crit: ctx.crit === true } : {}),
+    ...(effect.status === 'smiteOpening' || effect.status === 'eldritchSmiteOpening'
+      ? { crit: ctx.crit === true }
+      : {}),
     ...(slotLevel !== undefined && typeof effect.params?.slotLevel !== 'number' ? { slotLevel } : {}),
     ...(!instantaneous && spellLevel !== undefined && typeof effect.params?.spellLevel !== 'number'
       ? { spellLevel }

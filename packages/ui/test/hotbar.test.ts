@@ -174,6 +174,15 @@ describe('hotbar editor', () => {
     expect(returned.order?.main[39]).toBe('frost');
   });
 
+  it('paginates 64 caster actions in two default rows but honors a four-row override', () => {
+    const spells = Array.from({ length: 64 }, (_, i) => slot(`spell${i}`));
+    const order = arrangeBar(spells, null);
+    const rows = resolveBarRows(DEFAULT_BAR, spells, order, 16);
+    expect(rows).toBe(2);
+    expect(barPage(spells, order, rows * 16, 1).main.at(-1)?.slot?.id).toBe('spell63');
+    expect(resolveBarRows({ rows: 4 }, spells, order, 16)).toBe(4);
+  });
+
   it('round-trips edits per character, fills gaps before appending, and resets to the dynamic default', () => {
     const storage = memory();
     const custom = editBar(editBar(unlocked, move(main[0], main[9])), { type: 'rows', delta: 1 });
@@ -216,6 +225,40 @@ describe('hotbar editor', () => {
     expect(barKey('a1', 'battle:a1', 'Эйрен')).toBe(barKey('spire_0', 'battle:spire_0', 'Эйрен'));
     expect(barKey('a1', 'battle:a1', 'Эйрен')).not.toBe(barKey('a1', 'battle:a1', 'Леон'));
     expect(barKey('a1')).not.toBe(barKey('a0'));
+  });
+
+  it('shows Fireball sizing before aiming without duplicating live targeting controls over its slot', () => {
+    const seed = createSession({ checkpoint: 'combat', autoAi: false });
+    const draft = createArchetypeDraft('classWizard', seed.content, { level: 7 });
+    seed.dispose();
+    const session = createBattleSession(
+      {
+        arenaId: 'trialCourtyard',
+        mode: 'pve',
+        preset: 'sakura',
+        seed: 'targeting',
+        alpha: [{ slotId: 'hero', team: 'alpha', controller: 'p1', source: { kind: 'custom', draft } }],
+        beta: [{ slotId: 'foe', team: 'beta', controller: 'ai', source: { kind: 'template', templateId: 'wolf' } }],
+      },
+      { autoAi: false },
+    );
+    try {
+      const state = structuredClone(session.getState());
+      expect.assert(state.combat);
+      state.combat.index = state.combat.order.findIndex((o) => o.entityId === 'hero');
+      state.combat.turn.actorId = 'hero';
+      session.debug.load(state);
+      session.input.beginAction({ action: 'fireball' }, 'hero');
+      const html = renderToString(createElement(GameUI, { session, layout: 'diablo', settings: { lang: 'en' } }));
+      expect(html).toContain('Sphere, 6 m radius');
+      expect(html).toContain('Range: 45 m');
+      expect(html).not.toContain('Distant Spell');
+      expect(html).not.toContain('lp-targeting__variant');
+      expect(html).toContain('lp-targeting__upcast');
+      expect(html).toMatch(/<div class="lp-slot-wrap [^"]*" data-slot-row="\d+"><button[^>]+is-active[^>]+Fireball/);
+    } finally {
+      session.dispose();
+    }
   });
 
   it('uses real draft ids across simulator, Tower seats and campaign, isolating same-name heroes and copies', () => {

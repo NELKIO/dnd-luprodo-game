@@ -5,10 +5,11 @@ import { evaluateDc } from '../math/dc';
 import { spend } from '../pipeline/economy';
 import { runOp } from '../pipeline/resolve';
 import { lineOfSightFn } from '../pipeline/targets';
+import { checkBonus } from '../queries/save';
 import type { Command } from '../types/commands';
-import type { DialogueDef, DialogueNode, DialogueOption } from '../types/content';
+import type { ContentBundle, DialogueDef, DialogueNode, DialogueOption } from '../types/content';
 import type { GameEventBody, RollBreakdown } from '../types/events';
-import type { DialogueState } from '../types/state';
+import type { DialogueState, GameState } from '../types/state';
 import { canSpeak } from './echoFlow';
 import { applyStoryEffects } from './storyEffects';
 
@@ -46,6 +47,27 @@ function visible(d: Draft, dialogue: DialogueState, option: DialogueOption): boo
 function success(roll: RollBreakdown): boolean {
   return roll.outcome === 'success' || roll.outcome === 'critSuccess';
 }
+/** Only group checks delegate. Prefer the speaker on ties, then stable party order. */
+export function dialogueRoller(
+  s: GameState,
+  content: ContentBundle,
+  actor: string,
+  node: Extract<DialogueNode, { kind: 'check' }>,
+) {
+  if (node.who === 'leader') return s.party.leader;
+  if (node.who !== 'bestParty') return actor;
+  let best = actor;
+  let highest = -Infinity;
+  for (const id of new Set([actor, ...s.party.members])) {
+    if (!canSpeak(s, id)) continue;
+    const bonus = checkBonus(s, id, content, node.ability, node.skill);
+    if (bonus > highest) {
+      best = id;
+      highest = bonus;
+    }
+  }
+  return best;
+}
 function check(
   d: Draft,
   dialogue: DialogueState,
@@ -53,7 +75,8 @@ function check(
   rerolled: boolean,
 ): void {
   const { s, content, out, map } = d;
-  const who = node.who === 'leader' ? s.party.leader : dialogue.actor;
+  const who =
+    rerolled && dialogue.lastCheck ? dialogue.lastCheck.roll.who : dialogueRoller(s, content, dialogue.actor, node);
   const dc = evaluateDc(node.dc, {
     state: s,
     content,

@@ -871,7 +871,7 @@ export type DialogueNode =
       skill?: string;
       dc: DcExpr;
       /** Кто бросает: участник разговора (по умолчанию) или лидер отряда. */
-      who?: 'actor' | 'leader';
+      who?: 'actor' | 'leader' | 'bestParty';
       onSuccess: string;
       onFail: string;
     }

@@ -2,13 +2,14 @@ import type { BattleConfig, GameSession, HotbarSlotVM, HotbarTabVM } from '@lupr
 
 export const MIN_ROWS = 1;
 export const MAX_ROWS = 4;
+const AUTO_ROWS = 2;
 export const HOTKEYS = '1234567890';
 
 type Strip = 'main' | 'utility';
 type Order = Record<Strip, (string | null)[]>;
 export interface BarLayout {
   locked: boolean;
-  /** null = automatically fit rows (1..MAX_ROWS) to occupied slots; integer = explicit user row count. */
+  /** null = automatically fit rows (1..AUTO_ROWS) to occupied slots; integer = explicit user row count. */
   rows: number | null;
   /** null keeps the VM's dynamic priority order until the first manual move. */
   order: Order | null;
@@ -187,7 +188,7 @@ export function resolveBarRows(
   if (layout.rows !== null) return Math.max(MIN_ROWS, Math.min(MAX_ROWS, layout.rows));
   const live = new Set(slots.map((s) => s.id));
   const extent = visible.main.findLastIndex((id) => id !== null && live.has(id)) + 1;
-  return Math.max(MIN_ROWS, Math.min(MAX_ROWS, Math.ceil(extent / Math.max(1, columns))));
+  return Math.max(MIN_ROWS, Math.min(AUTO_ROWS, Math.ceil(extent / Math.max(1, columns))));
 }
 
 export interface Socket {

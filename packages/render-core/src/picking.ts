@@ -313,6 +313,8 @@ export interface PickOptions {
   entityProxy?: (id: EntityId) => THREE.Object3D | undefined;
   /** Коллайдеры пропов скина; без них — боксы из данных карты (`propPickBoxes`). */
   propColliders?: Map<PropId, THREE.Object3D>;
+  /** Optional per-ID proxy layer hidden from the main camera when batching props. */
+  propProxyLayer?: number;
   /** Существо считается под курсором, если луч задел его не дальше этого за точкой на земле (ноги в полу), м. */
   groundTolerance?: number;
 }
@@ -355,6 +357,7 @@ export function pickRay(
   raycaster.ray.origin.copy(rayO);
   raycaster.ray.direction.copy(rayD);
   raycaster.near = 0;
+  raycaster.layers.set(0);
   for (const [id, obj] of entityColliders) {
     const t = nearestHit(opts.entityProxy?.(id) ?? obj, bestT);
     if (t < bestT) {
@@ -363,6 +366,7 @@ export function pickRay(
     }
   }
   if (opts.propColliders) {
+    if (opts.propProxyLayer !== undefined) raycaster.layers.enable(opts.propProxyLayer);
     for (const [id, obj] of opts.propColliders) {
       const t = nearestHit(obj, bestT);
       if (t < bestT) {

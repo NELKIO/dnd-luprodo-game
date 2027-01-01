@@ -147,6 +147,25 @@ describe('SelectCache и deepEqual', () => {
     expect(sel).toHaveBeenCalledOnce();
   });
 
+  it('reuses fresh selector closures until a captured value or the stream version changes', () => {
+    const cache = new SelectCache<{ id: string; type: string }>();
+    const read = vi.fn((id: string, type: string) => ({ id, type }));
+    const render = (version: number, id: string, type: string) =>
+      cache.read(version, () => read(id, type), deepEqual, [id, type]);
+    const first = render(1, 'boss', 'cold');
+    for (let i = 0; i < 50; i++) expect(render(1, 'boss', 'cold')).toBe(first);
+    expect(read).toHaveBeenCalledOnce();
+    expect(render(1, 'ally', 'cold').id).toBe('ally');
+    const next = render(1, 'ally', 'fire');
+    expect(next.type).toBe('fire');
+    expect(render(2, 'ally', 'fire')).toBe(next);
+    expect(read).toHaveBeenCalledTimes(4);
+    const fixed = new SelectCache<number>();
+    const selector = vi.fn(() => 42);
+    for (let i = 0; i < 50; i++) fixed.read(1, () => selector(), Object.is);
+    expect(selector).toHaveBeenCalledOnce();
+  });
+
   it('deepEqual: примитивы, массивы, объекты, undefined-поля', () => {
     expect(deepEqual({ a: [1, { b: 'x' }] }, { a: [1, { b: 'x' }] })).toBe(true);
     expect(deepEqual({ a: 1 }, { a: 1, b: undefined })).toBe(false);

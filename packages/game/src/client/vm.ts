@@ -28,8 +28,10 @@ import {
   actionsAllowed,
   activeStatusIds,
   attacksPerAction,
+  CUNNING_STRIKE_COSTS,
   collectModifiers,
   creatureDistance,
+  dialogueRoller,
   effectiveAction,
   evaluateCondition,
   featuresOf,
@@ -90,6 +92,7 @@ import type {
 } from '../types';
 import {
   damageComponentsOf,
+  defaultVariantFor,
   diceBonusAvg,
   healOf,
   initiativeBonus,
@@ -102,7 +105,7 @@ import {
   slotOptions,
   successChance,
   toUi,
-  upcastDeltaText,
+  upcastHintsFor,
   upcastLevels,
   variantsForAction,
   weaponDisplayForAction,
@@ -161,6 +164,21 @@ export const EQUIP_SLOTS: EquipSlot[] = [
 ];
 
 /** Общие действия (вкладка «Общее»); остальные не-заклинания — «Класс». */
+const DAMAGE_TYPES: DamageType[] = [
+  'acid',
+  'bludgeoning',
+  'cold',
+  'fire',
+  'force',
+  'lightning',
+  'necrotic',
+  'piercing',
+  'poison',
+  'psychic',
+  'radiant',
+  'slashing',
+  'thunder',
+];
 const COMMON_ACTIONS = new Set([
   'meleeAttack',
   'rangedAttack',
@@ -176,6 +194,7 @@ const COMMON_ACTIONS = new Set([
   'dodge',
   'help',
   'hide',
+  'search',
   'shove',
   'grapple',
   'jump',
@@ -194,6 +213,7 @@ const UTILITY = new Set([
   'help',
   'helpRevive',
   'hide',
+  'search',
   'jump',
   'shove',
   'shoveBonus',
@@ -217,6 +237,7 @@ const SHEET_HIDDEN_ACTIONS = new Set([
   'help',
   'helpRevive',
   'hide',
+  'search',
   'influence',
   'jump',
   'jumpBonus',
@@ -793,14 +814,14 @@ export function createViewModels(deps: VmDeps): ViewModels {
       mode.actor === c.id &&
       mode.choice.action === def.id &&
       mode.choice.itemId === itemId;
-    const upcast = upcastLevels(c, def);
+    const variant = active ? mode.choice.variant : defaultVariantFor(s, c, def, content, deps.map);
+    const upcast = upcastLevels(c, def, variant);
     const slotLevel = (active ? mode.choice.slotLevel : undefined) ?? upcast?.[0];
-    const activeVariant = active ? mode.choice.variant : undefined;
     const choice = {
       action: def.id,
       ...(itemId ? { itemId } : {}),
       ...(slotLevel ? { slotLevel } : {}),
-      ...(activeVariant ? { variant: activeVariant } : {}),
+      ...(variant ? { variant } : {}),
     };
     const reasons: Reason[] = actionReasons(s, c.id, def.id, content, choice, deps.map);
     if (s.mode === 'combat' && !controllable(c, deps.localPlayerId, s) && !reasons.length)
@@ -813,21 +834,14 @@ export function createViewModels(deps: VmDeps): ViewModels {
     const resUses = (priced.costs ?? []).find((x) => x.res !== 'spellSlot');
     const pool = resUses ? c.resources[resUses.res] : undefined;
     const itemDef = itemId ? content.items[s.items[itemId]?.defId ?? ''] : undefined;
+    const icon = itemDef?.use?.action === def.id ? (itemDef.icon ?? priced.icon) : priced.icon;
     const range = rangeOf(s, c, priced);
-    let upcastHints: Record<number, UiText> | undefined;
-    if (upcast && upcast.length > 1) {
-      const hints: Record<number, UiText> = {};
-      for (const lv of upcast) {
-        const h = upcastDeltaText(def, lv);
-        if (h) hints[lv] = h;
-      }
-      if (Object.keys(hints).length > 0) upcastHints = hints;
-    }
+    const upcastHints = upcastHintsFor(priced, upcast, content);
     const variants = variantsForAction(s, c, def, content, adapter, choice, deps.map);
     const weapon =
       !itemDef && WEAPON_DISPLAY_ACTIONS.has(def.id) ? weaponDisplayForAction(s, content, c, def, itemId) : undefined;
     const breaksConcentration: UiText | undefined =
-      c.concentration && def.spell?.concentration
+      c.concentration && priced.spell?.concentration
         ? {
             key: 'ui.warning.breaksConcentration',
             params: { action: { key: content.actions[c.concentration.actionId]?.name ?? c.concentration.actionId } },
@@ -840,18 +854,18 @@ export function createViewModels(deps: VmDeps): ViewModels {
       ...(tier === 'urgent' && enabled ? { urgentGlow: true } : {}),
       name: itemDef && itemDef.use?.action === def.id ? { key: itemDef.name } : { key: def.name },
       ...(weapon ? { weaponName: weapon.name } : {}),
-      ...((itemDef?.icon ?? def.icon) ? { icon: itemDef?.icon ?? def.icon } : {}),
+      ...(icon ? { icon } : {}),
       economy: economyOf(priced),
       costs: costsOf(s, c, priced, slotLevel, itemId),
       enabled,
       reasons,
-      ...(def.spell ? { spellLevel: def.spell.level } : {}),
+      ...(priced.spell ? { spellLevel: priced.spell.level } : {}),
       ...(upcast ? { upcast, slotOptions: slotOptions(c, def, upcast) } : {}),
       ...(t.type === 'area' && t.maxPoints ? { maxPoints: t.maxPoints, minPoints: t.minPoints ?? 1 } : {}),
       ...(mass && t.type === 'creature' ? { healingPool: mass.pool ?? 700 } : {}),
       ...(upcastHints ? { upcastHints } : {}),
       ...(variants?.length ? { variants } : {}),
-      concentration: def.spell?.concentration === true,
+      concentration: priced.spell?.concentration === true,
       ...(breaksConcentration ? { breaksConcentration } : {}),
       ...(itemId && itemDef?.charges && !itemDef.use?.consume
         ? {
@@ -876,7 +890,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
             id: def.id,
             actor: c.id,
             ...(slotLevel ? { slotLevel } : {}),
-            ...(activeVariant ? { variant: activeVariant } : {}),
+            ...(variant ? { variant } : {}),
           },
     };
   };
@@ -1477,7 +1491,12 @@ export function createViewModels(deps: VmDeps): ViewModels {
       }
     } else if (t.type === 'area') {
       out.push(fact('area', [{ t: 'text', text: { key: `ui.shape.${t.shape}`, params: { m: toMeters(t.size) } } }]));
-      if (t.range) out.push(fact('range', [{ t: 'value', value: toMeters(t.range), unit: 'm' }]));
+      if (t.range)
+        out.push(
+          fact('range', [
+            { t: 'value', value: c ? actionRange(s, c, def, content).long : toMeters(t.range), unit: 'm' },
+          ]),
+        );
     }
     return out;
   };
@@ -1488,7 +1507,8 @@ export function createViewModels(deps: VmDeps): ViewModels {
     if (!base) return null;
     const c = ref.actor ? s.entities[ref.actor] : undefined;
     const def = c ? effectiveAction(base, ref, c) : base;
-    const itemDef = ref.itemId ? content.items[s.items[ref.itemId]?.defId ?? ''] : undefined;
+    const item = ref.itemId ? content.items[s.items[ref.itemId]?.defId ?? ''] : undefined;
+    const itemDef = item?.use?.action === def.id ? item : undefined;
     const attack = c && attackOf(s, c, def, content, '', ref.itemId);
     const facts = targetingFacts(s, c, def);
     if (c && !itemDef && !def.spell && WEAPON_DISPLAY_ACTIONS.has(def.id)) {
@@ -1924,6 +1944,19 @@ export function createViewModels(deps: VmDeps): ViewModels {
 
   // ─── Лист персонажа и инвентарь ────────────────────────────────────────────
 
+  const defenses = (id: EntityId, mods = collectModifiers(S(), id, content)): CharacterSheetVM['defenses'] => {
+    const result: CharacterSheetVM['defenses'] = [];
+    const c = S().entities[id];
+    if (!c) return result;
+    for (const type of content.creatures[c.templateId]?.immunities ?? []) result.push({ type, level: 'immune' });
+    for (const { mod } of mods) {
+      if (mod.m !== 'resistance') continue;
+      for (const type of mod.types === 'all' ? DAMAGE_TYPES : mod.types)
+        if (!result.some((d) => d.type === type && d.level === mod.level)) result.push({ type, level: mod.level });
+    }
+    return result;
+  };
+
   const characterSheet = (id: EntityId): CharacterSheetVM | null => {
     const s = S();
     const c = s.entities[id];
@@ -1946,25 +1979,9 @@ export function createViewModels(deps: VmDeps): ViewModels {
         }
       }
     }
-    const defenses: CharacterSheetVM['defenses'] = [];
-    const types: DamageType[] = [
-      'acid',
-      'bludgeoning',
-      'cold',
-      'fire',
-      'force',
-      'lightning',
-      'necrotic',
-      'piercing',
-      'poison',
-      'psychic',
-      'radiant',
-      'slashing',
-      'thunder',
-    ];
+    const mods = collectModifiers(s, id, content);
     const conditionImmunities = new Set(content.creatures[c.templateId]?.conditionImmunities ?? []);
-    for (const type of content.creatures[c.templateId]?.immunities ?? []) defenses.push({ type, level: 'immune' });
-    for (const { mod } of collectModifiers(s, id, content)) {
+    for (const { mod } of mods) {
       if (mod.m === 'conditionImmunity')
         for (const cond of mod.conditions) {
           if (typeof cond === 'string') conditionImmunities.add(cond);
@@ -1972,9 +1989,6 @@ export function createViewModels(deps: VmDeps): ViewModels {
             for (const status of Object.values(content.statuses))
               if (status.groups?.includes(cond.group)) conditionImmunities.add(status.id);
         }
-      if (mod.m !== 'resistance') continue;
-      for (const type of mod.types === 'all' ? types : mod.types)
-        if (!defenses.some((d) => d.type === type && d.level === mod.level)) defenses.push({ type, level: mod.level });
     }
     const resolvedPortrait = resolveEntityPortrait(c);
     const tpl = content.creatures[c.templateId];
@@ -2070,7 +2084,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
         saves: [...c.proficiencies.saves],
       },
       masteries,
-      defenses,
+      defenses: defenses(id, mods),
       conditionImmunities: [...conditionImmunities],
       statuses: c.statuses.filter((st) => statusVisible(st.statusId, 'portrait')).map((st) => chip(s, c, st)),
       reactions: reactionsOf(s, c, content).map((r) => ({
@@ -2237,11 +2251,12 @@ export function createViewModels(deps: VmDeps): ViewModels {
               const next = def.nodes[o.next];
               let check: DialogueVM['options'][number]['check'];
               if (next?.kind === 'check') {
-                const who = next.who === 'leader' ? s.party.leader : dlg.actor;
+                const who = dialogueRoller(s, content, dlg.actor, next);
                 const dc = dcOf(s, who, next.dc, content);
                 const bonus = queries.checkBonus(s, who, content, next.ability, next.skill);
                 const mode = rollModeFor(s, who, content, 'check', next.ability);
                 check = {
+                  who,
                   ability: next.ability,
                   ...(next.skill ? { skill: next.skill as Skill } : {}),
                   dc,
@@ -2402,6 +2417,48 @@ export function createViewModels(deps: VmDeps): ViewModels {
     };
   };
 
+  const reactionPrompt: ViewModels['reactionPrompt'] = (prompt = S().pendingReaction) => {
+    if (!prompt) return null;
+    const { reaction } = prompt;
+    const target = reaction === 'deflectRedirect' || reaction === 'energyRedirection';
+    const effect = ['boonOfFate', 'cunningStrike', 'openHandTechnique'].includes(reaction);
+    const entityName = (id: string): UiText => (S().entities[id] ? nameOf(S(), id) : { key: 'ui.option.target' });
+    const label = (value: string): UiText => {
+      switch (reaction) {
+        case 'boonOfFate':
+          return { text: value === 'add' ? '+2d4' : '−2d4' };
+        case 'openHandTechnique':
+          return { key: `ui.option.${value}` };
+        case 'cunningStrike': {
+          const name = content.actions[value]?.name ?? content.features[value]?.name ?? content.statuses[value]?.name;
+          return {
+            key: 'ui.option.strike',
+            params: { name: { key: name ?? 'ui.option.effect' }, n: CUNNING_STRIKE_COSTS[value] ?? 1 },
+          };
+        }
+        case 'deflectRedirect':
+          return entityName(value);
+        case 'energyRedirection': {
+          const i = value.indexOf(':');
+          const type = value.slice(0, i) as DamageType;
+          return {
+            key: 'ui.option.redirect',
+            params: { type: glossary(`damage.${type}`), name: entityName(value.slice(i + 1)) },
+          };
+        }
+        default:
+          return { text: value };
+      }
+    };
+    return {
+      optionLabel:
+        reaction === 'portent'
+          ? { text: 'd20' }
+          : { key: target ? 'ui.option.target' : effect ? 'ui.option.effect' : 'ui.option.slot' },
+      options: (prompt.options ?? []).map((value) => ({ value, label: label(value) })),
+    };
+  };
+
   const cachedPortrait = memoById(portrait, selection, pending);
   const party = (): PartyVM => {
     const s = S();
@@ -2433,9 +2490,11 @@ export function createViewModels(deps: VmDeps): ViewModels {
     combatLog: cachedLog,
     tooltip,
     hoverInfo: () => deps.hover(),
+    defenses: memoById((id) => (S().entities[id] ? defenses(id) : [])),
     characterSheet: memoById(characterSheet),
     inventory,
     dialogue: memo(dialogue, historyLength),
+    reactionPrompt,
     pendingRoll: memo(pendingRoll),
     endScreen: memo(endScreen, historyLength, presentedSeq),
   };

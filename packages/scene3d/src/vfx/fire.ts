@@ -60,6 +60,45 @@ export interface FlameHandle {
   stop(): void;
 }
 
+/** Cluster static fixtures before allocating lights. Keep every flame emitter, but
+ * share light and flicker between the nearest neighbours at the room budget. */
+export function roomFlames(ps: ParticleSystem, points: THREE.Vector3[], budget: number): FlameHandle[] {
+  const clusters = points.map((point, index) => ({ center: point.clone(), index, count: 1 }));
+  while (clusters.length > 1) {
+    let distance = Infinity,
+      first = 0,
+      second = 1;
+    for (const [i, a] of clusters.entries())
+      for (let j = i + 1; j < clusters.length; ++j) {
+        const b = clusters[j];
+        if (!b || (clusters.length <= budget && a.count + b.count > 3)) continue;
+        const d = a.center.distanceToSquared(b.center);
+        if (d < distance) {
+          distance = d;
+          first = i;
+          second = j;
+        }
+      }
+    if (clusters.length <= budget && distance > 5.25 ** 2) break;
+    const a = clusters[first],
+      b = clusters[second];
+    if (!a || !b) break;
+    a.count += b.count;
+    a.center.lerp(b.center, b.count / a.count);
+    clusters.splice(second, 1);
+  }
+  return points.map((point, i) => {
+    const cluster = clusters.find((c) => c.index === i);
+    const flame = torchFlame(ps, point, !!cluster, i * 2.3);
+    if (cluster && flame.light) {
+      flame.light.position.copy(cluster.center).y += 0.15;
+      flame.light.distance = 6 + 3 * cluster.count;
+      flame.light.userData.base = 5 + 4 * cluster.count;
+    }
+    return flame;
+  });
+}
+
 /** Пламя факела в точке с тёплым светом. */
 export function torchFlame(ps: ParticleSystem, at: THREE.Vector3, light: boolean, seed = 0): FlameHandle {
   const emitters = [
@@ -90,14 +129,13 @@ export function torchFlame(ps: ParticleSystem, at: THREE.Vector3, light: boolean
 }
 
 /**
- * Горящая поверхность радиуса `r`. `light`: не задан — свой источник; `null` — без света; источник из пула сцены —
- * берётся взаймы (при `stop` гасится, а не удаляется: число источников в сцене постоянно).
+ * Горящая поверхность радиуса `r`. Использует только заёмный источник из пула или горит без света.
  */
 export function fireSurface(
   ps: ParticleSystem,
   center: THREE.Vector3,
   r: number,
-  light?: THREE.PointLight | null,
+  light: THREE.PointLight | null = null,
 ): FlameHandle {
   r = Number.isFinite(r) ? THREE.MathUtils.clamp(r, 0.1, 120) : 0.1;
   const flames: EmitterSpec = {
@@ -127,8 +165,7 @@ export function fireSurface(
     ps.emit(smoke, at.clone().add(new THREE.Vector3(0, 0.8, 0))),
     ps.emit(embers, at),
   ];
-  const borrowed = light !== undefined;
-  const l = light === undefined ? new THREE.PointLight('#ff8a3a', 14, r * 4 + 6, 1.6) : light;
+  const l = light;
   if (l) {
     l.color.set('#ff8a3a');
     l.distance = r * 4 + 6;
@@ -145,13 +182,8 @@ export function fireSurface(
     stop() {
       for (const e of emitters) e.stop();
       if (!l) return;
-      if (borrowed) {
-        l.intensity = 0;
-        l.position.set(-100, -100, -100);
-      } else {
-        l.parent?.remove(l);
-        l.dispose();
-      }
+      l.intensity = 0;
+      l.position.set(-100, -100, -100);
     },
   };
 }

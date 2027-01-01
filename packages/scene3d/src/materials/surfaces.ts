@@ -118,7 +118,8 @@ export function createSurfaceLibrary(
     rim: [0.82, 0.44, 0.13],
   },
 ) {
-  const tiles = new Map<Surface, THREE.DataTexture>();
+  // Seed even kinds absent from the starting party before the first live frame.
+  if (high) for (const kind of Object.keys(finish) as Surface[]) surfaceTile(kind);
   const materials = new Set<THREE.Material>();
   const look = new THREE.Uniform(new THREE.Vector3());
   const rim = new THREE.Uniform(new THREE.Vector3());
@@ -136,14 +137,6 @@ export function createSurfaceLibrary(
     for (const mat of materials) mat.needsUpdate = true;
   }
   select(initial);
-  function tile(kind: Surface) {
-    let t = tiles.get(kind);
-    if (!t) {
-      t = surfaceTile(kind);
-      tiles.set(kind, t);
-    }
-    return t;
-  }
   function remove({ target }: { target: THREE.Material }) {
     materials.delete(target);
     bindClone.delete(target);
@@ -170,8 +163,8 @@ export function createSurfaceLibrary(
     const key = mat.customProgramCacheKey();
     const detail = detailed
       ? {
-          uSurface: new THREE.Uniform(tile(surface)),
-          uBrush: new THREE.Uniform(tile('gouache')),
+          uSurface: new THREE.Uniform(surfaceTile(surface)),
+          uBrush: new THREE.Uniform(surfaceTile('gouache')),
           uFinish: new THREE.Uniform(new THREE.Vector4(...finish[surface])),
         }
       : {};
@@ -222,8 +215,6 @@ export function createSurfaceLibrary(
     select,
     dispose() {
       for (const target of materials) remove({ target });
-      for (const t of tiles.values()) t.dispose();
-      tiles.clear();
     },
   };
 }

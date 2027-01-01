@@ -71,10 +71,10 @@ const stages = [
   ['spirePinnacle', null, 158, 145000],
 ] as const;
 
-function setup(stage: (typeof stages)[number]) {
+function setup(stage: (typeof stages)[number] | readonly ['trialCourtyard' | 'academyHall', null]) {
   const [id, weather] = stage;
   const content = contentSession.content;
-  const def = weather ? content.maps[id] : tower.find((d) => spireBiome(d.id) === id);
+  const def = content.maps[id] ?? tower.find((d) => spireBiome(d.id) === id);
   if (!def) throw Error(`Missing stage ${id}`);
   const base = createMockSession('combat');
   const state: GameState = structuredClone(base.getState());
@@ -88,7 +88,7 @@ function setup(stage: (typeof stages)[number]) {
     {
       materialMode: 'toon',
       internalHeight: 450,
-      decorDensity: 0,
+      decorDensity: id === 'academyHall' || id === 'trialCourtyard' ? 1 : 0,
       postprocess: false,
       autoStart: false,
       hooks: { frame: (dt) => deltas.push(dt) },
@@ -104,7 +104,7 @@ function budget(root: THREE.Object3D) {
     casters = 0,
     skins = 0;
   root.traverseVisible((m) => {
-    if (!(m instanceof THREE.Mesh) || m.material.visible === false) return;
+    if (!(m instanceof THREE.Mesh) || !m.layers.isEnabled(0) || m.material.visible === false) return;
     const g = m.geometry;
     const instances =
       m instanceof THREE.InstancedMesh ? m.count : g instanceof THREE.InstancedBufferGeometry ? g.instanceCount : 1;
@@ -139,6 +139,35 @@ function checkPose(model: THREE.Object3D, meshes: THREE.Mesh[]) {
 }
 
 describe('450p render budgets and lifetime', () => {
+  it.each(['trialCourtyard', 'academyHall'] as const)('batches repeated architecture on %s', async (id) => {
+    const { scene, base } = setup([id, null]);
+    const previousDocument = globalThis.document;
+    const canvas: object = new Proxy({}, { get: () => (): object => canvas });
+    vi.stubGlobal('document', {
+      createElement: () => canvas,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+    try {
+      await scene.init();
+      scene.loop?.tick(0);
+      const measured = budget(scene.root);
+      const lights: THREE.PointLight[] = [];
+      scene.root.traverse((node) => {
+        if (node instanceof THREE.PointLight) lights.push(node);
+      });
+      if (id === 'academyHall') expect(lights.length).toBeLessThanOrEqual(7);
+      expect(measured.triangles).toBeGreaterThan(260000);
+      const walls = scene.root.getObjectByName('kit:atlas:stone');
+      expect(walls).toBeInstanceOf(THREE.Mesh);
+      expect(new THREE.Box3().setFromObject(walls as THREE.Mesh).getSize(new THREE.Vector3()).x).toBeGreaterThan(20);
+      expect(measured.draws).toBeLessThan(150);
+    } finally {
+      scene.dispose();
+      base.dispose?.();
+      vi.stubGlobal('document', previousDocument);
+    }
+  });
   it('updates and disposes ten scenes, covering Wave 3 and all five Spire biomes', async () => {
     const users = sharedCacheUsers();
     for (let cycle = 0; cycle < 10; cycle++) {
@@ -192,7 +221,9 @@ describe('450p render budgets and lifetime', () => {
         expect(measured.draws, stage[0]).toBeLessThanOrEqual(stage[2]);
         expect(measured.triangles, stage[0]).toBeGreaterThan(125000);
         expect(measured.triangles, stage[0]).toBeLessThanOrEqual(stage[3]);
-        expect(measured.casters, stage[0]).toBeGreaterThan(115);
+        // Merged weapon parts share one caster; retain a floor on scene coverage
+        // without requiring separate shadow submissions for the same weapon.
+        expect(measured.casters, stage[0]).toBeGreaterThan(100);
         expect(measured.casters, stage[0]).toBeLessThanOrEqual(165);
         const knight = scene.entity('kairen');
         if (!knight) throw Error('Missing Kairen');

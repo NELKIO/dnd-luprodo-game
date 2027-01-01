@@ -13,8 +13,8 @@ import * as THREE from 'three';
 import type { MaterialFactory, MaterialKind } from '../materials/palette';
 import { TAU } from '../vfx/spellGeometry';
 import type { CharacterDef, CharacterView } from './loadCharacter';
-import { addRuneRing, type CreatureRigParts, makeBuilder, sculptDragon } from './proceduralCreatures';
-import { batWing, contour, Relief, rock } from './relief';
+import { addRuneRing, type CreatureRigParts, legPivot, makeBuilder, sculptDragon } from './proceduralCreatures';
+import { batWing, contour, Relief, reliefMount, rock } from './relief';
 
 export type Wave2cBossId = 'stormTempestGiant' | 'vampireDreadLord' | 'starspawnBeholder' | 'adultCrimsonDragon';
 
@@ -83,9 +83,11 @@ export function createWave2cBossCharacter(
     case 'stormTempestGiant': {
       // Huge tempest giant clad in slate-cobalt armor, cloud pauldrons, spinning brass astrolabe & lightning greatsword.
       parts.hoverAmp = 0.025;
+      const mount = reliefMount(b);
       const fire = form === 'fireGiant';
+      const skinColor = fire ? '#67322c' : '#4c668a';
       const skin = b.mat({
-        color: fire ? '#67322c' : '#4c668a',
+        color: skinColor,
         emissive: fire ? '#ab280d' : '#142648',
         emissiveIntensity: 0.32,
         roughness: 0.56,
@@ -129,8 +131,10 @@ export function createWave2cBossCharacter(
       parts.gears = [astro];
 
       for (const s of [-1, 1] as const) {
-        b.mesh(body, `leg-${s}`, contour(0.42, 1.12, 0.46), skin, [s * 0.42, 0.56, 0]);
-        b.mesh(body, `greave-${s}`, contour(0.48, 0.56, 0.52), brass, [s * 0.42, 0.32, 0.02]);
+        const leg = new Relief();
+        leg.block(0, -0.56, 0, 0.42, 1.12, 0.46, skinColor);
+        leg.block(0, -0.8, 0.02, 0.48, 0.56, 0.52, '#d8ae48');
+        mount(legPivot(parts, s * 0.42, 1.12), `leg-${s}`, leg, false, 'metal');
         // Billowing cloud pauldrons
         b.mesh(body, `pauldron-${s}`, new THREE.SphereGeometry(0.42, 10, 6), armor, [s * 0.88, 2.58, 0]);
         b.mesh(body, `cloud-puff-${s}`, new THREE.SphereGeometry(0.32, 10, 6), cloud, [s * 0.96, 2.86, -0.06]);
@@ -140,11 +144,12 @@ export function createWave2cBossCharacter(
         body.add(arm);
         if (s < 0) parts.leftArm = arm;
         else parts.rightArm = arm;
-        b.mesh(arm, `arm-${s}`, contour(0.36, 1.08, 0.38), skin, [0, -0.46, 0.06], [0.22, 0, 0]);
-        b.mesh(arm, `bracer-${s}`, contour(0.4, 0.36, 0.42), brass, [0, -0.78, 0.14], [0.22, 0, 0]);
+        const sleeve = new Relief();
+        sleeve.piece(contour(0.36, 1.08, 0.38).rotateX(0.22).translate(0, -0.46, 0.06), skinColor);
+        sleeve.piece(contour(0.4, 0.36, 0.42).rotateX(0.22).translate(0, -0.78, 0.14), '#d8ae48');
         if (s === 1) {
           // Colossal crackling lightning greatsword
-          b.mesh(arm, 'hilt', contour(0.68, 0.14, 0.16), brass, [0, -0.76, 0.42]);
+          sleeve.block(0, -0.76, 0.42, 0.68, 0.14, 0.16, '#d8ae48');
           b.mesh(
             arm,
             'blade',
@@ -157,8 +162,9 @@ export function createWave2cBossCharacter(
         } else {
           // Tempest lightning orb
           b.mesh(arm, 'orb', new THREE.IcosahedronGeometry(0.24, 0), bolt, [0, -0.96, 0.36]);
-          b.mesh(arm, 'orb-ring', new THREE.TorusGeometry(0.34, 0.036, 5, 16), brass, [0, -0.96, 0.36]);
+          sleeve.piece(new THREE.TorusGeometry(0.34, 0.036, 5, 16).translate(0, -0.96, 0.36), '#d8ae48');
         }
+        mount(arm, `arm-${s}`, sleeve);
       }
 
       const head = new THREE.Group();

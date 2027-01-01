@@ -96,9 +96,11 @@ function Sheet(props: { s: CharacterSheetVM; page?: SheetPage | undefined }) {
   const profTip = useTip({ kind: 'rule', id: 'proficiency' });
   const dcTip = useTip({ kind: 'rule', id: 'spellSaveDc' });
   const xpPct = `${Math.min(100, (s.xp.current / Math.max(1, s.xp.nextLevelAt)) * 100)}%`;
-  const spellSlots = useSessionValue((vm) => vm.resources(s.id).spellSlots);
+  const spellSlots = useSessionValue((vm) => vm.resources(s.id).spellSlots, undefined, [s.id]);
   const canAdvance = useSessionValue(
     (vm, game) => game.getState().mode === 'exploration' && vm.portrait(s.id)?.levelUp,
+    undefined,
+    [s.id],
   );
   const fightingStyleIds = new Set<string>([
     'defense',
@@ -366,7 +368,7 @@ export function CharacterSheet(_: SlotProps) {
   const { setWindows, mobile } = useUi();
   const t = useT();
   const id = useUiState((x) => x.windows.sheet);
-  const s = useSessionValue((vm) => (id ? vm.characterSheet(id) : null));
+  const s = useSessionValue((vm) => (id ? vm.characterSheet(id) : null), undefined, [id]);
   if (!id || !s) return null;
   const isParty = s.isPartyMember !== false;
   const subtitle = sheetSubtitle(s, t);

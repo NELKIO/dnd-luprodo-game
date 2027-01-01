@@ -888,8 +888,16 @@ describe('S4 renderer preset lifecycle', () => {
     const unsubscribe = vi.fn();
     const passes: EffectPass[] = [];
     const camera = new THREE.PerspectiveCamera();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const warmupMaterials = vi.fn(() => gate);
+    const start = vi.fn();
     const scene = {
       root,
+      start,
+      warmupMaterials,
       three: { scene: new THREE.Scene(), renderer: { shadowMap: {} }, camera },
       setRenderProfile,
       presentApi: {},
@@ -924,7 +932,14 @@ describe('S4 renderer preset lifecycle', () => {
         { addPass: (pass: EffectPass) => passes.push(pass) } as unknown as EffectComposer,
         { camera, toneMapping: {}, vignette: {} } as unknown as PostprocessContext,
       );
-      await renderer.init();
+      const init = renderer.init();
+      await Promise.resolve();
+      expect(factory.mock.calls.at(-1)?.[1].autoStart).toBe(false);
+      expect(warmupMaterials).toHaveBeenCalledOnce();
+      expect(start).not.toHaveBeenCalled();
+      release();
+      await init;
+      expect(start).toHaveBeenCalledOnce();
       const post = renderer.post;
       const mask = post?.teamInk?.mask;
       const released = vi.fn();

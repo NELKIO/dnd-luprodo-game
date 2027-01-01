@@ -10,7 +10,7 @@ import { arenaProp } from './arenaProps';
 import { fitMatrix, type KitContext, kitMaterial, mergeSimple, pieceInfo } from './buildMap';
 import { sweep } from './characters/relief';
 import { campHearth } from './fieldSetDressing';
-import { hash01, type KitPlacement } from './kitMapping';
+import { hash01, type KitPlacement, rngFrom } from './kitMapping';
 import { PALETTE } from './materials/palette';
 import { atlasCellUv } from './materials/recolor';
 import { Sculpt, TAU } from './sculpt';
@@ -27,6 +27,15 @@ export const PROP_MODELS = [
   'quaternius-fantasy-props/Chest_Wood',
   'quaternius-medieval-village/Prop_MetalFence_Ornament',
 ] as const;
+
+/** Matrices and per-ID geometry remain available to picking / TeamInk, not the main pass. */
+export const PROP_PROXY_LAYER = 31;
+
+function setSolidVisible(mesh: THREE.Object3D, visible: boolean) {
+  mesh.visible = visible;
+  if (visible) mesh.layers.set(mesh.userData.batchedProxy ? PROP_PROXY_LAYER : 0);
+  else mesh.layers.disableAll(); // A raycaster doesn't respect Object3D.visible.
+}
 
 export interface TorchInfo {
   id: string;
@@ -88,10 +97,10 @@ function fitted(
 
 const v3 = (x: number, y: number, z: number) => ({ x, y, z });
 
-function meshesOf(o: THREE.Object3D): THREE.Mesh[] {
+function meshesOf(o: THREE.Object3D, includeHidden = false): THREE.Mesh[] {
   const out: THREE.Mesh[] = [];
   o.traverse((n) => {
-    if ((n as THREE.Mesh).isMesh && n.visible) out.push(n as THREE.Mesh);
+    if ((n as THREE.Mesh).isMesh && (includeHidden || n.visible)) out.push(n as THREE.Mesh);
   });
   return out;
 }
@@ -254,7 +263,7 @@ function spireProp(kc: KitContext, root: THREE.Group, p: MapProp, initial: PropS
   } else if (vat) {
     body.drum(bronze, 0, 0.13, 0, 0.56, 0.51, 0.26, 12);
     body.drum('#27966c', 0, 0.57, 0, 0.42, 0.42, 0.62, 12);
-    body.drum('#8c543c', 0, 1.18, 0, 0.54, 0.33, 0.22, 12);
+    body.drum('#673d35', 0, 1.18, 0, 0.54, 0.33, 0.22, 12);
     body.drum(gilt, 0, 1.36, 0, 0.18, 0.18, 0.14, 16);
     rim(body, gilt, 0.26, 0.508);
     rim(body, gilt, 1.07, 0.523);
@@ -263,7 +272,8 @@ function spireProp(kc: KitContext, root: THREE.Group, p: MapProp, initial: PropS
       const a = (i * TAU) / 8,
         x = Math.cos(a),
         z = Math.sin(a);
-      body.drum(bronze, x * 0.49, 0.655, z * 0.49, 0.046, 0.046, 0.88, 12);
+      body.drum(bronze, x * 0.49, 0.655, z * 0.49, 0.046, 0.046, 0.88, 8);
+      body.gem(gilt, x * 0.454, 1.145, z * 0.454, 0.047, 0.052, 0.047);
       magic.gem(i % 2 ? '#ffbe3d' : '#92ff99', 0.439 * x, 0.46 + ((i * 3) % 8) * 0.071, 0.439 * z, 0.057, 0.074, 0.057);
     }
     magic.drum('#64eb84', 0, 0.9, 0, 0.44, 0.44, 0.16, 12);
@@ -282,23 +292,37 @@ function spireProp(kc: KitContext, root: THREE.Group, p: MapProp, initial: PropS
     }
     addFlames(magic);
   } else if (crystal) {
+    // Vary the fan inside the blocker, not root.scale: the central spire still marks LOS height.
+    const random = rngFrom(`prism:${p.id}`);
+    const yaw = random() * TAU;
     body.drum(obsidian, 0, 0.14, 0, 0.69, 0.54, 0.28, 16);
     for (let i = 0; i < 5; i++) {
-      const a = (i * TAU) / 5;
-      const tip: [number, number, number] = [Math.sin(a) * 0.52, 1.12 + (i % 3) * 0.32, Math.cos(a) * 0.52];
-      body.rod(i % 2 ? '#7651ac' : '#309ab9', [0, 0.1, 0], tip, 0.29, 0.09, 12);
+      const a = yaw + (i * TAU) / 5 + random() * 0.4;
+      const scale = 0.8 + random() * 0.45;
+      const spread = 0.35 + random() * 0.18;
+      const tip: [number, number, number] = [
+        Math.sin(a) * spread,
+        (1.12 + (i % 3) * 0.32) * scale,
+        Math.cos(a) * spread,
+      ];
+      body.rod(i % 2 ? '#7651ac' : '#309ab9', [0, 0.1, 0], tip, 0.27 * scale, 0.09, 6);
       glass.rod(
         i % 2 ? '#bb80f5' : '#73eaff',
         [Math.sin(a) * 0.19, 0.17, Math.cos(a) * 0.19],
         [tip[0] * 1.3, tip[1] + 0.32, tip[2] * 1.3],
-        0.34,
+        0.32 * scale,
         0,
-        12,
+        6,
       );
+      if (i < 2) {
+        const h = 0.35 + random() * 0.32;
+        body.gem('#7fdce4', 0.45 * Math.sin(a - 0.6), h + 0.13, 0.45 * Math.cos(a - 0.6), 0.16, h, 0.18, a);
+      }
     }
-    body.drum('#7658bc', 0, 1.1, 0, 0.41, 0.29, 1.7, 12);
-    body.drum('#91ddff', 0, 2.26, 0, 0.29, 0, 0.62, 12);
-    glass.add('#b289fa', new THREE.OctahedronGeometry(1, 1).scale(0.57, 1.27, 0.57), 0, 1.52, 0);
+    const shoulder = 1.54 + random() * 0.57;
+    body.drum('#7658bc', 0, (shoulder + 0.25) / 2, 0, 0.41, 0.29, shoulder - 0.25, 6);
+    body.drum('#91ddff', 0, (2.57 + shoulder) / 2, 0, 0.29, 0, 2.57 - shoulder, 6);
+    glass.add('#b289fa', new THREE.OctahedronGeometry(1, 1).scale(0.57, 1.27, 0.49).rotateY(yaw), 0, 1.52, 0);
   } else {
     body.add(obsidian, new RoundedBoxGeometry(1, 0.3, 1, 1, 0.053), 0, 0.15);
     body.drum(bronze, 0, 0.37, 0, 0.56, 0.52, 0.14, 16);
@@ -570,8 +594,8 @@ export function createProp(kc: KitContext, map: CompiledMap, p: MapProp, state: 
       collider = barrel;
       setState = (s, instant) => {
         if (s.destroyed === undefined && !instant) return;
-        band.visible = barrel.visible = !s.destroyed;
-        barrel.layers.mask = s.destroyed ? 0 : 1;
+        setSolidVisible(band, !s.destroyed);
+        setSolidVisible(barrel, !s.destroyed);
         puddle.scale.set(s.destroyed ? 1.8 : 1, s.destroyed ? 1.4 : 0.7, 1);
       };
       if (st.destroyed) setState(st, true);
@@ -747,8 +771,8 @@ export function createProp(kc: KitContext, map: CompiledMap, p: MapProp, state: 
       root.add(collider);
       if (p.kind === 'tree' || p.kind === 'bookshelf') root.userData.occluder = true;
       if (p.kind === 'desk' || p.kind === 'bookshelf') {
-        setState = (s) => {
-          if (s.destroyed !== undefined) collider.visible = !s.destroyed;
+        setState = (s, instant) => {
+          if (instant || s.destroyed !== undefined) setSolidVisible(collider, !s.destroyed);
         };
         setState(st, true);
       }
@@ -787,7 +811,8 @@ export function createProp(kc: KitContext, map: CompiledMap, p: MapProp, state: 
       root.add(box);
     }
   }
-  const meshes = meshesOf(root);
+  // Include initially destroyed parts so an instant seek can revive their draw, cast and pick slots.
+  const meshes = meshesOf(root, p.kind === 'barrel_oil' || p.kind === 'desk' || p.kind === 'bookshelf');
   return {
     id: p.id,
     kind: p.kind,

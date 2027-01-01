@@ -39,16 +39,21 @@ import {
   spellcastingAbility,
   spellSlotCost,
   tableEntry,
+  toMeters,
   usageOf,
+  usesChosenSlot,
+  variantAction,
   weaponFor,
   XP_FOR_LEVEL,
 } from '@luprodo/rules';
 import { MAX_PLAYABLE_LEVEL } from '../creator/catalog';
-import { type Adapter, attackOf } from '../rulesAdapter';
+import { type Adapter, actionReasons, attackOf } from '../rulesAdapter';
 import type { ActionChoice, HotbarVariantVM, UiText } from '../types';
 
 /** Включает базовый круг, если ячейки ещё есть, даже у заклинаний без усиления. */
-export function upcastLevels(c: Creature, def: ActionDef): number[] | undefined {
+export function upcastLevels(c: Creature, base: ActionDef, variant?: string): number[] | undefined {
+  // Inspect the selected payment before automatic discounts (Mastery still allows paid upcasts).
+  const def = variantAction(base, variant);
   if (def.id === 'arcaneEye' && c.features.includes('visionsOfDistantRealms')) return;
   if (c.mysticArcanum && Object.values(c.mysticArcanum).includes(def.id)) return;
   if (def.apex === 'natureMagician')
@@ -56,7 +61,7 @@ export function upcastLevels(c: Creature, def: ActionDef): number[] | undefined 
       (level) => (c.resources.wildShape?.current ?? 0) >= level / 2 && c.resources.spellSlot?.byLevelMax?.[level - 1],
     );
   const min = def.spell?.level;
-  if (!min || !def.costs?.some((cost) => cost.res === 'spellSlot')) return;
+  if (!min || !usesChosenSlot(def)) return;
   return availableSpellLevels(c, def);
 }
 
@@ -76,14 +81,49 @@ function scaleDiceStr(expr: string, mult: number): string {
 }
 
 /** Краткая подсказка эффекта апкаста на `slotLevel` (`+1d6`, `+1 цель`). */
-export function upcastDeltaText(def: ActionDef, slotLevel: number): UiText | undefined {
+export function upcastDeltaText(def: ActionDef, slotLevel: number, content?: ContentBundle): UiText | undefined {
   const base = def.spell?.level;
   if (!base || slotLevel <= base) return undefined;
   const extra = slotLevel - base;
   const per = def.spell?.upcast?.perSlotAbove;
   if (typeof per?.damageDice === 'string') return { text: `+${scaleDiceStr(per.damageDice, extra)}` };
   if (per?.targets !== undefined) return { key: 'ui.upcast.targets', params: { n: Number(per.targets) * extra } };
+  const radius = Number(per?.radius ?? (def.id === 'fogCloud' ? 20 : def.id === 'confusion' ? 5 : 0));
+  if (radius > 0) return { key: 'ui.upcast.radius', params: { n: toMeters({ ft: radius * extra }) } };
+  if (def.id === 'aid') return { key: 'ui.upcast.aid', params: { n: 5 * extra } };
+  if (def.id === 'falseLife' || def.id === 'armorOfAgathys')
+    return { key: 'ui.upcast.tempHp', params: { n: 5 * extra } };
+  if (def.id === 'huntersMark' || def.id === 'hex')
+    return {
+      key: 'ui.upcast.durationHours',
+      params: { n: slotLevel >= 5 ? 24 : slotLevel >= 3 ? 8 : def.id === 'hex' ? 4 : 1 },
+    };
+  if (['scatter', 'powerWordStun', 'spikeGrowth'].includes(def.id)) return { key: 'ui.upcast.unchanged' };
+  if (def.id === 'iceKnife' || def.id === 'hungerOfHadar') return { key: 'ui.upcast.cold', params: { n: extra } };
+  if (def.id === 'globeOfInvulnerability') return { key: 'ui.upcast.globe', params: { n: slotLevel - 1 } };
+  const summon = def.outcomes.once?.find((effect) => effect.e === 'summon');
+  const scaling = summon && content?.creatures[summon.creature]?.summonScaling;
+  if (scaling) {
+    const levels = Math.max(0, slotLevel - scaling.baseSlotLevel);
+    return {
+      key: scaling.multiattackHalfSlotLevel ? 'ui.upcast.multiattack' : 'ui.upcast.summon',
+      params: {
+        hp: levels * (scaling.hpPerSlotAbove ?? 0),
+        ac: levels * (scaling.acPerSlotAbove ?? 0),
+        attacks: Math.floor(slotLevel / 2),
+      },
+    };
+  }
   return undefined;
+}
+
+export function upcastHintsFor(def: ActionDef, levels: number[] | undefined, content: ContentBundle) {
+  const hints: Record<number, UiText> = {};
+  for (const level of levels ?? []) {
+    const hint = upcastDeltaText(def, level, content);
+    if (hint) hints[level] = hint;
+  }
+  return Object.keys(hints).length ? hints : undefined;
 }
 
 /** Экипированное оружие для оружейного действия (`meleeAttack`, `rangedAttack`, `throw`, `offhandAttack`). */
@@ -115,12 +155,63 @@ export function isSelfConfirmAction(def: ActionDef): boolean {
   return t.type === 'self' || (t.type === 'area' && t.origin === 'self' && t.shape === 'emanation');
 }
 
+// Distinguish structural restrictions from temporary shortages. A depleted
+// slot is still owned, but an absent resource pool is not.
+function unlockedVariants(s: GameState, c: Creature, def: ActionDef, content: ContentBundle) {
+  return def.variants?.filter(({ id, patch }) => {
+    if (id === 'mistyWanderer') return c.features.includes('mistyWanderer');
+    if (def.id === 'layOnHands' && id === 'all')
+      return ![0, 1, 5, 10, 15, 20, 25].includes(c.resources.layOnHands?.current ?? 0);
+    if (id === 'daily' || id === 'repeat') {
+      if (def.variants?.some((v) => v.id === 'daily') && def.variants.some((v) => v.id === 'repeat'))
+        return Boolean(c.resources[String(def.id)]?.current) === (id === 'daily');
+    }
+    const slots = c.resources.spellSlot?.byLevelMax ?? c.resources.spellSlot?.byLevel;
+    for (const cost of patch.costs ?? []) {
+      if (cost.res !== 'spellSlot') {
+        if (!c.resources[cost.res]?.max) return false;
+      } else if (typeof cost.level === 'number') {
+        if (!slots?.[cost.level - 1]) return false;
+      } else if (
+        !slots?.slice((patch.spell?.level ?? def.spell?.level ?? 1) - 1).some(Boolean) &&
+        !upcastLevels(c, def, id)?.length
+      )
+        return false;
+    }
+    const resolution = patch.resolution ?? def.resolution;
+    if (
+      resolution.kind === 'attack' &&
+      def.tags.includes('weapon') &&
+      (resolution.attack === 'meleeWeapon' || resolution.attack === 'rangedWeapon') &&
+      !weaponFor(s, c, variantAction(def, id), content).def
+    )
+      return false;
+    if (def.id === 'createSlot') {
+      const created = patch.outcomes?.always?.[0];
+      if (created?.e === 'resource' && typeof created.level === 'number' && !slots?.[created.level - 1]) return false;
+    }
+    if (!patch.requires) return true;
+    const { reasons } = evaluateCondition(patch.requires, { state: s, content, roles: { self: c.id } }, 'explain');
+    return !reasons.some(
+      (r) =>
+        r.who === 'self' &&
+        (r.code === 'missingFeature' ||
+          r.code === 'missingTag' ||
+          r.code === 'notWielding' ||
+          r.code === 'wrongWeapon' ||
+          r.code === 'inCombat' ||
+          r.code === 'notInCombat'),
+    );
+  });
+}
+
 /** Вариант действия по умолчанию при первом клике (для `help`/`helpRevive` — `undefined`, чтобы ядро автоопределяло союзника/врага). */
 export function defaultVariantFor(
   s: GameState,
   c: Creature,
   def: ActionDef,
   content: ContentBundle,
+  map?: CompiledMap,
 ): string | undefined {
   if (!def.variants?.length) return undefined;
   if (def.id === 'help' || def.id === 'helpRevive') return undefined;
@@ -133,21 +224,16 @@ export function defaultVariantFor(
     const str = queries.checkBonus(s, c.id, content, 'str', 'athletics');
     return dex > str ? 'acrobatics' : 'athletics';
   }
-  if (def.id === 'wildShape') {
-    const feats = featuresOf(c, content);
-    if (feats.includes('improvedCircleForms')) return 'polarBear';
-    return feats.includes('circleForms') ? 'direWolf' : 'wolf';
+  const variants = unlockedVariants(s, c, def, content) ?? [];
+  if (def.id === 'wildShape') return variants.at(-1)?.id;
+  if (variants.length < 2) return variants[0]?.id;
+  const innate = variants.find((v) => v.id === 'innate');
+  if (innate && c.resources[`innate_${def.id}`]?.current) return innate.id;
+  for (const { id } of variants) {
+    const slotLevel = upcastLevels(c, def, id)?.[0];
+    if (!actionReasons(s, c.id, def.id, content, { variant: id, slotLevel }, map).length) return id;
   }
-  if (def.id === 'knowYourEnemy') {
-    return (c.resources.knowYourEnemy?.current ?? 0) > 0 ? 'free' : 'superiorityDie';
-  }
-  if (def.id === 'mantleOfMajesty') {
-    return (c.resources.mantleOfMajesty?.current ?? 0) > 0 ? 'free' : 'slot';
-  }
-  if (def.id === 'psiPoweredLeap') {
-    return (c.resources.psiLeapFree?.current ?? 0) > 0 ? 'free' : 'die';
-  }
-  return def.variants[0]?.id;
+  return variants[0]?.id;
 }
 
 /** Список доступных вариантов действия для хотбара и панели таргетинга. */
@@ -160,14 +246,15 @@ export function variantsForAction(
   baseChoice: ActionChoice,
   map?: CompiledMap,
 ): HotbarVariantVM[] | undefined {
-  if (!def.variants?.length) return undefined;
+  const variants = unlockedVariants(s, c, def, content);
+  if (!variants || variants.length < 2) return undefined;
   if (def.id === 'layOnHands') {
     const poolMax = c.resources.layOnHands?.max ?? 25;
     const raw: { id: string; hp: number; variant?: string; name: UiText }[] = [
       { id: 'hp5', hp: 5, name: { key: 'ui.variant.hp5' } },
-      ...def.variants.map((v) => ({
+      ...variants.map((v) => ({
         id: v.id,
-        hp: Number(v.id.replace(/^hp/, '')) || 5,
+        hp: v.id === 'all' ? (c.resources.layOnHands?.current ?? 0) : Number(v.id.replace(/^hp/, '')) || 5,
         variant: v.id,
         name: { key: v.name },
       })),
@@ -187,23 +274,24 @@ export function variantsForAction(
   }
   const ordered =
     def.id === 'help' || def.id === 'helpRevive'
-      ? [...def.variants].sort((a, b) => {
+      ? [...variants].sort((a, b) => {
           const rank = (id: string) => (id === 'assist' ? 0 : id === 'distract' ? 1 : id === 'revive' ? 2 : 3);
           return rank(a.id) - rank(b.id);
         })
-      : def.variants;
-  return ordered
-    .filter((v) => v.id !== 'mistyWanderer' || c.features.includes('mistyWanderer'))
-    .map((v) => {
-      const choice: ActionChoice = {
-        action: baseChoice.action,
-        ...(baseChoice.slotLevel ? { slotLevel: baseChoice.slotLevel } : {}),
-        ...(baseChoice.itemId ? { itemId: baseChoice.itemId } : {}),
-        variant: v.id,
-      };
-      const reasons = adapter.actionReasons(s, c.id, def.id, content, choice, map);
-      return { id: v.id, name: { key: v.name }, choice, enabled: reasons.length === 0, reasons };
-    });
+      : variants;
+  return ordered.map((v) => {
+    const levels = upcastLevels(c, def, v.id);
+    const slotLevel =
+      baseChoice.slotLevel && levels?.includes(baseChoice.slotLevel) ? baseChoice.slotLevel : levels?.[0];
+    const choice: ActionChoice = {
+      action: baseChoice.action,
+      ...(slotLevel ? { slotLevel } : {}),
+      ...(baseChoice.itemId ? { itemId: baseChoice.itemId } : {}),
+      variant: v.id,
+    };
+    const reasons = adapter.actionReasons(s, c.id, def.id, content, choice, map);
+    return { id: v.id, name: { key: v.name }, choice, enabled: reasons.length === 0, reasons };
+  });
 }
 
 type DicePart = string | DiceSummary;

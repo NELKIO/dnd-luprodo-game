@@ -107,6 +107,7 @@ const STATE_ONLY_VMS = new Set([
   'combatLog',
   'resources',
   'characterSheet',
+  'defenses',
   'inventory',
   'dialogue',
   'pendingRoll',
@@ -319,22 +320,28 @@ export function deepEqual(a: unknown, b: unknown): boolean {
 }
 
 /**
- * Кэш выборки для `useSyncExternalStore`: пересчёт при новой версии или новом селекторе; если результат равен
+ * Кэш выборки для `useSyncExternalStore`: пересчёт при новой версии или смене зависимостей; если результат равен
  * прежнему (`eq`), возвращается прежняя ссылка — React не перерисует компонент.
  */
 export class SelectCache<T> {
   private has = false;
   private version = -1;
-  private select: unknown = null;
+  private deps: readonly unknown[] = [];
   private value: T | undefined;
 
-  read(version: number, select: () => T, eq: (a: T, b: T) => boolean): T {
-    if (this.has && this.version === version && this.select === select) return this.value as T;
+  read(version: number, select: () => T, eq: (a: T, b: T) => boolean, deps: readonly unknown[] = []): T {
+    if (
+      this.has &&
+      this.version === version &&
+      this.deps.length === deps.length &&
+      (this.deps === deps || deps.every((dep, i) => Object.is(dep, this.deps[i])))
+    )
+      return this.value as T;
     const next = select();
     const value = this.has && eq(this.value as T, next) ? (this.value as T) : next;
     this.has = true;
     this.version = version;
-    this.select = select;
+    this.deps = deps;
     this.value = value;
     return value;
   }

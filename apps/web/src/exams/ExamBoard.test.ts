@@ -5,10 +5,20 @@ import { GameAudio } from '../audio';
 import { examsLoc } from '../i18n/examsLoc';
 import { createMemoryStorage } from '../saves';
 import { ExamBoard } from './ExamBoard';
+import { extractionCirclePoints } from './ExamPlayView';
 import { lessons } from './examCatalog';
 import { recordPass } from './progress';
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('clears the extraction circle behind the camera but retains vertices clipped by the screen edge', () => {
+  const visible = { x: 10, y: 20, visible: true };
+  const edge = { x: -1, y: 30, visible: false };
+  expect(extractionCirclePoints([visible, { ...edge, z: 1 }])).toBe('10,20 -1,30');
+  expect(extractionCirclePoints([edge])).toBe('');
+  expect(extractionCirclePoints([visible, { ...edge, z: 1.01 }])).toBe('');
+  expect(extractionCirclePoints([visible, { ...edge, x: Number.NaN, y: Number.NaN }])).toBe('');
+});
 
 it.each(['ru', 'en'] as const)('renders the three playable dossiers and earned seals in %s', (lang) => {
   const [first, second] = lessons;

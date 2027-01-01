@@ -26,8 +26,9 @@ const messages = {
   moderate: ['Средняя', 'Moderate'],
   high: ['Высокая', 'High'],
   deadly: ['Смертельная', 'Deadly'],
+  xp: ['ОО', 'XP'],
   budgetNote: [
-    'Сумма XP без множителей. «Смертельная» — предупреждение о превышении высокого бюджета.',
+    'Сумма ОО без множителей. «Смертельная» — предупреждение о превышении высокого бюджета.',
     'Add XP without multipliers. Deadly warns that the High budget is exceeded.',
   ],
   target: ['Цель', 'Target'],
@@ -75,7 +76,7 @@ const messages = {
     'Not enough tracker seats. Remove some combatants.',
   ],
   warning: [
-    'CR выше уровня отряда: один удар может вывести героя из боя.',
+    'ПО выше уровня отряда: один удар может вывести героя из боя.',
     'CR above party level: a single hit may take a hero out.',
   ],
   search: ['Поиск', 'Search'],

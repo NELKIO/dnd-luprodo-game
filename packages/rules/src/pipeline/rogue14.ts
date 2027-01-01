@@ -154,8 +154,7 @@ export function consumeCunningStrikePacket(
   const removed: string[] = [...(packet.selected ?? [])];
   for (const s of [...attacker.statuses]) {
     if (!ids.has(s.id)) continue;
-    // A legacy preselection has no destination yet; only that protocol needs a follow-up command.
-    removed.push(s.statusId === 'cunningStrikeWithdraw' ? 'preparedWithdraw' : s.statusId);
+    removed.push(s.statusId);
     removeStatusInstance(draft, attacker.id, s.id, content, out);
   }
   return removed;
@@ -203,11 +202,13 @@ export function applyCunningStrikeEffects(
   const selfTurnEnd = { until: 'endOfTurn', whose: 'self', which: 'current' } as const;
 
   for (const strike of strikes) {
-    if (strike === 'preparedWithdraw' && !ctx.point) {
+    // Players normally choose Withdraw in the on-hit window, after declaring the attack.
+    // Use the existing free point picker rather than forcing them straight backwards.
+    if (strike === 'cunningStrikeWithdraw' && !ctx.point && attacker.controller !== 'ai') {
       runEffects(draft, session, [{ e: 'grantAction', action: 'withdrawStep', uses: 1, until: selfTurnEnd }], ctx, out);
       continue;
     }
-    if (strike === 'cunningStrikeWithdraw' || strike === 'preparedWithdraw') {
+    if (strike === 'cunningStrikeWithdraw') {
       const foe = draft.entities[targetId];
       const d = halfSpeed(draft, attacker.id, content);
       if (!foe || d <= 0 || attacker.life.state !== 'alive') continue;

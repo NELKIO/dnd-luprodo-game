@@ -59,8 +59,35 @@ function arch(s: Sculpt, x: number, y: number, z: number, r: number, color: stri
   s.relief(color, outline, z, 0.84);
 }
 
+/** Soft blossom lobes for the distant grove. Bake the shaded undersides and
+ * irregular silhouette once; all crowns stay in the existing masonry batch. */
+function gardenBlossom() {
+  // Clone plain buffers per lobe, not the SphereGeometry constructor's default sphere.
+  const sphere = new THREE.SphereGeometry(1, 10, 7);
+  const geo = new THREE.BufferGeometry().copy(sphere);
+  sphere.dispose();
+  const pos = geo.getAttribute('position');
+  const colors = new THREE.BufferAttribute(new Float32Array(pos.count * 3), 3);
+  const rose = new THREE.Color('#b46583');
+  const blush = new THREE.Color('#f4c4d2');
+  const tint = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i),
+      y = pos.getY(i),
+      z = pos.getZ(i);
+    const petal = Math.sin(5 * x + 2 * y) * Math.cos(5 * z - 3 * y);
+    const r = 1 + 0.105 * petal;
+    pos.setXYZ(i, x * r, y * r, z * r);
+    tint.copy(rose).lerp(blush, THREE.MathUtils.smoothstep(y + 0.18 * petal, -0.85, 0.86));
+    colors.setXYZ(i, tint.r, tint.g, tint.b);
+  }
+  geo.setAttribute('color', colors);
+  return geo.scale(1, 0.68, 0.89);
+}
+
 function campus(set: SetPiece) {
   const { w, d, stone, light, random } = set;
+  const blossom = gardenBlossom();
   // Lower garden sunk below the ashlar piers. The entry bridge lines up with the south gate.
   stone.box('#788557', w / 2, -7, d / 2, 300, 1, 300);
   stone.box('#99816b', w / 2, -0.6, d / 2, w + 5, 1, d + 5);
@@ -68,23 +95,36 @@ function campus(set: SetPiece) {
   perimeter(set, (s, l, len, side) => {
     const bays = Math.ceil(len / 6),
       pitch = len / bays;
+    function cloud(center: Point, angle: number, radius: number) {
+      s.append(
+        blossom
+          .clone()
+          .scale(radius, radius, radius)
+          .rotateY(angle)
+          .translate(...center),
+      );
+    }
     for (let i = 0; i < bays; i++) {
       const x = -len / 2 + (i + 0.5) * pitch;
       if (side === 0 && Math.abs(x) < 4) continue;
       s.box('#897061', x, -3.96, -6, pitch, 5.4, 6.6);
-      s.box('#87a474', x, -1.16, -6, pitch, 0.26, 6.8);
+      s.box('#79936a', x, -1.16, -6, pitch, 0.26, 6.8);
+      for (const z of [-2.67, -9.33]) s.box('#a78e78', x, -1.09, z, pitch, 0.43, 0.22);
       if (i % 3 === 1) {
-        s.rod('#583947', [x, -1.1, -6], [x + 0.3, 1.3, -6], 0.27, 0.17);
-        for (const k of [-1, 0, 1]) {
-          s.rod('#583947', [x + 0.1, 0.3, -6], [x + k * 1.35, 1.6, -6], 0.14, 0.05);
-          s.add(
-            k === 0 ? '#ffc9da' : k < 0 ? '#d975a1' : '#f599b9',
-            new THREE.DodecahedronGeometry().scale(1.7, 1.25, 1.73),
-            x + k * 1.32,
-            k === 0 ? 2.1 : 1.55,
-            -6 + k * 0.56,
-          );
+        const fork: Point = [x + 0.14, 0.36, -6];
+        s.rod('#583947', [x, -1.1, -6], fork, 0.28, 0.18);
+        const turn = TAU * random();
+        for (let j = 0; j < 6; j++) {
+          const a = turn + (j * TAU) / 6;
+          const dx = Math.cos(a),
+            dz = Math.sin(a);
+          const y = 1.28 + 0.54 * random();
+          const tip: Point = [x + 1.46 * dx, y, -6 + 1.32 * dz];
+          s.rod('#583947', fork, tip, 0.14, 0.05);
+          cloud(tip, -a, 0.92 + 0.28 * random());
+          cloud([x + dx, y + 0.58, -6 + dz], a, 0.82);
         }
+        cloud([x - 0.24, 2.45, -6], turn, 1.4);
       } else {
         for (const k of [-1, 1]) {
           const h = 3 + random();
@@ -132,6 +172,7 @@ function campus(set: SetPiece) {
       }
     }
   });
+  blossom.dispose();
   // An open lantern stage: the bell itself is visible through all four pairs of piers.
   const x = w * 0.78,
     z = d + 48;
@@ -159,6 +200,10 @@ function library(set: SetPiece) {
       step = (len + 32) / n;
     const edge = -len / 2 - 16;
     s.box('#392639', 0, 1, -29, len + 52, 28, 2);
+    // Reveal the lower storey in tactical views without raising the camera-side wall.
+    s.box('#38314a', 0, -6.5, -1.32, len, 12, 2.64);
+    s.box('#71617b', 0, -0.5, -1.36, len, 0.26, 2.78);
+    s.box('#b18456', 0, -0.75, -2.63, len, 0.19, 0.22);
     for (const y of [-7, -1, 5, 11]) {
       s.box('#654047', 0, y, -25, len + 43, 0.8, 6);
       s.box(gold, 0, y + 0.21, -21.92, len + 43, 0.14, 0.2);
@@ -185,7 +230,9 @@ function library(set: SetPiece) {
       arch(s, mid, 3, -18, step / 2, '#aa8a92', true);
       arch(s, mid, 2.8, -18, step / 2 - 0.52, '#675773', true);
       if (i % 2 === 0) {
-        // Hanging orrery: two inclined ecliptics, equator and a luminous captive prism.
+        // Pin the armillary to a stone plinth on the lower nave instead of suspending it in fog.
+        s.drum('#49435e', mid, -6.1, -11, 1.83, 0.73, 12.8);
+        s.drum(gold, mid, 0.55, -11, 0.76, 1.17, 0.58);
         for (const tilt of [0.39, 1.48, 2.51]) {
           s.add(gold, new THREE.TorusGeometry(1.82, 0.083, 5, 24).rotateX(tilt).rotateY(tilt * 0.52), mid, 2.5, -11);
         }
@@ -194,8 +241,10 @@ function library(set: SetPiece) {
       }
       // A second nave plunges below the combat floor.
       if (i % 2 !== 0 && Math.abs(mid) < len / 2) {
-        s.drum('#433858', mid, -10, -9, 5, 4.9, 0.62, 24);
-        l.append(academySeal().scale(2.42, 1, 2.42).translate(mid, -9.62, -9));
+        s.drum('#433858', mid, -11.1, -9, 5.3, 5.12, 2.8, 24);
+        s.drum('#463d5b', mid, -9.56, -9, 5.08, 4.87, 0.28, 24);
+        s.add('#887589', new THREE.TorusGeometry(4.79, 0.22, 5, 24).rotateX(Math.PI / 2), mid, -9.38, -9);
+        l.append(academySeal().scale(2.42, 1, 2.42).translate(mid, -9.4, -9));
       }
     }
   });
@@ -209,7 +258,9 @@ function palace(set: SetPiece) {
       step = (len + 24) / n;
     s.box('#431b32', 0, 2.5, -29, len + 54, 22, 2);
     s.box(ebony, 0, -4, -12, len + 16, 6.7, 7);
-    s.box(marble, 0, -0.64, -12, len + 16, 0.43, 7.25);
+    s.box('#826077', 0, -0.64, -12, len + 16, 0.43, 7.25);
+    s.box('#65384e', 0, -0.41, -12, len + 16, 0.055, 2.8);
+    for (const k of [-1, 1]) s.box(gold, 0, -0.4, -12 + k * 1.5, len + 16, 0.065, 0.14);
     s.box(gold, 0, 0.54, -8.8, len + 16, 0.21, 0.32);
     for (let j = 0; j <= n; j++) {
       const x = (j - n / 2) * step;
@@ -234,8 +285,19 @@ function palace(set: SetPiece) {
       for (const k of [-0.38, 0, 0.38]) s.drum('#aa8885', mid + k * step, 0.02, -8.8, 0.16, 0.12, 0.93, 6);
       s.drum(ebony, mid, 0.26, -10, 0.56, 0.3, 1.48);
       s.drum(gold, mid, 1.27, -10, 0.42, 1.05, 0.65);
-      for (const k of [-1, 0, 1])
-        l.gem(k === 0 ? '#ffeb9b' : '#ff7935', mid + k * 0.4, 1.99, -10, 0.42, k === 0 ? 1.31 : 0.74, 0.43);
+      s.drum(ebony, mid, 1.6, -10, 1.05, 0.98, 0.2);
+      for (let i = 0; i < 5; i++) {
+        const a = (i * TAU) / 5;
+        l.rod(
+          '#ff7737',
+          [mid + 0.4 * Math.cos(a), 1.65, -10 + 0.4 * Math.sin(a)],
+          [mid + 0.71 * Math.cos(a + 0.5), 2.3 + set.random() * 0.75, -10 + 0.71 * Math.sin(a + 0.5)],
+          0.35,
+          0,
+          5,
+        );
+      }
+      l.rod('#ffda79', [mid, 1.64, -10], [mid + 0.15, 3.2, -10.19], 0.56, 0);
     }
     s.box(marble, 0, 5.98, -15, len + 26, 1.04, 2.57);
     s.box(gold, 0, 6.54, -15, len + 26.2, 0.24, 2.75);
@@ -243,38 +305,62 @@ function palace(set: SetPiece) {
 }
 
 /** The road occupies actual strips in the rolling heightfield (no coplanar decal). */
-function valley({ stone: s, light: l, w, d, random }: SetPiece) {
+function valley({ stone: s, light: l, w, d, random }: SetPiece, map: CompiledMap) {
   // Сплошная тёмно-земляная подложка строго внутри границ арены (верх на y = -0.17 — ниже низа всех плиток пола -0.15):
   // исключает Z-fighting с плитками дороги/луга и просветы неба под картой, но не выступает за периметр над terrain (-0.22).
   s.box('#4e3f32', w / 2, -0.37, d / 2, w - 0.04, 0.4, d - 0.04);
   const outside = (x: number) => Math.max(0, -x, x - w);
-  const line = (x: number) => d / 2 + Math.min(outside(x) * 0.22, 9) * Math.sin(outside(x) * 0.103);
-  const half = (x: number) => Math.max(1.35, 4 - 0.052 * outside(x));
+  const road = map.def.brushes.find((b) => b.id === 'road_main');
+  const mid = road ? (road.min.z + road.max.z) / 2 : d / 2;
+  const radius = road ? (road.max.z - road.min.z) / 2 : 4;
+  const line = (x: number) => mid + Math.min(outside(x) * 0.22, 9) * Math.sin(outside(x) * 0.103);
+  const half = (x: number) => Math.max(1.35, radius - 0.052 * outside(x));
   const ground = (x: number, z: number) => {
     const distance = Math.max(outside(x), -z, z - d, 0);
     const shoulder = Math.max(0, Math.abs(z - line(x)) - half(x));
+    // Meet the chamfered lip of the last cobbles, never lift terrain under the playable tiles.
+    const lip =
+      outside(x) > 0 ? 0.18 * (1 - THREE.MathUtils.smoothstep(outside(x), 0, 7)) * Math.max(0, 1 - shoulder) : 0;
     return (
       -0.22 +
+      lip +
       Math.min(distance / 30, 1) *
         (0.96 + Math.min(shoulder * 0.45, 10) * (0.63 + 0.26 * Math.cos(x * 0.12) + 0.23 * Math.sin(z * 0.16)))
     );
   };
-  const rows = 14,
-    cols = 80;
-  const terrain = new THREE.PlaneGeometry(1, 1, cols, 2 * rows + 1);
+  // Cross section from the crown through each wheel rut and the verge. Extra
+  // columns near both ends of the arena keep the approach detailed at close zoom.
+  const section = [0, 0.22, 0.31, 0.4, 0.76, 1];
+  const rows = 15 + section.length;
+  const cols = 90;
+  const terrain = new THREE.PlaneGeometry(1, 1, cols, 2 * rows);
   const p = terrain.getAttribute('position');
   const colors = new THREE.BufferAttribute(new Float32Array(p.count * 3), 3);
   const grass = new THREE.Color('#5c7848'),
-    wheat = new THREE.Color('#bfa968');
+    wheat = new THREE.Color('#bfa968'),
+    stone = new THREE.Color('#696765'),
+    earth = new THREE.Color('#877865'),
+    verge = new THREE.Color(),
+    c = new THREE.Color();
   for (let i = 0; i < p.count; i++) {
-    const x = w / 2 + (w / 14) * ((i % (cols + 1)) - cols / 2);
-    const row = Math.floor(i / (cols + 1));
-    const k = row <= rows ? -1 : 1;
-    const t = k < 0 ? rows - row : row - rows - 1;
-    const z = line(x) + k * (half(x) + (t <= 7 ? 2 * t : 14 + (t - 7) ** 2 * 2));
+    const col = (i % (cols + 1)) - cols / 2;
+    const dist = Math.abs(col) - 7;
+    const x =
+      dist <= 0
+        ? (w * (col + 7)) / 14
+        : (col < 0 ? 0 : w) + Math.sign(col) * (0.01 + 0.43 * (dist - 1) + 0.07 * (dist - 1) ** 2);
+    const row = Math.floor(i / (cols + 1)) - rows;
+    const t = Math.abs(row);
+    const step = Math.max(0, t - section.length + 1);
+    const shoulder = 0.28 * step + 0.032 * step ** 3;
+    const z = line(x) + Math.sign(row) * (half(x) * (section[t] ?? 1) + shoulder);
     p.setXYZ(i, x, ground(x, z), z);
-    const mix = Math.min(1, Math.max(0, random() * 0.45 + 0.2 * Math.sin(z * 0.3)));
-    const c = t === 0 ? new THREE.Color('#c38d5c') : grass.clone().lerp(wheat, mix);
+    const mix = THREE.MathUtils.clamp(random() * 0.45 + 0.2 * Math.sin(z * 0.3), 0, 1);
+    verge.copy(grass).lerp(wheat, mix);
+    const weather = THREE.MathUtils.smoothstep(outside(x), 0, 24);
+    c.copy(stone).lerp(earth, weather * 0.64 + random() * 0.36);
+    c.multiplyScalar((t === 2 ? 0.73 : 0.92) + random() * 0.15);
+    c.lerp(verge, THREE.MathUtils.smoothstep(shoulder, 0, 1.08));
     colors.setXYZ(i, c.r, c.g, c.b);
   }
   terrain.setAttribute('color', colors);
@@ -283,6 +369,18 @@ function valley({ stone: s, light: l, w, d, random }: SetPiece) {
   s.append(terrain);
   for (const k of [-1, 1])
     for (const side of [-1, 1]) {
+      for (let i = 0; i < 13; i++) {
+        const x = (k < 0 ? 0 : w) + k * (0.23 + i * 0.59 + random() * 0.17);
+        const z = line(x) + side * (half(x) + random() * 0.36);
+        const r = 0.11 + 0.15 * random();
+        s.add(
+          i % 2 ? '#81786b' : '#6a6862',
+          new THREE.IcosahedronGeometry(r).scale(1.35, 0.48, 1).rotateY(random() * TAU),
+          x,
+          ground(x, z) - 0.02,
+          z,
+        );
+      }
       let last: Point | undefined;
       for (let i = 0; i < 13; i++) {
         const x = (k < 0 ? 0 : w) + k * (1 + 2.65 * i),
@@ -583,7 +681,22 @@ function archive(set: SetPiece) {
           }
         }
       }
-      l.box('#65a8cd', x, -3.02, -4 - set.random() * 4, 3 + set.random(), 0.03, 0.12);
+      // Submerged courses break the blue plane. Reflections only appear below actual windows.
+      s.box('#395268', x, -3.16, -8.7, 5.92, 0.74, 2.66);
+      s.box('#63758b', x - 3, -2.71, -9.65, 1.51, 0.61, 1.75);
+      if (i % 2)
+        for (let j = 0; j < 5; j++) {
+          const dx = (set.random() - 0.5) * 1.3;
+          l.gem(
+            j % 2 ? '#447d9b' : '#315774',
+            x + dx,
+            -3.055,
+            -6.85 + j * 0.47,
+            1.84 - 0.22 * j,
+            0.016,
+            0.12 + set.random() * 0.15,
+          );
+        }
     }
   });
 }
@@ -603,20 +716,35 @@ function starwell({ stone: s, light: l, random, w, d }: SetPiece) {
     z = d + 10;
   s.drum('#393756', x, -13, z, 3, 0.78, 15);
   s.drum(gold, x, -6, z, 2.4, 2.4, 0.51);
+  // Bearing and fork support the two moving ecliptics without filling in the arena's gaps.
+  for (const k of [-1, 1]) {
+    s.rod('#796486', [x + 1.5 * k, -5.9, z], [x + 3.76 * k, -3, z], 0.52, 0.27);
+    s.rod(gold, [x + 3.76 * k, -3, z], [x + 3.76 * k, -1, z], 0.28);
+    s.rod('#a87449', [x, -1, z], [x + 3.76 * k, -1, z], 0.12);
+  }
   l.gem('#ffedb9', x, -1, z, 1.28, 1.42, 1.28);
 }
 
-function forge(set: SetPiece) {
+function forge(set: SetPiece, map: CompiledMap) {
   const { w, d, stone: s, light: l } = set;
   s.box('#220e21', w / 2, -11, d / 2, 280, 1, 280);
   perimeter(set, (mass, hot, len) => {
     for (let x = -len / 2 - 9; x < len / 2 + 9; x += 5) {
       mass.box('#42283a', x, -4, -15, 4.95, 14, 4);
       mass.box('#2b2132', x, 0, -12, 3.8, 13, 2);
-      for (const k of [-1, 1]) hot.box('#ff6d30', x + k * 1.56, -2, -10.92, 0.17, 8, 0.13);
-      mass.box('#9b5743', x, 2, -12, 4.1, 0.55, 2.4);
+      hot.box('#bd4224', x, -2.1, -10.94, 2.82, 6.7, 0.16);
+      hot.box('#ff903c', x, -2.94, -10.82, 2.12, 4.9, 0.12);
+      for (const k of [-1, 0, 1]) mass.box('#493041', x + k * 0.93, -2.1, -10.55, 0.42, 7.6, 0.48);
+      mass.box('#9b5743', x, 1.42, -12, 4.1, 0.55, 3.62);
     }
   });
+  // Hairline furnace lips stay luminous under the eclipse without another light or draw.
+  for (const b of map.def.brushes) {
+    if (b.material !== 'forge_crucible') continue;
+    for (const z of [b.min.z + 0.14, b.max.z - 0.14]) {
+      l.box('#ed742c', (b.min.x + b.max.x) / 2, b.max.y + 0.068, z, b.max.x - b.min.x - 0.35, 0.025, 0.072);
+    }
+  }
   // Incline the disc toward the playfield, so the slit reads even looking down.
   const x = w / 2,
     z = d + 8;
@@ -655,7 +783,7 @@ export function buildBackdrop(map: CompiledMap, mats: MaterialFactory): Backdrop
   if (typeof theme === 'string') return buildSpireBackdrop(map, mats, theme);
   const set: SetPiece = { ...size, stone: new Sculpt(), light: new Sculpt(), random: rngFrom(`${id}:backdrop`) };
   if (id === 'astralBridge') canyon(set, map);
-  else theme(set);
+  else theme(set, map);
   const group = new THREE.Group();
   group.name = 'backdrop';
   const stage = new THREE.Mesh(
@@ -675,6 +803,19 @@ export function buildBackdrop(map: CompiledMap, mats: MaterialFactory): Backdrop
     }),
   );
   windows.name = 'backdrop:windows';
+  // Fade the lower storeys into shadow even at tactical zoom (distance fog is off there).
+  if (theme === library || theme === palace || theme === archive) {
+    for (const mesh of [stage, windows]) {
+      const p = mesh.geometry.getAttribute('position'),
+        c = mesh.geometry.getAttribute('color');
+      for (let i = 0; i < p.count; i++) {
+        const distance = Math.max(-p.getX(i), p.getX(i) - size.w, -p.getZ(i), p.getZ(i) - size.d);
+        const fade =
+          1 - 0.42 * THREE.MathUtils.smoothstep(distance, 10, 30) - 0.4 * THREE.MathUtils.smoothstep(-p.getY(i), 2, 9);
+        c.setXYZ(i, c.getX(i) * fade, c.getY(i) * fade, c.getZ(i) * fade);
+      }
+    }
+  }
   group.add(stage, windows);
   const air = id === 'astralBridge' ? astralAir(map, group, stage, windows) : null;
   return {

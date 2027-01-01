@@ -627,6 +627,7 @@
   "ui.mod.pinned": "Враг рядом",
   "ui.preview.cast": "сотворить: {action}",
   "ui.preview.climb": "подняться по лестнице",
+  "ui.preview.partialMove": "Движения хватит только до отметки. Пунктиром показан оставшийся путь.",
   "ui.preview.loot": "осмотреть",
   "ui.preview.open": "открыть",
   "ui.preview.pickLock": "вскрыть замок (Сл {dc}, {chance}%)",

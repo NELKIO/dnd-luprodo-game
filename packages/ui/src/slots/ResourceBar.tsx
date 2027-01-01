@@ -17,14 +17,18 @@ import type { SlotProps } from '../types';
 /** Траты, подсвеченные сейчас: кнопка под курсором или действие в режиме таргетинга. */
 export function usePlannedCosts(actor: string | undefined): CostVM[] {
   const preview = usePreview();
-  const targeting = useHudValue((vm, s) => {
-    if (s.input.mode.kind !== 'targeting' || !actor) return NO_COSTS;
-    const slot = vm
-      .hotbar(actor)
-      .tabs.flatMap((tb) => tb.slots)
-      .find((x) => x.active);
-    return slot?.costs ?? NO_COSTS;
-  });
+  const targeting = useHudValue(
+    (vm, s) => {
+      if (s.input.mode.kind !== 'targeting' || !actor) return NO_COSTS;
+      const slot = vm
+        .hotbar(actor)
+        .tabs.flatMap((tb) => tb.slots)
+        .find((x) => x.active);
+      return slot?.costs ?? NO_COSTS;
+    },
+    undefined,
+    [actor],
+  );
   return preview ?? targeting;
 }
 
@@ -140,8 +144,10 @@ export function computeOrbRing(left: number, max: number, pathCost: number) {
 function useMovementPreview(r: ResourcesVM) {
   const suppressed = useUiState((s) => !!s.hoverSuppressed);
   const { left, max } = r.movement;
-  const cost = useSessionValue((vm) =>
-    r.inCombat && !suppressed ? Math.min(left, vm.hoverInfo()?.path?.cost ?? 0) : 0,
+  const cost = useSessionValue(
+    (vm) => (r.inCombat && !suppressed ? Math.min(left, vm.hoverInfo()?.path?.cost ?? 0) : 0),
+    undefined,
+    [r.inCombat, suppressed, left],
   );
   return computeOrbRing(left, max, cost);
 }
@@ -210,7 +216,7 @@ function MovementPill({ r }: { r: ResourcesVM }) {
 export function TacticalOrb(props: { actor: string; r: ResourcesVM; costs: CostVM[] }) {
   const t = useT();
   const { actor, r, costs } = props;
-  const p = useHudValue((vm) => vm.portrait(actor));
+  const p = useHudValue((vm) => vm.portrait(actor), undefined, [actor]);
   const tipEntity = useTip({ kind: 'entity', id: actor });
   const tipA = useTip({ kind: 'rule', id: 'action' });
   const tipB = useTip({ kind: 'rule', id: 'bonusAction' });
@@ -341,6 +347,8 @@ function Pool(props: { p: ResourcePoolVM; costs: CostVM[] }) {
   const plan = planned(props.costs, 'resource', (c) => c.resource === p.id);
   const arcanum = p.id.startsWith('mysticArcanum');
   const signature = p.id.startsWith('signature:');
+  const shortKey = `ui.pool.${p.id}`;
+  const abbrev = t.has(shortKey) ? t(shortKey) : undefined;
   const label =
     arcanum || signature
       ? t(signature ? 'ui.hud.signatureUses' : 'ui.hud.arcanumUses', { name: p.name, current: p.current, max: p.max })
@@ -362,7 +370,14 @@ function Pool(props: { p: ResourcePoolVM; costs: CostVM[] }) {
       ) : (
         <span className="lp-pool__label">
           {signature && '✦ '}
-          {t(p.name)}
+          {abbrev ? (
+            <>
+              <span className="lp-pool__full">{t(p.name)}</span>
+              <span className="lp-pool__short">{abbrev}</span>
+            </>
+          ) : (
+            t(p.name)
+          )}
         </span>
       )}
       {p.max <= 6 ? (
@@ -379,7 +394,7 @@ function Pool(props: { p: ResourcePoolVM; costs: CostVM[] }) {
 function MobileHealth({ actor }: { actor: string }) {
   const { session } = useUi();
   const t = useT();
-  const p = useHudValue((vm) => vm.portrait(actor));
+  const p = useHudValue((vm) => vm.portrait(actor), undefined, [actor]);
   if (!p) return null;
   return (
     <button
@@ -399,33 +414,37 @@ export function ResourceBar(props: SlotProps) {
   const { mobile } = useUi();
   const actor = useActor();
   const costs = usePlannedCosts(actor);
-  const r = useHudValue((vm, s) => {
-    if (!actor) return null;
-    const resources = vm.resources(actor);
-    const hero = s.getState().entities[actor];
-    if (!hero?.signatureSpells?.length) return resources;
-    // Signature casts use per-spell short-rest usage, not the shared circle III pool.
-    const signatures = hero.signatureSpells.flatMap((id): ResourcePoolVM[] => {
-      const action = s.content.actions[id];
-      const reaction = s.content.reactions[id];
-      const spell = action ?? reaction;
-      const tooltip = action
-        ? ({ kind: 'action', id: action.id, actor } as const)
-        : reaction && ({ kind: 'reaction', id: reaction.id, actor } as const);
-      if (!spell || !tooltip || resources.pools.some((p) => p.id === `signature:${id}`)) return [];
-      return [
-        {
-          id: `signature:${id}`,
-          name: { key: spell.name },
-          icon: spell.icon ?? id,
-          max: 1,
-          current: hero.usage?.[`shortRest|signature:${id}`] ? 0 : 1,
-          tooltip,
-        },
-      ];
-    });
-    return { ...resources, pools: [...resources.pools, ...signatures] };
-  });
+  const r = useHudValue(
+    (vm, s) => {
+      if (!actor) return null;
+      const resources = vm.resources(actor);
+      const hero = s.getState().entities[actor];
+      if (!hero?.signatureSpells?.length) return resources;
+      // Signature casts use per-spell short-rest usage, not the shared circle III pool.
+      const signatures = hero.signatureSpells.flatMap((id): ResourcePoolVM[] => {
+        const action = s.content.actions[id];
+        const reaction = s.content.reactions[id];
+        const spell = action ?? reaction;
+        const tooltip = action
+          ? ({ kind: 'action', id: action.id, actor } as const)
+          : reaction && ({ kind: 'reaction', id: reaction.id, actor } as const);
+        if (!spell || !tooltip || resources.pools.some((p) => p.id === `signature:${id}`)) return [];
+        return [
+          {
+            id: `signature:${id}`,
+            name: { key: spell.name },
+            icon: spell.icon ?? id,
+            max: 1,
+            current: hero.usage?.[`shortRest|signature:${id}`] ? 0 : 1,
+            tooltip,
+          },
+        ];
+      });
+      return { ...resources, pools: [...resources.pools, ...signatures] };
+    },
+    undefined,
+    [actor],
+  );
   if (!actor || !r) return null;
   const cfg = LAYOUTS[props.layout];
   const hasStrip = r.spellSlots.some((s) => s.max > 0) || r.pools.length > 0;

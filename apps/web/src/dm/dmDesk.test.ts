@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appT } from '../content';
+import { DmDesk } from './DmDesk';
 import { Projection } from './DmProjector';
 import { hostDesk, sendSheetRoll, watchDesks, watchProjector } from './dmChannel';
 import {
@@ -29,6 +30,19 @@ function fixture() {
   return { a, hidden, b, desk };
 }
 const markup = (frame: PublicFrame | null) => renderToStaticMarkup(createElement(Projection, { frame, t: appT('ru') }));
+
+it('keeps ordinary participants but excludes summons, expedition snapshots and polymorph forms from recruitment', () => {
+  vi.stubGlobal('window', { location: { href: 'https://example.test/' } });
+  try {
+    const desk = renderToStaticMarkup(createElement(DmDesk, { lang: 'ru' }));
+    const bestiary = desk.match(/<optgroup label="Бестиарий">(.*?)<\/optgroup>/s)?.[1];
+    expect(bestiary).toContain('value="wolf"');
+    expect(bestiary).toContain('value="kairen"');
+    expect(bestiary).not.toMatch(/value="(?:echo|poly|spiritualWeaponToken|draconicSpirit|pactFamiliar)/);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 describe('public projection', () => {
   it('only serializes permitted fields, never a hidden row, private portrait or secret, including DOM attributes', () => {
@@ -78,6 +92,11 @@ describe('public projection', () => {
     }
     for (const invalid of [{ caption: secret }, { kept: 0 }, { kept: 21 }, { total: 3.5 }])
       expect(publicRoll({ ...roll, ...invalid })).toBeNull();
+  });
+  it('omits a zero d20 modifier but still shows a penalty', () => {
+    const project = (total: number) => markup(buildPublicFrame(revealRoll(fixture().desk, { ...roll, total })));
+    expect(project(18)).toContain('d20 [18] = <b>18</b>');
+    expect(project(16)).toContain('d20 [18] − 2 = <b>16</b>');
   });
   it('covers both the wire and the player display when disconnected or curtained', () => {
     const frame = buildPublicFrame(revealRoll({ ...fixture().desk, curtain: true }, roll));
